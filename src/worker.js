@@ -121,7 +121,7 @@ function isExecutiveRole(role) {
 }
 // A header counts as the generic strategy header only when it names nothing but strategy/planning
 // words (so "Marketing strategy & brand" stays its own header, but "Strategic planning & operations" merges).
-const GENERIC_STRATEGY_WORDS = new Set(["strategy", "strategic", "plan", "planning", "operation", "operational", "operating", "execution", "vision", "direction", "goal", "business", "annual", "long", "term", "roadmap", "organizational", "organisational", "alignment"]);
+const GENERIC_STRATEGY_WORDS = new Set(["strategy", "strategic", "plan", "planning", "operation", "operations", "oper", "operational", "goals", "operating", "execution", "vision", "direction", "goal", "business", "annual", "long", "term", "roadmap", "organizational", "organisational", "alignment"]);
 function isStrategyGroup(group) {
   const title = String(group?.title || "");
   if (!/strateg|planning/i.test(title) || isLeadershipGroup(group)) return false;
