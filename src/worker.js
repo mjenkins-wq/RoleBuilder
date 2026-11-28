@@ -119,14 +119,20 @@ const STRATEGY_REQUIRED_FOCUS_AREAS = ["Vision and long-term strategy", "Annual 
 function isExecutiveRole(role) {
   return /\b(?:vp|svp|evp|vice[ -]+president|president|director|chief|ceo|cfo|coo|cto|cmo|cio|cro|cpo|chro|ciso|cso|cco|clo|cdo|cao)\b/i.test(String(role || ""));
 }
+// A header counts as the generic strategy header only when it names nothing but strategy/planning
+// words (so "Marketing strategy & brand" stays its own header, but "Strategic planning & operations" merges).
+const GENERIC_STRATEGY_WORDS = new Set(["strategy", "strategic", "plan", "planning", "operation", "operational", "operating", "execution", "vision", "direction", "goal", "business", "annual", "long", "term", "roadmap", "organizational", "organisational", "alignment"]);
 function isStrategyGroup(group) {
-  return /strateg|planning/i.test(String(group?.title || "")) && !isLeadershipGroup(group);
+  const title = String(group?.title || "");
+  if (!/strateg|planning/i.test(title) || isLeadershipGroup(group)) return false;
+  const words = title.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(t => t && !STOP_WORDS.has(t));
+  return words.length > 0 && words.every(t => GENERIC_STRATEGY_WORDS.has(t.replace(/(?:ations?|ments?|ings?|ies|es|ed|s)$/, "").replace(/(.)\1$/, "$1")) || GENERIC_STRATEGY_WORDS.has(t));
 }
 const STOP_WORDS = new Set(["and", "of", "the", "a", "an", "to", "for", "with", "in", "on", "across", "your", "our", "by", "as", "at", "or", "from"]);
 function tokenSet(text) {
   return new Set(String(text || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/)
     .filter(t => t && !STOP_WORDS.has(t))
-    .map(t => t.replace(/(?:ations?|ments?|ings?|ies|es|ed|s)$/, "").replace(/(.)\1$/, "$1"))
+    .map(t => /^strateg(?:ic|ies|y)$/.test(t) ? "strategy" : t.replace(/(?:ations?|ments?|ings?|ies|es|ed|s)$/, "").replace(/(.)\1$/, "$1"))
     .filter(Boolean));
 }
 function similarity(a, b) {
