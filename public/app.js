@@ -1,0 +1,316 @@
+const root = document.querySelector("#app");
+const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const makeId = () => crypto.randomUUID();
+const api = async (path, options = {}) => {
+  const response = await fetch(path, { credentials: "same-origin", ...options, headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  return data;
+};
+let state, viewer, view = "framework", screen = "overview", activeGroupId = null, assessmentStepIndex = 0, adminBoards = null, newFormOpen = false, refineFormOpen = false, renameBoardOpen = false, deleteBoardConfirmOpen = false, newHeaderOpen = false, searchTerm = "", toastTimer;
+
+function normalize() {
+  state.boards = Array.isArray(state.boards) ? state.boards : [];
+  for (const board of state.boards) {
+    board.groups = Array.isArray(board.groups) ? board.groups : [];
+    board.loose = Array.isArray(board.loose) ? board.loose : [];
+    board.aiContext = typeof board.aiContext === "string" ? board.aiContext : "";
+    for (const group of board.groups) group.activities = (group.activities || []).map(a => typeof a === "string" ? { id: makeId(), title: a, group: group.id, notes: {} } : { ...a, notes: a.notes || {} });
+    board.loose = board.loose.map(a => typeof a === "string" ? { id: makeId(), title: a, group: null, notes: {} } : { ...a, notes: a.notes || {} });
+    delete board.skills;
+  }
+  if (!state.boards.some(b => b.id === state.selectedBoardId)) state.selectedBoardId = state.boards[0]?.id || null;
+}
+const board = () => state.boards.find(b => b.id === state.selectedBoardId) || state.boards[0];
+const allAreas = b => [...(b?.groups || []).flatMap(g => g.activities), ...(b?.loose || [])];
+const allItems = b => [...(b?.groups || []).flatMap(g => g.activities.map(a => ({ ...a, groupTitle: g.title }))), ...(b?.loose || []).map(a => ({ ...a, groupTitle: "Unsorted" }))];
+function status(text) { const el = document.querySelector("#saveStatus"); if (el) el.textContent = text; }
+async function save() {
+  status("Saving…");
+  try { const result = await api("/api/state", { method: "PUT", body: JSON.stringify(state) }); state = result.state; status("Saved privately"); showToast("Saved"); }
+  catch (error) { status("Save failed"); showToast(error.message); }
+}
+function showToast(message) {
+  let toast = document.querySelector(".toast");
+  if (!toast) { toast = document.createElement("div"); toast.className = "toast"; document.body.append(toast); }
+  toast.textContent = message; toast.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
+}
+function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
+function tabs() {
+  const items = [["framework", "Framework map"], ["table", "Table view"], ["assessment", "Self-assessment"], ["review", "Review"]];
+  if (viewer?.isAdmin) items.push(["admin", "Admin boards"]);
+  return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
+}
+function header() {
+  const b = board();
+  const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
+  const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
+  const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
+  return `<header class="top"><div><div class="eyebrow">Private role workspace</div><h1 class="title">Map the work behind the role</h1><p class="sub">Build a role framework, reflect on your experience, and review your strengths. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() : ""}`;
+}
+function newRoleForm() {
+  const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
+  return `<form class="detail inline-form" id="newRoleForm"><input class="text" name="role" placeholder="Job title" required maxlength="160"><select class="select" name="source"><option value="ai" selected>Generate with AI</option><option value="blank">Start with a blank framework</option>${templates}</select><label class="label ai-context-label" for="newRoleContext">Optional role details</label><textarea class="text role-context" id="newRoleContext" name="context" rows="3" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or anything else that makes this role unique."></textarea><button class="btn primary" type="submit">Generate board</button><button type="button" class="btn" data-cancel-new>Cancel</button><p class="hint">AI generation is selected by default. The job title and optional role details are sent to Cloudflare Workers AI; existing boards, scores, and reflections are not. Review and edit the generated draft.</p></form>`;
+}
+function refineRoleForm(b) {
+  const refinedName = `${b.role} (refined)`.slice(0, 160);
+  return `<form class="detail inline-form" id="refineRoleForm"><label class="label" for="refinedBoardName">Name for the refined copy</label><input class="text" id="refinedBoardName" name="boardName" required maxlength="160" value="${esc(refinedName)}"><label class="label ai-context-label" for="refineRoleContext">Role details to use</label><textarea class="text role-context" id="refineRoleContext" name="context" rows="4" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or other specifics.">${esc(b.aiContext || "")}</textarea><p class="hint">This uses the existing job title and the details above. It creates a separate board so your current framework, scores, and reflections stay unchanged.</p><button class="btn primary" type="submit">Generate refined copy</button><button type="button" class="btn" data-cancel-refine>Cancel</button></form>`;
+}
+function hexColors(index, total) {
+  const hue = Math.round((20 + index * 360 / Math.max(total, 1)) % 360);
+  return `--hxb:hsl(${hue} 50% 68%);--hxf:hsl(${hue} 75% 90%);--hxc:hsl(${hue} 45% 24%)`;
+}
+// Honeycomb: rows alternate k and k-1 hexagons, each row nestled into the one above.
+// The "Add a header" hexagon takes the last slot of the top row; headers fill the rest in order.
+function honeycombMarkup(b) {
+  const vw = document.documentElement.clientWidth || window.innerWidth || 900;
+  const available = root.clientWidth || vw;
+  const cw = Math.max(240, Math.min(1100, available));
+  const gap = 6;
+  const maxK = cw < 560 ? 2 : cw < 900 ? 3 : 4;
+  const tiles = [...b.groups.map((g, i) => ({ g, i })), { add: true, i: b.groups.length }];
+  const total = tiles.length;
+  const rowsFor = k => { let cap = 0, r = 0; while (cap < total) { cap += r % 2 === 0 ? k : k - 1; r++; } return { rows: r, waste: cap - total }; };
+  let n = maxK, best = null;
+  for (let k = Math.min(3, maxK); k <= maxK; k++) { const f = rowsFor(k); const score = f.waste * 2 + f.rows; if (best === null || score < best) { best = score; n = k; } }
+  const W = Math.min(170, Math.floor((cw - (2 * n - 1) * gap / 2) / (1.5 * n + .25)));
+  const H = Math.round(W * .866);
+  const step = .75 * W + gap / 2;
+  const pitch = H / 2 + gap / 2;
+  const rows = rowsFor(n).rows;
+  const width = (2 * n - 1) * step + W;
+  const height = (rows - 1) * pitch + H;
+  const fontSize = Math.max(10, Math.round(W / 11.5));
+  const addTile = tiles.pop();
+  tiles.splice(Math.min(n - 1, tiles.length), 0, addTile);
+  let r = 0, c = 0;
+  for (const t of tiles) { if (c >= (r % 2 === 0 ? n : n - 1)) { r++; c = 0; } t.r = r; t.j = c; c++; }
+  const buttons = tiles.map(t => {
+    const pos = `left:${Math.round((2 * t.j + (t.r % 2)) * step)}px;top:${Math.round(t.r * pitch)}px;width:${W}px;height:${H}px`;
+    if (t.add) return `<button class="hx addtile" data-add-header aria-label="Add a header" style="${pos}"><span><span class="addlabel"><span class="plus">＋</span><span>Add a header</span></span></span></button>`;
+    return `<button class="hx" data-open-group="${esc(t.g.id)}" style="${pos};${hexColors(t.i, b.groups.length)}"><span>${esc(t.g.title)}<small>${t.g.activities.length} focus area${t.g.activities.length === 1 ? "" : "s"}</small></span></button>`;
+  }).join("");
+  return `<div class="hc" style="width:${Math.round(width)}px;height:${Math.round(height)}px;--hxs:${fontSize}px">${buttons}</div>`;
+}
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!document.querySelector(".hc")) return;
+    const active = document.activeElement;
+    if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
+    render();
+  }, 200);
+});
+function overview(b) {
+  if (!b) return `<div class="empty">No role board yet. Choose <b>New role board</b> to create one.</div>`;
+  if (screen === "detail") return detail(b);
+  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${refineFormOpen ? refineRoleForm(b) : ""}${honeycombMarkup(b)}</section>`;
+}
+function detail(b) {
+  const group = b.groups.find(g => g.id === activeGroupId);
+  if (!group) { screen = "overview"; return overview(b); }
+  const areas = group.activities.map(a => `<article class="activity"><textarea class="text activity-title" data-area-title="${esc(a.id)}" rows="2" aria-label="Focus area name">${esc(a.title)}</textarea><div class="activity-tools"><select class="select" data-move-area="${esc(a.id)}" aria-label="Move focus area"><option value="${esc(group.id)}" selected>In this header</option>${b.groups.filter(g => g.id !== group.id).map(g => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("")}<option value="loose">Unsorted</option></select><button class="btn" data-save-area="${esc(a.id)}">Save</button><button class="btn danger" data-delete-area="${esc(a.id)}" aria-label="Delete focus area">Delete</button></div></article>`).join("");
+  return `<section class="detail"><div class="detail-head"><button class="back" data-back>← All role areas</button><input class="text" id="headerTitle" value="${esc(group.title)}" aria-label="Header name"><button class="btn" data-save-header>Save header</button></div><p class="hint">Focus areas describe the work that sits beneath this core area.</p><div class="activity-grid">${areas || `<div class="empty">No focus areas yet.</div>`}</div><form class="inline-form" id="addAreaForm"><input class="text" name="title" placeholder="Add a focus area" required maxlength="240"><button class="btn primary">Add focus area</button></form></section>`;
+}
+function tableView(b) {
+  if (!b?.groups.length) return `<div class="empty">Add headers to see the framework table.</div>`;
+  return `<p class="hint">Traditional table view of the same framework.</p><div class="table-wrap"><table class="matrix"><thead><tr>${b.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map(g => `<td>${g.activities.map(a => `<div class="cell">${esc(a.title)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>`;
+}
+function assessmentView(b) {
+  if (!b) return `<div class="empty">Choose or create a role board to begin your assessment.</div>`;
+  const sections = [
+    ...(b.groups || []).map(group => ({ id: group.id, title: group.title, items: group.activities.map(item => ({ ...item, groupTitle: group.title })) })),
+    ...((b.loose || []).length ? [{ id: "__unsorted", title: "Unsorted", items: b.loose.map(item => ({ ...item, groupTitle: "Unsorted" })) }] : [])
+  ];
+  if (!sections.length) return `<div class="empty"><h2>Build your framework first</h2><p>Add headers and focus areas on the Framework map.</p><button class="btn primary" data-view="framework">Go to framework map</button></div>`;
+  assessmentStepIndex = Math.max(0, Math.min(assessmentStepIndex, sections.length - 1));
+  const step = sections[assessmentStepIndex];
+  const cards = step.items.map(a => `<article class="assessment-card" data-assessment-card="${esc(a.id)}"><div class="eyebrow">${esc(a.groupTitle)}</div><h3>${esc(a.title)}</h3><div class="score-row"><span>Competence</span>${[1,2,3,4,5].map(n => `<button type="button" class="score ${Number(a.notes?.score) === n ? "selected" : ""}" data-score="${n}" data-area="${esc(a.id)}" aria-label="Score ${n}">${n}</button>`).join("")}<span class="score-key">1 = new · 3 = practiced · 5 = expert</span></div><div class="fields"><div class="field"><label>Where am I today?</label><textarea data-note="today" data-area="${esc(a.id)}" placeholder="Current experience, confidence, or ownership">${esc(a.notes?.today || "")}</textarea></div><div class="field"><label>What have I done already?</label><textarea data-note="done" data-area="${esc(a.id)}" placeholder="Examples, outcomes, and evidence">${esc(a.notes?.done || "")}</textarea></div><div class="field"><label>What gap do I have left to fill?</label><textarea data-note="gap" data-area="${esc(a.id)}" placeholder="Skills, exposure, or experience to build">${esc(a.notes?.gap || "")}</textarea></div></div><div class="actions"><button class="btn primary" data-save-reflection="${esc(a.id)}">Save reflection</button></div></article>`).join("");
+  return `<div class="section-head"><div><div class="eyebrow">Self-assessment · section ${assessmentStepIndex + 1} of ${sections.length}</div><h2>${esc(step.title)}</h2><p>Your scores and reflections are private. Scores save immediately; select Save reflection before moving on to keep written notes.</p></div></div><nav class="assessment-sections" aria-label="Assessment sections">${sections.map((section, index) => `<button type="button" class="assessment-section-tab ${index === assessmentStepIndex ? "active" : ""}" data-assessment-step="${index}" aria-current="${index === assessmentStepIndex ? "step" : "false"}"><span>${String(index + 1).padStart(2, "0")}</span><b>${esc(section.title)}</b><small>${section.items.length} item${section.items.length === 1 ? "" : "s"}</small></button>`).join("")}</nav>${step.items.length ? `<div class="assessment-list">${cards}</div>` : `<div class="empty">No focus areas in this section yet.</div>`}<div class="assessment-step-actions"><button type="button" class="btn" data-assessment-step="${assessmentStepIndex - 1}" ${assessmentStepIndex === 0 ? "disabled" : ""}>← Previous section</button><span class="hint">Section ${assessmentStepIndex + 1} of ${sections.length}</span>${assessmentStepIndex < sections.length - 1 ? `<button type="button" class="btn primary" data-assessment-step="${assessmentStepIndex + 1}">Next section →</button>` : `<span class="hint final-step">Final section</span>`}</div>`;
+}
+function reviewView(b) {
+  const items = allItems(b);
+  const rated = items.filter(a => Number(a.notes?.score) >= 1 && Number(a.notes?.score) <= 5);
+  const strengths = [...rated].filter(a => Number(a.notes.score) >= 4).length;
+  const growth = [...rated].filter(a => Number(a.notes.score) <= 2).length;
+  const avg = rated.length ? (rated.reduce((sum, a) => sum + Number(a.notes.score), 0) / rated.length).toFixed(1) : "—";
+  const summary = `<div class="review-top"><div><div class="eyebrow">Assessment review</div><h2>Strengths and growth areas</h2><p class="hint">Double-click a level cell in the heatmap to update its score.</p></div><div class="hint">${rated.length} rated · ${strengths} strengths · ${growth} growth areas · ${avg}/5 average</div></div>`;
+  if (!items.length) return `${summary}<div class="empty">Add focus areas and score them on the Self-assessment tab.</div>`;
+  if (reviewMode === "topbottom") {
+    const card = (a, i) => `<div class="rank-item"><span>${i + 1}. ${esc(a.title)} <small>· ${esc(a.groupTitle)}</small></span><b class="${scoreClass(a.notes.score)}">${Number(a.notes.score)}/5</b></div>`;
+    return `${summary}<div class="topbottom"><section class="rank"><h3>Top strengths</h3>${[...rated].sort((a,b) => Number(b.notes.score)-Number(a.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section><section class="rank"><h3>Growth priorities</h3>${[...rated].sort((a,b) => Number(a.notes.score)-Number(b.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section></div>`;
+  }
+  return `${summary}<div class="segmented"><button class="active" data-review-mode="heatmap">Full heatmap</button><button data-review-mode="topbottom">Top 5 / bottom 5</button></div><div class="heat-wrap"><table class="heat"><thead><tr><th>Focus area</th>${["1 · New", "2 · Learning", "3 · Practiced", "4 · Proficient", "5 · Expert"].map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${b.groups.map(g => `<tr><th colspan="6">${esc(g.title)}</th></tr>${g.activities.map(a => `<tr><th>${esc(a.title)}</th>${[1,2,3,4,5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}" title="Double-click to set score ${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("")}`).join("")}${b.loose?.length ? `<tr><th colspan="6">Unsorted</th></tr>${b.loose.map(a => `<tr><th>${esc(a.title)}</th>${[1,2,3,4,5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("")}` : ""}</tbody></table></div>`;
+}
+function adminView() {
+  if (!viewer?.isAdmin) return `<div class="empty">Administrator access is required.</div>`;
+  if (!adminBoards) return `<div class="empty">Loading boards…</div>`;
+  if (!adminBoards.length) return `<div class="empty">No user-created boards yet.</div>`;
+  return `<div class="section-head"><div><div class="eyebrow">Administrator</div><h2>All job boards</h2><p>Board definitions and owner details only. Personal scores and reflections are not shown here.</p></div></div>${adminBoards.map(({ ownerEmail, updatedAt, board: b }) => `<details class="admin-board"><summary>${esc(b.role)} <small>· ${esc(ownerEmail)} · updated ${esc(new Date(updatedAt).toLocaleDateString())}</small></summary><div class="admin-groups">${b.groups.map(g => `<section class="admin-group"><h4>${esc(g.title)}</h4><ul>${g.activities.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>`).join("")}${b.loose.length ? `<section class="admin-group"><h4>Unsorted</h4><ul>${b.loose.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>` : ""}</div></details>`).join("")}`;
+}
+function welcomeView() {
+  const starterIds = new Set(["partner-director", "marketing-director"]);
+  const cards = state.boards.map(item => {
+    const creator = starterIds.has(item.id) ? "Role Framework Builder team · starter template" : "You";
+    const groups = (item.groups || []).map(group => `<section class="welcome-preview-group"><h4>${esc(group.title)}</h4>${group.activities?.length ? `<ul>${group.activities.map(area => `<li>${esc(area.title)}</li>`).join("")}</ul>` : `<p class="hint">No focus areas yet.</p>`}</section>`).join("");
+    const unsorted = item.loose?.length ? `<section class="welcome-preview-group"><h4>Unsorted</h4><ul>${item.loose.map(area => `<li>${esc(area.title)}</li>`).join("")}</ul></section>` : "";
+    return `<article class="welcome-board-card"><div class="welcome-board-heading"><div><div class="eyebrow">Role framework</div><h3>${esc(item.role || "Untitled role")}</h3><p class="hint">Created by ${esc(creator)} · ${(item.groups || []).length} headers · ${allAreas(item).length} focus areas</p></div><div class="welcome-board-actions"><button type="button" class="btn" data-welcome-preview="${esc(item.id)}" aria-expanded="false">Preview board</button><button type="button" class="btn primary" data-welcome-use="${esc(item.id)}">Use this board</button></div></div><div class="welcome-preview-content" id="welcome-preview-${esc(item.id)}" hidden><p class="hint">Framework structure only — scores and reflections are never shown in previews.</p><div class="welcome-preview-groups">${groups}${unsorted}</div></div></article>`;
+  }).join("");
+  return `<section class="welcome"><div class="welcome-intro"><div class="eyebrow">Your private role workspace</div><h1>Welcome to Role Framework Builder</h1><p>Turn a job title into a clear map of the work that matters. Explore role frameworks, tailor one for your role, then assess strengths and growth areas with private scores and reflections.</p><div class="welcome-actions"><button type="button" class="btn primary" data-welcome-create>Create my own board</button><button type="button" class="btn" data-welcome-continue>Continue with a starter board</button></div><p class="welcome-privacy">Your boards, scores, and reflections are visible only to you. You can preview your own saved boards and curated starter templates; other users’ private boards are not shared.</p></div><div class="welcome-catalog"><div class="section-head"><div><div class="eyebrow">Explore existing boards</div><h2>Preview a framework</h2><p>See the headers and focus areas before choosing a board.</p></div></div>${cards || `<div class="empty">No boards are available yet. Create your own to get started.</div>`}</div></section>`;
+}
+async function finishWelcome(boardId = null, openCreate = false) {
+  const selectedBoardId = state.boards.some(item => item.id === boardId) ? boardId : state.selectedBoardId;
+  try {
+    const result = await api("/api/state", { method: "PUT", body: JSON.stringify({ ...state, welcomeComplete: true, selectedBoardId }) });
+    state = result.state;
+    newFormOpen = openCreate;
+    view = "framework"; screen = "overview";
+    render();
+    if (openCreate) document.querySelector('#newRoleForm [name="role"]')?.focus();
+  } catch (error) { showToast(error.message); }
+}
+function render() {
+  if (state.welcomeComplete === false) {
+    root.innerHTML = welcomeView();
+    bind();
+    return;
+  }
+  const b = board();
+  root.innerHTML = `${header()}${tabs()}${view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  bind();
+}
+function cloneBoard(source, role) {
+  const copy = structuredClone(source);
+  copy.id = makeId(); copy.role = role;
+  copy.groups = copy.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(a => ({ id: makeId(), title: a.title, group: groupId, notes: {} })) }; });
+  copy.loose = (copy.loose || []).map(a => ({ id: makeId(), title: a.title, group: null, notes: {} }));
+  return copy;
+}
+function findArea(id) { return allAreas(board()).find(a => a.id === id); }
+function moveArea(area, to) {
+  const b = board();
+  for (const g of b.groups) g.activities = g.activities.filter(a => a.id !== area.id);
+  b.loose = b.loose.filter(a => a.id !== area.id);
+  area.group = to === "loose" ? null : to;
+  if (area.group) b.groups.find(g => g.id === area.group)?.activities.push(area); else b.loose.push(area);
+}
+async function generateAndSaveBoard(role, context, boardName = role) {
+  const aiContext = String(context || "").trim();
+  const result = await api("/api/generate-board", { method: "POST", body: JSON.stringify({ role, context: aiContext }) });
+  const generated = result.board;
+  const next = {
+    id: makeId(), role: boardName.trim() || role, aiContext,
+    groups: generated.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(area => ({ id: makeId(), title: area.title, group: groupId, notes: {} })) }; }),
+    loose: []
+  };
+  const candidate = { ...state, boards: [...state.boards, next], selectedBoardId: next.id };
+  const saved = await api("/api/state", { method: "PUT", body: JSON.stringify(candidate) });
+  state = saved.state;
+  return next;
+}
+async function bind() {
+  if (state.welcomeComplete === false) {
+    document.querySelectorAll("[data-welcome-preview]").forEach(el => el.addEventListener("click", () => {
+      const panel = document.getElementById(`welcome-preview-${el.dataset.welcomePreview}`);
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      el.textContent = panel.hidden ? "Preview board" : "Hide preview";
+      el.setAttribute("aria-expanded", String(!panel.hidden));
+    }));
+    document.querySelectorAll("[data-welcome-use]").forEach(el => el.addEventListener("click", () => finishWelcome(el.dataset.welcomeUse)));
+    document.querySelector("[data-welcome-create]")?.addEventListener("click", () => finishWelcome(null, true));
+    document.querySelector("[data-welcome-continue]")?.addEventListener("click", () => finishWelcome());
+    return;
+  }
+  document.querySelectorAll("[data-view]").forEach(el => el.addEventListener("click", async () => {
+    view = el.dataset.view; screen = "overview";
+    if (view === "assessment") assessmentStepIndex = 0;
+    if (view === "admin" && viewer.isAdmin) { try { adminBoards = (await api("/api/admin/boards")).boards; } catch (error) { showToast(error.message); adminBoards = []; } }
+    render();
+  }));
+  document.querySelector("#boardSelect")?.addEventListener("change", async e => { deleteBoardConfirmOpen = false; renameBoardOpen = false; assessmentStepIndex = 0; state.selectedBoardId = e.target.value; screen = "overview"; await save(); render(); });
+  document.querySelector("#boardSearch")?.addEventListener("input", e => {
+    searchTerm = e.target.value; const select = document.querySelector("#boardSelect");
+    for (const option of select.options) option.hidden = !option.textContent.toLowerCase().includes(searchTerm.toLowerCase());
+  });
+  document.querySelectorAll("[data-assessment-step]").forEach(el => el.addEventListener("click", () => { const next = Number(el.dataset.assessmentStep); if (Number.isInteger(next) && next >= 0) { assessmentStepIndex = next; render(); } }));
+  document.querySelector("[data-rename-toggle]")?.addEventListener("click", () => { renameBoardOpen = true; deleteBoardConfirmOpen = false; newFormOpen = false; refineFormOpen = false; render(); document.querySelector("#renamedBoardName")?.focus(); document.querySelector("#renamedBoardName")?.select(); });
+  document.querySelector("[data-cancel-rename]")?.addEventListener("click", () => { renameBoardOpen = false; render(); });
+  document.querySelector("#renameBoardForm")?.addEventListener("submit", async e => {
+    e.preventDefault(); const name = String(new FormData(e.target).get("role") || "").trim(); if (!name) return;
+    const candidate = { ...state, boards: state.boards.map(item => item.id === state.selectedBoardId ? { ...item, role: name } : item) };
+    const saveButton = e.target.querySelector('[type="submit"]'); saveButton.disabled = true;
+    try { const result = await api("/api/state", { method: "PUT", body: JSON.stringify(candidate) }); state = result.state; renameBoardOpen = false; showToast("Board renamed."); render(); }
+    catch (error) { saveButton.disabled = false; showToast(error.message); }
+  });
+  document.querySelector("[data-delete-board]")?.addEventListener("click", () => { deleteBoardConfirmOpen = true; renameBoardOpen = false; newFormOpen = false; refineFormOpen = false; render(); document.querySelector("[data-confirm-delete-board]")?.focus(); });
+  document.querySelector("[data-cancel-delete-board]")?.addEventListener("click", () => { deleteBoardConfirmOpen = false; render(); });
+  document.querySelector("[data-confirm-delete-board]")?.addEventListener("click", async e => {
+    const remaining = state.boards.filter(item => item.id !== state.selectedBoardId);
+    const candidate = { ...state, boards: remaining, selectedBoardId: remaining[0]?.id || null };
+    const deleteButton = e.currentTarget; deleteButton.disabled = true;
+    try {
+      const result = await api("/api/state", { method: "PUT", body: JSON.stringify(candidate) });
+      state = result.state; deleteBoardConfirmOpen = false; activeGroupId = null; screen = "overview"; view = "framework"; searchTerm = "";
+      showToast("Board deleted."); render();
+    } catch (error) { deleteButton.disabled = false; showToast(error.message); }
+  });
+  document.querySelector("[data-new-role-toggle]")?.addEventListener("click", () => { newFormOpen = !newFormOpen; if (newFormOpen) { renameBoardOpen = false; deleteBoardConfirmOpen = false; refineFormOpen = false; } render(); document.querySelector('#newRoleForm [name="role"]')?.focus(); });
+  document.querySelector("[data-cancel-new]")?.addEventListener("click", () => { newFormOpen = false; render(); });
+  document.querySelector('#newRoleForm [name="source"]')?.addEventListener("change", e => {
+    const submit = document.querySelector('#newRoleForm [type="submit"]');
+    if (submit) submit.textContent = e.target.value === "ai" ? "Generate board" : "Create board";
+  });
+  document.querySelector("#newRoleForm")?.addEventListener("submit", async e => {
+    e.preventDefault(); const form = new FormData(e.target); const role = String(form.get("role") || "").trim(); if (!role) return;
+    const source = String(form.get("source")); const template = state.boards.find(x => x.id === source);
+    const submit = e.target.querySelector('[type="submit"]');
+    if (source === "ai") {
+      submit.disabled = true; submit.textContent = "Generating…";
+      try {
+        await generateAndSaveBoard(role, String(form.get("context") || ""), role);
+        newFormOpen = false; screen = "overview"; view = "framework";
+        showToast("Draft created. Review and edit the framework."); render();
+      } catch (error) { submit.disabled = false; submit.textContent = "Generate board"; showToast(error.message); }
+      return;
+    }
+    const next = template ? cloneBoard(template, role) : { id: makeId(), role, aiContext: "", groups: [], loose: [] };
+    state.boards.push(next); state.selectedBoardId = next.id; newFormOpen = false; screen = "overview"; view = "framework"; await save(); render();
+  });
+  document.querySelector("[data-refine-toggle]")?.addEventListener("click", () => { refineFormOpen = !refineFormOpen; if (refineFormOpen) { renameBoardOpen = false; deleteBoardConfirmOpen = false; newFormOpen = false; } render(); document.querySelector('#refineRoleForm [name="context"]')?.focus(); });
+  document.querySelector("[data-cancel-refine]")?.addEventListener("click", () => { refineFormOpen = false; render(); });
+  document.querySelector("#refineRoleForm")?.addEventListener("submit", async e => {
+    e.preventDefault(); const form = new FormData(e.target); const boardName = String(form.get("boardName") || "").trim(); const context = String(form.get("context") || "");
+    const role = board().role; if (!boardName || !role) return;
+    const submit = e.target.querySelector('[type="submit"]'); submit.disabled = true; submit.textContent = "Regenerating…";
+    try {
+      await generateAndSaveBoard(role, context, boardName);
+      refineFormOpen = false; screen = "overview"; view = "framework";
+      showToast("Refined copy created. Your original board is unchanged."); render();
+    } catch (error) { submit.disabled = false; submit.textContent = "Generate refined copy"; showToast(error.message); }
+  });
+  document.querySelectorAll("[data-open-group]").forEach(el => el.addEventListener("click", () => { activeGroupId = el.dataset.openGroup; screen = "detail"; render(); }));
+  document.querySelector("[data-back]")?.addEventListener("click", () => { screen = "overview"; render(); });
+  document.querySelectorAll("[data-add-header]").forEach(el => el.addEventListener("click", () => { newHeaderOpen = true; render(); document.querySelector('#newHeaderForm [name="title"]')?.focus(); }));
+  if (newHeaderOpen && view === "framework" && screen === "overview") {
+    const form = document.createElement("form"); form.id = "newHeaderForm"; form.className = "detail inline-form"; form.innerHTML = '<input class="text" name="title" placeholder="Name this core area" required maxlength="180"><button class="btn primary">Add header</button><button class="btn" type="button" data-cancel-header>Cancel</button>';
+    document.querySelector(".section-head")?.after(form); form.querySelector("[data-cancel-header]").onclick = () => { newHeaderOpen = false; render(); };
+    form.onsubmit = async e => { e.preventDefault(); const title = String(new FormData(form).get("title") || "").trim(); if (!title) return; board().groups.push({ id: makeId(), title, activities: [] }); newHeaderOpen = false; await save(); render(); };
+  }
+  document.querySelector("[data-save-header]")?.addEventListener("click", async () => { const group = board().groups.find(g => g.id === activeGroupId); if (!group) return; group.title = document.querySelector("#headerTitle").value.trim() || group.title; await save(); render(); });
+  document.querySelector("#addAreaForm")?.addEventListener("submit", async e => { e.preventDefault(); const title = String(new FormData(e.target).get("title") || "").trim(); if (!title) return; const group = board().groups.find(g => g.id === activeGroupId); group.activities.push({ id: makeId(), title, group: group.id, notes: {} }); await save(); render(); });
+  document.querySelectorAll("[data-save-area]").forEach(el => el.addEventListener("click", async () => { const area = findArea(el.dataset.saveArea); const input = document.querySelector(`[data-area-title="${CSS.escape(el.dataset.saveArea)}"]`); if (area && input) area.title = input.value.trim() || area.title; await save(); render(); }));
+  document.querySelectorAll("[data-delete-area]").forEach(el => el.addEventListener("click", async () => { const id = el.dataset.deleteArea; const b = board(); for (const g of b.groups) g.activities = g.activities.filter(a => a.id !== id); b.loose = b.loose.filter(a => a.id !== id); await save(); render(); }));
+  document.querySelectorAll("[data-move-area]").forEach(el => el.addEventListener("change", async () => { const area = findArea(el.dataset.moveArea); if (area) moveArea(area, el.value); await save(); render(); }));
+  document.querySelectorAll("[data-score][data-area]").forEach(el => el.addEventListener("click", async () => { const area = findArea(el.dataset.area); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.score }; await save(); render(); }));
+  document.querySelectorAll("[data-save-reflection]").forEach(el => el.addEventListener("click", async () => { const area = findArea(el.dataset.saveReflection); if (!area) return; const card = el.closest(".assessment-card"); area.notes = { ...(area.notes || {}), today: card.querySelector('[data-note="today"]').value, done: card.querySelector('[data-note="done"]').value, gap: card.querySelector('[data-note="gap"]').value }; await save(); }));
+  document.querySelectorAll("[data-review-mode]").forEach(el => el.addEventListener("click", () => { reviewMode = el.dataset.reviewMode; render(); }));
+  document.querySelectorAll("[data-heat-area]").forEach(el => el.addEventListener("dblclick", async e => { e.preventDefault(); const area = findArea(el.dataset.heatArea); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.heatScore }; await save(); render(); }));
+}
+let reviewMode = "heatmap";
+try {
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; normalize(); render();
+} catch (error) {
+  root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Role Framework Builder</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
+}

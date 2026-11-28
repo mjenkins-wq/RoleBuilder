@@ -1,0 +1,13 @@
+{
+  "name": "role-framework-builder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/embed-assets.mjs",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
