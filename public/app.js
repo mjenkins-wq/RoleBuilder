@@ -66,7 +66,7 @@ function honeycombMarkup(b) {
   const vw = document.documentElement.clientWidth || window.innerWidth || 900;
   const available = root.clientWidth || vw;
   const cw = Math.max(240, Math.min(1100, available));
-  const gap = 6;
+  const gap = 16;
   const maxK = cw < 560 ? 2 : cw < 900 ? 3 : 4;
   const tiles = [...b.groups.map((g, i) => ({ g, i })), { add: true, i: b.groups.length }];
   const total = tiles.length;
