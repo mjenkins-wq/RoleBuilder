@@ -170,6 +170,50 @@ async function finishWelcome(boardId = null, openCreate = false) {
     if (openCreate) document.querySelector('#newRoleForm [name="role"]')?.focus();
   } catch (error) { showToast(error.message); }
 }
+// ---- Page routing -------------------------------------------------------------------------
+// Each tab and sub-page has its own URL so the browser's back/forward buttons and bookmarks work.
+//   /framework            Framework map           /framework/<headerId>  one header's focus areas
+//   /table                Table view
+//   /assessment/<step>    Self-assessment, 1-based step
+//   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
+//   /admin                Admin boards (admins only)
+// ?board=<id> records which role board is open.
+const VIEWS = ["framework", "table", "assessment", "review", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", assessment: "Self-assessment", review: "Review", admin: "Admin boards" };
+let replaceNextNavigation = true;
+function currentPath() {
+  let path = "/" + view;
+  if (view === "framework" && screen === "detail" && activeGroupId) path += "/" + encodeURIComponent(activeGroupId);
+  else if (view === "assessment") path += "/" + (assessmentStepIndex + 1);
+  else if (view === "review" && reviewMode === "topbottom") path += "/top-bottom";
+  const boardId = state?.selectedBoardId;
+  return path + (boardId ? "?board=" + encodeURIComponent(boardId) : "");
+}
+function syncUrl() {
+  if (state?.welcomeComplete === false) return;
+  const target = currentPath();
+  if (target !== location.pathname + location.search) {
+    if (replaceNextNavigation) history.replaceState(null, "", target); else history.pushState(null, "", target);
+  }
+  replaceNextNavigation = false;
+  const b = board();
+  document.title = `${TITLES[view] || "Role Framework Builder"}${b?.role ? " · " + b.role : ""} · Role Framework Builder`;
+}
+async function applyLocation() {
+  const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  const wanted = parts[0] || "framework";
+  const boardId = new URLSearchParams(location.search).get("board");
+  if (boardId && state.boards.some(x => x.id === boardId)) state.selectedBoardId = boardId;
+  newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
+  view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "framework";
+  screen = "overview"; activeGroupId = null;
+  const b = board();
+  if (view === "framework" && parts[1] && b?.groups.some(g => g.id === parts[1])) { screen = "detail"; activeGroupId = parts[1]; }
+  if (view === "assessment") { const step = parseInt(parts[1], 10); assessmentStepIndex = Number.isInteger(step) && step > 0 ? step - 1 : 0; }
+  if (view === "review") reviewMode = parts[1] === "top-bottom" ? "topbottom" : "heatmap";
+  if (view === "admin" && !adminBoards) { try { adminBoards = (await api("/api/admin/boards")).boards; } catch (error) { showToast(error.message); adminBoards = []; } }
+}
+window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
   if (state.welcomeComplete === false) {
     root.innerHTML = welcomeView();
@@ -179,6 +223,7 @@ function render() {
   const b = board();
   root.innerHTML = `${header()}${tabs()}${view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
+  syncUrl();
 }
 function cloneBoard(source, role) {
   const copy = structuredClone(source);
@@ -316,7 +361,7 @@ async function bind() {
 }
 let reviewMode = "heatmap";
 try {
-  const result = await api("/api/state"); state = result.state; viewer = result.viewer; normalize(); render();
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; normalize(); await applyLocation(); render();
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Role Framework Builder</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }
