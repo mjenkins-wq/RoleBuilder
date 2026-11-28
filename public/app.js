@@ -87,10 +87,10 @@ function honeycombMarkup(b) {
   for (const t of tiles) { if (c >= (r % 2 === 0 ? n : n - 1)) { r++; c = 0; } t.r = r; t.j = c; c++; }
   const buttons = tiles.map(t => {
     const pos = `left:${Math.round((2 * t.j + (t.r % 2)) * step)}px;top:${Math.round(t.r * pitch)}px;width:${W}px;height:${H}px`;
-    if (t.add) return `<button class="hx addtile" data-add-header aria-label="Add a header" style="${pos}"><span><span class="addlabel"><span class="plus">＋</span><span>Add a header</span></span></span></button>`;
-    return `<button class="hx" data-open-group="${esc(t.g.id)}" style="${pos};${hexColors(t.i, b.groups.length)}"><span>${esc(t.g.title)}<small>${t.g.activities.length} focus area${t.g.activities.length === 1 ? "" : "s"}</small></span></button>`;
+    if (t.add) return `<button class="hx addtile" data-add-header aria-label="Add a header" data-style="${pos}"><span><span class="addlabel"><span class="plus">＋</span><span>Add a header</span></span></span></button>`;
+    return `<button class="hx" data-open-group="${esc(t.g.id)}" data-style="${pos};${hexColors(t.i, b.groups.length)}"><span>${esc(t.g.title)}<small>${t.g.activities.length} focus area${t.g.activities.length === 1 ? "" : "s"}</small></span></button>`;
   }).join("");
-  return `<div class="hc" style="width:${Math.round(width)}px;height:${Math.round(height)}px;--hxs:${fontSize}px">${buttons}</div>`;
+  return `<div class="hc" data-style="width:${Math.round(width)}px;height:${Math.round(height)}px;--hxs:${fontSize}px">${buttons}</div>`;
 }
 let resizeTimer;
 window.addEventListener("resize", () => {
@@ -209,7 +209,13 @@ async function generateAndSaveBoard(role, context, boardName = role) {
   state = saved.state;
   return next;
 }
+// The page's Content-Security-Policy forbids inline style attributes, so layout styles are
+// carried in data-style attributes and applied through the CSSOM, which CSP allows.
+function applyLayoutStyles() {
+  document.querySelectorAll("[data-style]").forEach(el => { el.style.cssText = el.dataset.style; });
+}
 async function bind() {
+  applyLayoutStyles();
   if (state.welcomeComplete === false) {
     document.querySelectorAll("[data-welcome-preview]").forEach(el => el.addEventListener("click", () => {
       const panel = document.getElementById(`welcome-preview-${el.dataset.welcomePreview}`);
