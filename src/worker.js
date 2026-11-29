@@ -188,6 +188,50 @@ function tidyGroups(groups) {
   return merged.filter(group => group.activities.length);
 }
 
+// Optional: generate with Anthropic Claude when the ANTHROPIC_API_KEY secret is set.
+// ANTHROPIC_MODEL (a plain-text variable) must hold the exact model ID from Anthropic's model list.
+const FRAMEWORK_TOOL = {
+  name: "submit_role_framework",
+  description: "Submit the finished role framework.",
+  input_schema: {
+    type: "object",
+    properties: {
+      groups: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { title: { type: "string" }, activities: { type: "array", items: { type: "string" } } },
+          required: ["title", "activities"]
+        }
+      }
+    },
+    required: ["groups"]
+  }
+};
+async function generateWithClaude(env, system, user) {
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({
+      model: env.ANTHROPIC_MODEL,
+      max_tokens: 4096,
+      system,
+      messages: [{ role: "user", content: user }],
+      tools: [FRAMEWORK_TOOL],
+      tool_choice: { type: "tool", name: FRAMEWORK_TOOL.name }
+    }),
+    signal: AbortSignal.timeout(120_000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`Anthropic API returned ${response.status}: ${detail.slice(0, 300)}`);
+  }
+  const data = await response.json();
+  const block = Array.isArray(data?.content) ? data.content.find(item => item?.type === "tool_use") : null;
+  if (!block?.input) throw new Error("Anthropic response did not include the framework.");
+  return block.input;
+}
+
 function parseGeneratedFramework(raw, role, aiContext) {
   let parsed;
   if (raw && typeof raw === "object" && !Array.isArray(raw)) parsed = raw;
@@ -305,7 +349,17 @@ export default {
         // (for example on a free plan) or returns something unusable.
         const models = [...new Set([env.AI_MODEL || "@cf/moonshotai/kimi-k2.6", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"])];
         let generated = null;
-        for (const model of models) {
+        if (env.ANTHROPIC_API_KEY && env.ANTHROPIC_MODEL) {
+          try {
+            const raw = await generateWithClaude(env, aiRequest.messages[0].content, aiRequest.messages[1].content);
+            generated = parseGeneratedFramework(raw, role, aiContext);
+          } catch (error) {
+            console.error("Claude framework attempt failed", { message: String(error?.message || "").slice(0, 300) });
+          }
+        } else if (env.ANTHROPIC_API_KEY) {
+          console.error("ANTHROPIC_API_KEY is set but ANTHROPIC_MODEL is missing; using Workers AI instead.");
+        }
+        for (const model of generated ? [] : models) {
           try {
             const result = await env.AI.run(model, { ...aiRequest, max_tokens: model.includes("llama") ? 3000 : 8000 });
             generated = parseGeneratedFramework(result?.response ?? result?.choices?.[0]?.message?.content, role, aiContext);

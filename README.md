@@ -52,3 +52,12 @@ For local API testing, configure Wrangler's local Access identity simulation or 
 - `ADMIN_EMAILS`: runtime secret; do not commit admin addresses or tokens into source control.
 
 Workers AI generation uses the `AI` binding configured in `wrangler.jsonc` and the `@cf/meta/llama-3.3-70b-instruct-fp8-fast` model with JSON Schema output mode. The Cloudflare account must have Workers AI enabled for the binding to work. The model uses only the submitted job title and optional role context; users should review and edit generated frameworks before relying on them. Usage is subject to Cloudflare Workers AI pricing.
+
+## Using Claude for role generation (optional)
+
+If the Worker has these two settings, role generation uses Anthropic Claude first and falls back to Workers AI if the call fails:
+
+- `ANTHROPIC_API_KEY` — **secret** (Settings → Variables and Secrets → Add → type *Secret*, or `npx wrangler secret put ANTHROPIC_API_KEY`). Never commit it.
+- `ANTHROPIC_MODEL` — plain-text variable holding the exact model ID from Anthropic's model list.
+
+Only the job title and optional role context are sent. Claude returns the framework through a forced tool call, so the response is always structured JSON. Leave both unset to use Workers AI only (`AI_MODEL` can still pick the Workers AI model).
