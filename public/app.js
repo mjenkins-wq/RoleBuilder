@@ -105,7 +105,7 @@ window.addEventListener("resize", () => {
 function overview(b) {
   if (!b) return `<div class="empty">No role board yet. Choose <b>New role board</b> to create one.</div>`;
   if (screen === "detail") return detail(b);
-  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${refineFormOpen ? refineRoleForm(b) : ""}${honeycombMarkup(b)}</section>`;
+  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${honeycombMarkup(b)}</section>`;
 }
 function detail(b) {
   const group = b.groups.find(g => g.id === activeGroupId);
@@ -244,11 +244,14 @@ async function generateAndSaveBoard(role, context, boardName = role) {
   const aiContext = String(context || "").trim();
   const result = await api("/api/generate-board", { method: "POST", body: JSON.stringify({ role, context: aiContext }) });
   const generated = result.board;
+  const by = result.generatedBy;
+  lastGenerationNote = by ? `Generated with ${by.route === "workers-ai" ? "Workers AI" : "Claude" + (by.route === "binding" ? " via AI Gateway" : " via Anthropic API")} · ${by.model}${by.reviewed ? " · reviewed for gaps" : ""}` : "";
   const next = {
     id: makeId(), role: boardName.trim() || role, aiContext,
     groups: generated.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(area => ({ id: makeId(), title: area.title, group: groupId, notes: {} })) }; }),
     loose: []
   };
+  lastGenerationBoardId = next.id;
   const candidate = { ...state, boards: [...state.boards, next], selectedBoardId: next.id };
   const saved = await api("/api/state", { method: "PUT", body: JSON.stringify(candidate) });
   state = saved.state;
@@ -360,6 +363,7 @@ async function bind() {
   document.querySelectorAll("[data-heat-area]").forEach(el => el.addEventListener("dblclick", async e => { e.preventDefault(); const area = findArea(el.dataset.heatArea); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.heatScore }; await save(); render(); }));
 }
 let reviewMode = "heatmap";
+let lastGenerationNote = "", lastGenerationBoardId = null;
 try {
   const result = await api("/api/state"); state = result.state; viewer = result.viewer; normalize(); await applyLocation(); render();
 } catch (error) {

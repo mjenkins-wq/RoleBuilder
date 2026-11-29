@@ -208,6 +208,9 @@ const FRAMEWORK_TOOL = {
     required: ["groups"]
   }
 };
+const REVIEW_INSTRUCTIONS = `
+
+You are now reviewing a draft framework that you produced earlier for this role. Act as a seasoned practitioner who has done this job for years. Ask: what do people in this role actually handle every week that the draft misses? Think about logistics, administration, scheduling, travel and expenses, compliance, stakeholder and customer duties, tooling and reporting, and the day-to-day craft of the role. Add anything missing as focus areas inside the right header (or as a new header if it is a genuinely separate area). Remove or merge anything that overlaps, keep the structure and quality rules above, and return the complete final framework through the tool.`;
 // route "direct": Anthropic's own API with ANTHROPIC_API_KEY (model name like claude-sonnet-5-5).
 // route "binding": the Workers AI binding, which reaches third-party models through AI Gateway
 // (model IDs like anthropic/claude-sonnet-5.5; billed through your Cloudflare account or a BYOK key).
@@ -361,14 +364,27 @@ export default {
         // (for example on a free plan) or returns something unusable.
         const models = [...new Set([env.AI_MODEL || "@cf/moonshotai/kimi-k2.6", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"])];
         let generated = null;
+        let generatedBy = null;
         if (env.ANTHROPIC_MODEL && (env.ANTHROPIC_API_KEY || String(env.ANTHROPIC_MODEL).includes("/"))) {
           const routes = [];
           if (env.ANTHROPIC_API_KEY) routes.push("direct");
           if (String(env.ANTHROPIC_MODEL).includes("/")) routes.push("binding");
           for (const route of routes) {
             try {
-              const raw = await generateWithClaude(env, aiRequest.messages[0].content, aiRequest.messages[1].content, route);
-              generated = parseGeneratedFramework(raw, role, aiContext);
+              const system = aiRequest.messages[0].content;
+              const user = aiRequest.messages[1].content;
+              const draft = await generateWithClaude(env, system, user, route);
+              generated = parseGeneratedFramework(draft, role, aiContext);
+              generatedBy = { route, model: env.ANTHROPIC_MODEL, reviewed: false };
+              try {
+                // Second pass: ask Claude to act as a practitioner and fill gaps / merge overlaps in its own draft.
+                const draftText = typeof draft === "string" ? draft : JSON.stringify(draft);
+                const reviewed = await generateWithClaude(env, system + REVIEW_INSTRUCTIONS, `${user}\n\nDraft framework to review (JSON):\n${draftText}`, route);
+                generated = parseGeneratedFramework(reviewed, role, aiContext);
+                generatedBy.reviewed = true;
+              } catch (reviewError) {
+                console.error("Claude review pass failed; keeping first draft", { route, message: String(reviewError?.message || "").slice(0, 300) });
+              }
               break;
             } catch (error) {
               console.error("Claude framework attempt failed", { route, message: String(error?.message || "").slice(0, 300) });
@@ -379,13 +395,14 @@ export default {
           try {
             const result = await env.AI.run(model, { ...aiRequest, max_tokens: model.includes("llama") ? 3000 : 8000 });
             generated = parseGeneratedFramework(result?.response ?? result?.choices?.[0]?.message?.content, role, aiContext);
+            generatedBy = { route: "workers-ai", model, reviewed: false };
             break;
           } catch (error) {
             console.error("Workers AI framework attempt failed", { model, name: String(error?.name || "Error").slice(0, 80), message: String(error?.message || "").slice(0, 200) });
           }
         }
         if (!generated) return json({ error: "The AI service could not complete the draft. Please try again in a moment." }, 502);
-        return json({ board: generated });
+        return json({ board: generated, generatedBy });
       }
       if (url.pathname === "/api/admin/boards" && request.method === "GET") {
         if (!admin) return json({ error: "Administrator access is required." }, 403);
