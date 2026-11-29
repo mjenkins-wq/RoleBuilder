@@ -208,28 +208,40 @@ const FRAMEWORK_TOOL = {
     required: ["groups"]
   }
 };
-async function generateWithClaude(env, system, user) {
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({
-      model: env.ANTHROPIC_MODEL,
-      max_tokens: 4096,
-      system,
-      messages: [{ role: "user", content: user }],
-      tools: [FRAMEWORK_TOOL],
-      tool_choice: { type: "tool", name: FRAMEWORK_TOOL.name }
-    }),
-    signal: AbortSignal.timeout(120_000)
-  });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(`Anthropic API returned ${response.status}: ${detail.slice(0, 300)}`);
+// route "direct": Anthropic's own API with ANTHROPIC_API_KEY (model name like claude-sonnet-5-5).
+// route "binding": the Workers AI binding, which reaches third-party models through AI Gateway
+// (model IDs like anthropic/claude-sonnet-5.5; billed through your Cloudflare account or a BYOK key).
+const anthropicNativeName = model => String(model).replace(/^anthropic\//, "").replace(/\./g, "-");
+async function generateWithClaude(env, system, user, route) {
+  const body = {
+    max_tokens: 4096,
+    system,
+    messages: [{ role: "user", content: user }],
+    tools: [FRAMEWORK_TOOL],
+    tool_choice: { type: "tool", name: FRAMEWORK_TOOL.name }
+  };
+  let data;
+  if (route === "direct") {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: anthropicNativeName(env.ANTHROPIC_MODEL), ...body }),
+      signal: AbortSignal.timeout(120_000)
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new Error(`Anthropic API returned ${response.status}: ${detail.slice(0, 300)}`);
+    }
+    data = await response.json();
+  } else {
+    data = await env.AI.run(env.ANTHROPIC_MODEL, body, { gateway: { id: env.AI_GATEWAY_ID || "default" } });
   }
-  const data = await response.json();
-  const block = Array.isArray(data?.content) ? data.content.find(item => item?.type === "tool_use") : null;
-  if (!block?.input) throw new Error("Anthropic response did not include the framework.");
-  return block.input;
+  const blocks = Array.isArray(data?.content) ? data.content : [];
+  const toolUse = blocks.find(item => item?.type === "tool_use" && item.input);
+  if (toolUse) return toolUse.input;
+  const text = blocks.filter(item => item?.type === "text").map(item => item.text).join("\n");
+  if (text) return text;
+  throw new Error("Claude response did not include the framework.");
 }
 
 function parseGeneratedFramework(raw, role, aiContext) {
@@ -349,15 +361,19 @@ export default {
         // (for example on a free plan) or returns something unusable.
         const models = [...new Set([env.AI_MODEL || "@cf/moonshotai/kimi-k2.6", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"])];
         let generated = null;
-        if (env.ANTHROPIC_API_KEY && env.ANTHROPIC_MODEL) {
-          try {
-            const raw = await generateWithClaude(env, aiRequest.messages[0].content, aiRequest.messages[1].content);
-            generated = parseGeneratedFramework(raw, role, aiContext);
-          } catch (error) {
-            console.error("Claude framework attempt failed", { message: String(error?.message || "").slice(0, 300) });
+        if (env.ANTHROPIC_MODEL && (env.ANTHROPIC_API_KEY || String(env.ANTHROPIC_MODEL).includes("/"))) {
+          const routes = [];
+          if (env.ANTHROPIC_API_KEY) routes.push("direct");
+          if (String(env.ANTHROPIC_MODEL).includes("/")) routes.push("binding");
+          for (const route of routes) {
+            try {
+              const raw = await generateWithClaude(env, aiRequest.messages[0].content, aiRequest.messages[1].content, route);
+              generated = parseGeneratedFramework(raw, role, aiContext);
+              break;
+            } catch (error) {
+              console.error("Claude framework attempt failed", { route, message: String(error?.message || "").slice(0, 300) });
+            }
           }
-        } else if (env.ANTHROPIC_API_KEY) {
-          console.error("ANTHROPIC_API_KEY is set but ANTHROPIC_MODEL is missing; using Workers AI instead.");
         }
         for (const model of generated ? [] : models) {
           try {

@@ -55,9 +55,12 @@ Workers AI generation uses the `AI` binding configured in `wrangler.jsonc` and t
 
 ## Using Claude for role generation (optional)
 
-If the Worker has these two settings, role generation uses Anthropic Claude first and falls back to Workers AI if the call fails:
+Role generation uses Claude first when `ANTHROPIC_MODEL` is set (it is declared in `wrangler.jsonc`), and falls back to Workers AI if every Claude attempt fails.
 
-- `ANTHROPIC_API_KEY` — **secret** (Settings → Variables and Secrets → Add → type *Secret*, or `npx wrangler secret put ANTHROPIC_API_KEY`). Never commit it.
-- `ANTHROPIC_MODEL` — plain-text variable holding the exact model ID from Anthropic's model list.
+- `ANTHROPIC_MODEL` — currently `anthropic/claude-sonnet-5.5` (Cloudflare's model ID). Change it in `wrangler.jsonc`.
+- Two routes are tried in order:
+  1. **Direct** — if the `ANTHROPIC_API_KEY` **secret** is set, the Worker calls Anthropic's API with the matching native model name (`claude-sonnet-5-5`).
+  2. **Binding** — if the model ID contains a `/`, the Worker calls it through the `AI` binding and AI Gateway, billed to your Cloudflare account (Unified Billing) or a BYOK key stored on the gateway. Set `AI_GATEWAY_ID` to use a gateway other than `default`.
+- Never commit secrets. Set `ANTHROPIC_API_KEY` under Settings → Variables and Secrets (type *Secret*) or with `npx wrangler secret put ANTHROPIC_API_KEY`.
 
-Only the job title and optional role context are sent. Claude returns the framework through a forced tool call, so the response is always structured JSON. Leave both unset to use Workers AI only (`AI_MODEL` can still pick the Workers AI model).
+Only the job title and optional role context are sent. Claude returns the framework through a forced tool call, so the response is structured JSON.
