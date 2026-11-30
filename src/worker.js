@@ -309,6 +309,40 @@ const cleanCategory = value => String(value || "").replace(/\s+/g, " ").trim().s
 const authorName = email => String(email || "").split("@")[0].split(/[._-]+/).filter(Boolean).map(part => part[0].toUpperCase() + part.slice(1)).join(" ") || "A colleague";
 const publicSearchText = record => [record.role, record.category, record.author, ...record.groups.flatMap(g => [g.title, ...g.activities])].join(" ").toLowerCase();
 
+// ---- Profiles: countries, wording checks and username rules ----
+const COUNTRIES = ["Afghanistan","Albania","Algeria","Andorra","Angola","Antigua and Barbuda","Argentina","Armenia","Australia","Austria","Azerbaijan","Bahamas","Bahrain","Bangladesh","Barbados","Belarus","Belgium","Belize","Benin","Bhutan","Bolivia","Bosnia and Herzegovina","Botswana","Brazil","Brunei","Bulgaria","Burkina Faso","Burundi","Cabo Verde","Cambodia","Cameroon","Canada","Central African Republic","Chad","Chile","China","Colombia","Comoros","Congo (Democratic Republic)","Congo (Republic)","Costa Rica","Côte d'Ivoire","Croatia","Cuba","Cyprus","Czechia","Denmark","Djibouti","Dominica","Dominican Republic","Ecuador","Egypt","El Salvador","Equatorial Guinea","Eritrea","Estonia","Eswatini","Ethiopia","Fiji","Finland","France","Gabon","Gambia","Georgia","Germany","Ghana","Greece","Grenada","Guatemala","Guinea","Guinea-Bissau","Guyana","Haiti","Honduras","Hong Kong","Hungary","Iceland","India","Indonesia","Iran","Iraq","Ireland","Israel","Italy","Jamaica","Japan","Jordan","Kazakhstan","Kenya","Kiribati","Kosovo","Kuwait","Kyrgyzstan","Laos","Latvia","Lebanon","Lesotho","Liberia","Libya","Liechtenstein","Lithuania","Luxembourg","Macao","Madagascar","Malawi","Malaysia","Maldives","Mali","Malta","Marshall Islands","Mauritania","Mauritius","Mexico","Micronesia","Moldova","Monaco","Mongolia","Montenegro","Morocco","Mozambique","Myanmar","Namibia","Nauru","Nepal","Netherlands","New Zealand","Nicaragua","Niger","Nigeria","North Korea","North Macedonia","Norway","Oman","Pakistan","Palau","Palestine","Panama","Papua New Guinea","Paraguay","Peru","Philippines","Poland","Portugal","Puerto Rico","Qatar","Romania","Russia","Rwanda","Saint Kitts and Nevis","Saint Lucia","Saint Vincent and the Grenadines","Samoa","San Marino","São Tomé and Príncipe","Saudi Arabia","Senegal","Serbia","Seychelles","Sierra Leone","Singapore","Slovakia","Slovenia","Solomon Islands","Somalia","South Africa","South Korea","South Sudan","Spain","Sri Lanka","Sudan","Suriname","Sweden","Switzerland","Syria","Taiwan","Tajikistan","Tanzania","Thailand","Timor-Leste","Togo","Tonga","Trinidad and Tobago","Tunisia","Türkiye","Turkmenistan","Tuvalu","Uganda","Ukraine","United Arab Emirates","United Kingdom","United States","Uruguay","Uzbekistan","Vanuatu","Vatican City","Venezuela","Vietnam","Yemen","Zambia","Zimbabwe"];
+const RESERVED_USERNAMES = new Set(["admin", "administrator", "hive", "support", "root", "moderator", "mod", "system", "null", "undefined", "cloudflare", "staff", "official", "help", "security", "webmaster"]);
+const LEET = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s", "!": "i", "+": "t", "€": "e", "£": "l" };
+// Stems that are blocked even inside longer words or usernames.
+const BLOCKED_STEMS = ["fuck", "shit", "bitch", "bastard", "nigger", "nigga", "faggot", "whore", "asshole", "arsehole", "dickhead", "cocksuck", "motherfuck", "pussy", "bollock", "jizz", "blowjob", "handjob", "cumshot", "paedo", "pedophile", "pedofile", "rapist", "hitler", "tranny", "douchebag", "jackass", "dumbass", "bullshit", "horseshit", "shithead", "cocksucker"];
+// Words that are only blocked when they stand alone (avoids false hits on names and normal words).
+const BLOCKED_WORDS = new Set(["ass", "arse", "cock", "cocks", "dick", "dicks", "piss", "pissed", "crap", "tit", "tits", "boob", "boobs", "anal", "porn", "porno", "nude", "nudes", "hoe", "thot", "tosser", "bellend", "prick", "slut", "sluts", "slag", "wank", "wanker", "wanking", "twat", "cunt", "cunts", "retard", "retarded", "fag", "fags", "dyke", "paki", "spic", "kike", "chink", "gook", "coon", "wetback", "nazi", "skank", "douche", "pimp", "turd", "spastic", "mongoloid", "midget", "sod", "bugger", "bloody", "shag", "minger", "knobhead", "numpty", "muppet"]);
+function scanText(text) {
+  return String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[0134578@$!+€£]/g, c => LEET[c]);
+}
+// True when the text contains wording that is not appropriate on a professional, shared site.
+function inappropriate(text) {
+  let s = scanText(text);
+  // "f u c k" / "f.u.c.k" style spacing
+  s = s.replace(/\b(?:[a-z][\s.\-_*]+){2,}[a-z]\b/g, run => run.replace(/[\s.\-_*]+/g, ""));
+  const tokens = s.split(/[^a-z]+/).filter(Boolean);
+  for (const token of tokens) {
+    if (BLOCKED_WORDS.has(token)) return true;
+    if (BLOCKED_STEMS.some(stem => token.includes(stem))) return true;
+  }
+  return false;
+}
+const NAME_PATTERN = /^[\p{L}][\p{L}\p{M}'’. -]{0,79}$/u;
+const USERNAME_PATTERN = /^[a-z][a-z0-9._-]{2,19}$/i;
+function usernameProblem(raw) {
+  const name = String(raw || "").trim();
+  if (!USERNAME_PATTERN.test(name)) return "Use 3 to 20 characters: letters, numbers, dots, dashes or underscores, starting with a letter.";
+  if (/[._-]{2}/.test(name)) return "Please don't use two dots, dashes or underscores in a row.";
+  if (RESERVED_USERNAMES.has(name.toLowerCase())) return "That username is reserved. Please choose another.";
+  if (inappropriate(name)) return "That username contains wording that isn't appropriate. Please choose another.";
+  return "";
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -334,7 +368,7 @@ export default {
     try {
       if (url.pathname === "/api/state" && request.method === "GET") {
         const state = await store.getUserState(subject, email);
-        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject) });
+        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES });
       }
       if (url.pathname === "/api/state" && request.method === "PUT") {
         const text = await request.text();
@@ -466,6 +500,13 @@ export default {
         const found = await store.getPublic(subject, publicMatch[1], admin);
         return found ? json({ board: found }) : json({ error: "That public board is no longer available." }, 404);
       }
+      if (url.pathname === "/api/profile/check" && request.method === "GET") {
+        return json(await store.checkUsername(subject, (url.searchParams.get("username") || "").slice(0, 40)));
+      }
+      if (url.pathname === "/api/profile" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json({ profile: await store.saveProfile(subject, email, payload) });
+      }
       if (url.pathname === "/api/admin/boards" && request.method === "GET") {
         if (!admin) return json({ error: "Administrator access is required." }, 403);
         return json({ boards: await store.listBoardSummaries() });
@@ -549,10 +590,11 @@ export class RoleFrameworkStore extends DurableObject {
   async listBoardSummaries() {
     const records = await this.ctx.storage.list({ prefix: "user:" });
     const boards = [];
-    for (const [, record] of records) {
+    for (const [recordKey, record] of records) {
       for (const board of record.state?.boards || []) {
         boards.push({
           ownerEmail: record.email,
+          ownerUsername: (await this.ctx.storage.get(`profile:${recordKey.slice(5)}`))?.username || "",
           updatedAt: record.updatedAt,
           board: {
             id: board.id,
@@ -647,6 +689,8 @@ export class RoleFrameworkStore extends DurableObject {
   }
 
   async publishBoard(subject, email, boardId, category) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile before sharing a board.");
     const user = await this.ctx.storage.get(`user:${subject}`);
     const b = user?.state?.boards?.find(x => x.id === boardId);
     if (!b) throw new TypeError("Save your board first, then share it.");
@@ -657,13 +701,17 @@ export class RoleFrameworkStore extends DurableObject {
       ...((b.loose || []).length ? [{ title: "Unsorted", activities: b.loose.map(a => String(a.title).slice(0, 240)) }] : [])
     ];
     if (!groups.some(g => g.activities.length)) throw new TypeError("Add focus areas before sharing a board.");
+    const checks = [["board name", String(b.role || "")], ["category", name], ...groups.flatMap(g => [["header", g.title], ...g.activities.map(t => ["focus area", t])])];
+    for (const [label, text] of checks) {
+      if (inappropriate(text)) throw new TypeError(`The ${label} “${text.slice(0, 60)}” contains wording that isn't appropriate for a shared board. Please edit it and try again.`);
+    }
     const all = [...(await this.ctx.storage.list({ prefix: "public:" })).values()];
     if (all.length >= 2000) throw new TypeError("The public library is full.");
     const existing = all.find(r => r.ownerSubject === subject && r.boardId === boardId);
     const sameCategory = all.find(r => r.category.toLowerCase() === name.toLowerCase());
     const now = new Date().toISOString();
     const record = {
-      id: existing?.id || uid(), ownerSubject: subject, boardId, author: authorName(email),
+      id: existing?.id || uid(), ownerSubject: subject, boardId, author: profile.username,
       role: String(b.role || "Untitled role").slice(0, 160), category: sameCategory?.category || name, groups,
       basedOn: b.basedOn || null, views: existing?.views || 0, uses: existing?.uses || 0,
       publishedAt: existing?.publishedAt || now, updatedAt: now
@@ -695,12 +743,15 @@ export class RoleFrameworkStore extends DurableObject {
     if (!record) throw new TypeError("That public board is no longer available.");
     const clean = String(text || "").trim().slice(0, 1000);
     if (clean.length < 2) throw new TypeError("Write a comment first.");
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile before commenting.");
+    if (inappropriate(clean)) throw new TypeError("Your comment contains wording that isn't appropriate. Please rephrase it.");
     const prefix = `pubcomment:${id}:`;
     const existing = await this.ctx.storage.list({ prefix });
     if (existing.size >= 200) throw new TypeError("This board has reached its comment limit.");
     const now = new Date().toISOString();
     const commentId = uid();
-    await this.ctx.storage.put(`${prefix}${now}:${commentId}`, { id: commentId, author: authorName(email), ownerSubject: subject, text: clean, createdAt: now });
+    await this.ctx.storage.put(`${prefix}${now}:${commentId}`, { id: commentId, author: profile.username, ownerSubject: subject, text: clean, createdAt: now });
     record.comments = (record.comments || 0) + 1;
     await this.ctx.storage.put(key, record);
     return true;
@@ -732,6 +783,51 @@ export class RoleFrameworkStore extends DurableObject {
     const seen = await this.ctx.storage.list({ prefix: `pubview:${id}:` });
     if (seen.size) await this.ctx.storage.delete([...seen.keys()]);
     return true;
+  }
+
+  // ---- Profiles ----
+  async getProfile(subject) {
+    return (await this.ctx.storage.get(`profile:${subject}`)) || null;
+  }
+
+  async checkUsername(subject, raw) {
+    const name = String(raw || "").trim();
+    const problem = usernameProblem(name);
+    if (problem) return { ok: false, reason: problem };
+    const owner = await this.ctx.storage.get(`username:${name.toLowerCase()}`);
+    if (owner && owner !== subject) return { ok: false, reason: "That username is already taken." };
+    return { ok: true, reason: "" };
+  }
+
+  async saveProfile(subject, email, input) {
+    const existing = await this.getProfile(subject);
+    const firstNames = String(input?.firstNames || "").replace(/\s+/g, " ").trim();
+    const surname = String(input?.surname || "").replace(/\s+/g, " ").trim();
+    const country = String(input?.country || "").trim();
+    if (!NAME_PATTERN.test(surname)) throw new TypeError("Please enter your surname (letters only).");
+    if (!NAME_PATTERN.test(firstNames)) throw new TypeError("Please enter your first name(s) (letters only).");
+    if (!COUNTRIES.includes(country)) throw new TypeError("Please choose your country from the list.");
+    if (inappropriate(surname) || inappropriate(firstNames)) throw new TypeError("Your name contains wording that isn't appropriate. Please enter your real name.");
+    let username = existing?.username;
+    if (!username) {
+      username = String(input?.username || "").trim();
+      const check = await this.checkUsername(subject, username);
+      if (!check.ok) throw new TypeError(check.reason);
+    }
+    const now = new Date().toISOString();
+    const profile = { firstNames, surname, country, username, email, createdAt: existing?.createdAt || now, updatedAt: now };
+    await this.ctx.storage.put(`profile:${subject}`, profile);
+    if (!existing) {
+      await this.ctx.storage.put(`username:${username.toLowerCase()}`, subject);
+      // Show the username, not an email-derived name, on anything this person already shared.
+      for (const [key, record] of await this.ctx.storage.list({ prefix: "public:" })) {
+        if (record.ownerSubject === subject) { record.author = username; await this.ctx.storage.put(key, record); }
+      }
+      for (const [key, comment] of await this.ctx.storage.list({ prefix: "pubcomment:" })) {
+        if (comment.ownerSubject === subject) { comment.author = username; await this.ctx.storage.put(key, comment); }
+      }
+    }
+    return profile;
   }
 
   #copyTemplate(template) {

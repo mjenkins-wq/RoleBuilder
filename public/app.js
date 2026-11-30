@@ -48,7 +48,7 @@ function header() {
   const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><button type="button" class="btn" data-profile-open title="Edit your profile">👤 ${esc(profile?.username || viewer?.email || "Profile")}</button><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -149,7 +149,7 @@ function adminView() {
   if (!viewer?.isAdmin) return `<div class="empty">Administrator access is required.</div>`;
   if (!adminBoards) return `<div class="empty">Loading boards…</div>`;
   if (!adminBoards.length) return `<div class="empty">No user-created boards yet.</div>`;
-  return `<div class="section-head"><div><div class="eyebrow">Administrator</div><h2>All job boards</h2><p>Board definitions and owner details only. Personal scores and reflections are not shown here.</p></div></div>${adminBoards.map(({ ownerEmail, updatedAt, board: b }) => `<details class="admin-board"><summary>${esc(b.role)} <small>· ${esc(ownerEmail)} · updated ${esc(new Date(updatedAt).toLocaleDateString())}</small></summary><div class="admin-groups">${b.groups.map(g => `<section class="admin-group"><h4>${esc(g.title)}</h4><ul>${g.activities.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>`).join("")}${b.loose.length ? `<section class="admin-group"><h4>Unsorted</h4><ul>${b.loose.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>` : ""}</div></details>`).join("")}`;
+  return `<div class="section-head"><div><div class="eyebrow">Administrator</div><h2>All job boards</h2><p>Board definitions and owner details only. Personal scores and reflections are not shown here.</p></div></div>${adminBoards.map(({ ownerEmail, ownerUsername, updatedAt, board: b }) => `<details class="admin-board"><summary>${esc(b.role)} <small>· ${ownerUsername ? esc(ownerUsername) + " · " : ""}${esc(ownerEmail)} · updated ${esc(new Date(updatedAt).toLocaleDateString())}</small></summary><div class="admin-groups">${b.groups.map(g => `<section class="admin-group"><h4>${esc(g.title)}</h4><ul>${g.activities.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>`).join("")}${b.loose.length ? `<section class="admin-group"><h4>Unsorted</h4><ul>${b.loose.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>` : ""}</div></details>`).join("")}`;
 }
 function heroMarkup(mode) {
   const welcome = mode === "welcome";
@@ -189,8 +189,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin boards (admins only)
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "assessment", "review", "public", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", assessment: "Self-assessment", review: "Review", public: "Public boards", admin: "Admin boards" };
+const VIEWS = ["framework", "table", "assessment", "review", "public", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", assessment: "Self-assessment", review: "Review", public: "Public boards", profile: "Profile", admin: "Admin boards" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -229,6 +229,7 @@ async function applyLocation() {
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
+  if (!profile) { root.innerHTML = `${brandBar()}${profileForm(true)}`; return; }
   if (state.welcomeComplete === false) {
     root.innerHTML = `${brandBar()}${welcomeView()}`;
     bind();
@@ -236,7 +237,7 @@ function render() {
   }
   const b = board();
   const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -381,11 +382,12 @@ async function bind() {
   document.querySelectorAll("[data-heat-area]").forEach(el => el.addEventListener("dblclick", async e => { e.preventDefault(); const area = findArea(el.dataset.heatArea); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.heatScore }; await save(); render(); }));
 }
 let reviewMode = "heatmap";
+let profile = null, countries = [];
 let publicData = null, publicSort = "popular", publicMine = false, publicQuery = "", publicCategory = "", publicOpen = null, myPublished = {}, shareOpen = false, searchTimer;
 const SUGGESTED_CATEGORIES = ["Engineering", "Product", "Design", "Marketing", "Sales", "Partnerships", "Customer Success", "Operations", "People & HR", "Finance", "Legal", "Security", "IT", "Data & Analytics", "Executive & Admin"];
 let lastGenerationNote = "", lastGenerationBoardId = null;
 try {
-  const result = await api("/api/state"); state = result.state; viewer = result.viewer; myPublished = result.published || {}; normalize(); await applyLocation(); render();
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; normalize(); await applyLocation(); render();
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }
@@ -731,4 +733,44 @@ document.addEventListener("click", async event => {
       if (publicOpen) { newFormOpen = false; await usePublic(publicOpen.id, publicOpen.role); }
     }
   } catch (error) { showToast(error.message); }
+});
+
+// ---- Profile: required before using Hive (email comes from sign-in; name, country and a unique username are added here) ----
+let profileCheckTimer, profileCheckToken = 0;
+function profileForm(creating) {
+  const p = profile || {};
+  const countryOptions = [`<option value="">Choose your country</option>`, ...(countries || []).map(c => `<option value="${esc(c)}" ${p.country === c ? "selected" : ""}>${esc(c)}</option>`)].join("");
+  return `<section class="detail profile-card"><div class="eyebrow">${creating ? "One last step" : "Your profile"}</div><h2>${creating ? "Create your Hive profile" : "Edit your profile"}</h2><p class="hint">${creating ? "Tell us a little about you before you start. " : ""}Your <b>username</b> is the only part shown to others, on boards you share and comments you post. Your name, email and country are never shown publicly.</p><form id="profileForm" class="profile-form" novalidate><label class="label" for="pfEmail">Email (from your sign-in)</label><input class="text" id="pfEmail" value="${esc(viewer?.email || "")}" readonly><label class="label" for="pfSurname">Surname</label><input class="text" id="pfSurname" name="surname" required maxlength="80" autocomplete="family-name" value="${esc(p.surname || "")}"><label class="label" for="pfFirst">First name(s)</label><input class="text" id="pfFirst" name="firstNames" required maxlength="80" autocomplete="given-name" value="${esc(p.firstNames || "")}"><label class="label" for="pfCountry">Country</label><select class="select" id="pfCountry" name="country" required>${countryOptions}</select><label class="label" for="pfUser">Username</label><input class="text" id="pfUser" name="username" required maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(p.username || "")}" ${p.username ? "readonly" : ""}><p class="hint" id="pfUserHint">${p.username ? "Usernames can't be changed once created." : "3 to 20 characters: letters, numbers, dots, dashes or underscores. It must be unique, and appropriate for a professional site."}</p><p class="profile-error" id="pfError" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${creating ? "Create profile and continue" : "Save profile"}</button>${creating ? "" : `<button type="button" class="btn" data-profile-cancel>Cancel</button>`}</div></form></section>`;
+}
+document.addEventListener("input", event => {
+  if (event.target.id !== "pfUser" || event.target.readOnly) return;
+  const hint = document.querySelector("#pfUserHint"), value = event.target.value.trim(), token = ++profileCheckToken;
+  clearTimeout(profileCheckTimer);
+  if (!value) { hint.textContent = ""; hint.className = "hint"; return; }
+  hint.textContent = "Checking…"; hint.className = "hint";
+  profileCheckTimer = setTimeout(async () => {
+    try {
+      const result = await api(`/api/profile/check?username=${encodeURIComponent(value)}`);
+      if (token !== profileCheckToken) return;
+      hint.textContent = result.ok ? "✓ Available" : result.reason;
+      hint.className = result.ok ? "hint ok" : "hint bad";
+    } catch (error) { if (token === profileCheckToken) { hint.textContent = error.message; hint.className = "hint bad"; } }
+  }, 350);
+});
+document.addEventListener("submit", async event => {
+  if (event.target.id !== "profileForm") return;
+  event.preventDefault();
+  const form = new FormData(event.target), error = document.querySelector("#pfError"), button = event.target.querySelector('[type="submit"]');
+  const creating = !profile;
+  error.textContent = ""; button.disabled = true;
+  try {
+    const result = await api("/api/profile", { method: "POST", body: JSON.stringify({ surname: form.get("surname"), firstNames: form.get("firstNames"), country: form.get("country"), username: form.get("username") }) });
+    profile = result.profile; viewer.username = profile.username;
+    if (!creating) { view = "framework"; showToast("Profile saved."); }
+    render();
+  } catch (problem) { error.textContent = problem.message; button.disabled = false; }
+});
+document.addEventListener("click", event => {
+  if (event.target.closest?.("[data-profile-open]")) { view = "profile"; screen = "overview"; render(); window.scrollTo({ top: 0 }); }
+  else if (event.target.closest?.("[data-profile-cancel]")) { view = "framework"; render(); }
 });

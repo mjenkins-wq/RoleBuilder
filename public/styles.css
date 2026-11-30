@@ -124,3 +124,6 @@
 .comment{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin:0 0 8px}
 .comment-head{display:flex;gap:10px;align-items:center}.comment p{margin:4px 0 0;white-space:pre-wrap}
 .comment-form{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-top:10px}.comment-form .text{width:100%;max-width:640px}
+.profile-card{max-width:560px;margin:18px auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px 24px}
+.profile-card h2{margin:4px 0 6px}.profile-form{display:flex;flex-direction:column;gap:6px;margin-top:12px}.profile-form .label{margin-top:8px}.profile-form .hint{margin:2px 0}
+.hint.ok{color:#2f7a3a}.hint.bad,.profile-error{color:#a3432f}.profile-error{min-height:1em;margin:6px 0 0;font-size:13px}
