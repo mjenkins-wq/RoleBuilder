@@ -112,3 +112,5 @@
 .demo-card h4{margin:0 0 8px;color:var(--hxc);font-size:15px}.demo-card ul{margin:0;padding-left:18px;color:var(--hxc);font-size:13px}.demo-card li{margin:0 0 4px}
 .modal-foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;border-top:1px solid var(--line);padding-top:14px}
 @media print{.modal-backdrop{display:none}}
+.demo-map-wrap{margin:14px 0 4px}.demo-map-wrap svg{display:block;width:100%;max-width:640px;height:auto;margin:0 auto}
+.demo-scroll{text-align:center;margin:6px 0 18px}.demo-sub{margin:10px 0 8px}
