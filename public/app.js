@@ -48,7 +48,7 @@ function header() {
   const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><button type="button" class="btn" data-profile-open title="Edit your profile">👤 ${esc(profile?.username || viewer?.email || "Profile")}</button><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} ${esc(profile?.username || viewer?.email || "Profile")}</button><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -520,7 +520,7 @@ function publicCatsMarkup() {
 function publicResultsMarkup() {
   if (!publicData) return `<p class="hint">Loading public boards…</p>`;
   if (!publicData.boards.length) return `<div class="empty">${publicData.categories.length ? "No public boards match your search." : "No boards have been shared yet. Open one of your boards and choose <b>Share publicly</b> to start the library."}</div>`;
-  return `<div class="pub-grid">${publicData.boards.map(item => `<article class="pub-card"><div class="eyebrow">${esc(item.category)}${popularBadge(item)}</div><h3>${esc(item.role)}</h3><p class="hint">Shared by ${esc(item.author)}${item.mine ? " (you)" : ""} · ${item.headers} headers · ${item.focusAreas} focus areas${item.adapted ? " · adapted" : ""}</p><p class="hint pub-stats">${statsMarkup(item)}</p><p class="pub-heads">${item.headerTitles.map(esc).join(" · ")}</p><div><button type="button" class="btn" data-pub-open="${esc(item.id)}">Preview &amp; use</button></div></article>`).join("")}</div>`;
+  return `<div class="pub-grid">${publicData.boards.map(item => `<article class="pub-card"><div class="eyebrow">${esc(item.category)}${popularBadge(item)}</div><h3>${esc(item.role)}</h3><p class="hint">Shared by ${avatarMarkup(item.author, item.authorAvatar, "sm")} ${esc(item.author)}${item.mine ? " (you)" : ""} · ${item.headers} headers · ${item.focusAreas} focus areas${item.adapted ? " · adapted" : ""}</p><p class="hint pub-stats">${statsMarkup(item)}</p><p class="pub-heads">${item.headerTitles.map(esc).join(" · ")}</p><div><button type="button" class="btn" data-pub-open="${esc(item.id)}">Preview &amp; use</button></div></article>`).join("")}</div>`;
 }
 function publicView() {
   if (publicOpen) return publicDetail(publicOpen);
@@ -529,7 +529,7 @@ function publicView() {
 function publicDetail(pb) {
   const count = pb.groups.reduce((n, g) => n + g.activities.length, 0);
   const groups = pb.groups.map(g => `<section class="pub-group"><h4>${esc(g.title)}</h4>${g.activities.length ? `<ul>${g.activities.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="hint">No focus areas.</p>`}</section>`).join("");
-  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}${reviewSection(pb)}</section>`;
+  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${avatarMarkup(pb.author, pb.authorAvatar, "sm")} ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}${reviewSection(pb)}</section>`;
 }
 function shareForm(b) {
   const current = myPublished[b.id];
@@ -691,7 +691,7 @@ document.addEventListener("click", async event => {
 // ---- Reviews (votes + comments) and "similar boards" suggestions while creating a board ----
 function reviewSection(pb) {
   const vote = (value, icon, count, label) => `<button type="button" class="btn vote ${pb.myVote === value ? "on" : ""}" data-vote="${value}" data-vote-id="${esc(pb.id)}" aria-pressed="${pb.myVote === value}" aria-label="${label}" ${pb.mine ? 'disabled title="You can\'t vote on your own board"' : ""}>${icon} ${count}</button>`;
-  const comments = (pb.comments || []).map(c => `<article class="comment"><div class="comment-head"><b>${esc(c.author)}${c.mine ? " (you)" : ""}</b><span class="hint">${esc(new Date(c.createdAt).toLocaleDateString())}</span>${c.canDelete ? `<button type="button" class="linklike" data-comment-delete="${esc(c.id)}" data-comment-board="${esc(pb.id)}">Delete</button>` : ""}</div><p>${esc(c.text)}</p></article>`).join("");
+  const comments = (pb.comments || []).map(c => `<article class="comment"><div class="comment-head">${avatarMarkup(c.author, c.avatar, "sm")}<b>${esc(c.author)}${c.mine ? " (you)" : ""}</b><span class="hint">${esc(new Date(c.createdAt).toLocaleDateString())}</span>${c.canDelete ? `<button type="button" class="linklike" data-comment-delete="${esc(c.id)}" data-comment-board="${esc(pb.id)}">Delete</button>` : ""}</div><p>${esc(c.text)}</p></article>`).join("");
   return `<section class="reviews"><h3>Review this board</h3><div class="actions"><span class="hint">Was it useful?</span>${vote(1, "👍", pb.up || 0, "Upvote this board")}${vote(-1, "👎", pb.down || 0, "Downvote this board")}</div><h3>Comments <small>(${(pb.comments || []).length})</small></h3>${comments || `<p class="hint">No comments yet. Tell the author what worked, or what is missing.</p>`}<div class="comment-form"><textarea class="text" id="pubComment" rows="3" maxlength="1000" placeholder="Add a comment for the author and other users"></textarea><button type="button" class="btn primary" data-comment-post="${esc(pb.id)}">Post comment</button></div></section>`;
 }
 let similarToken = 0;
@@ -740,7 +740,7 @@ let profileCheckTimer, profileCheckToken = 0;
 function profileForm(creating) {
   const p = profile || {};
   const countryOptions = [`<option value="">Choose your country</option>`, ...(countries || []).map(c => `<option value="${esc(c)}" ${p.country === c ? "selected" : ""}>${esc(c)}</option>`)].join("");
-  return `<section class="detail profile-card"><div class="eyebrow">${creating ? "One last step" : "Your profile"}</div><h2>${creating ? "Create your Hive profile" : "Edit your profile"}</h2><p class="hint">${creating ? "Tell us a little about you before you start. " : ""}Your <b>username</b> is the only part shown to others, on boards you share and comments you post. Your name, email and country are never shown publicly.</p><form id="profileForm" class="profile-form" novalidate><label class="label" for="pfEmail">Email (from your sign-in)</label><input class="text" id="pfEmail" value="${esc(viewer?.email || "")}" readonly><label class="label" for="pfSurname">Surname</label><input class="text" id="pfSurname" name="surname" required maxlength="80" autocomplete="family-name" value="${esc(p.surname || "")}"><label class="label" for="pfFirst">First name(s)</label><input class="text" id="pfFirst" name="firstNames" required maxlength="80" autocomplete="given-name" value="${esc(p.firstNames || "")}"><label class="label" for="pfCountry">Country</label><select class="select" id="pfCountry" name="country" required>${countryOptions}</select><label class="label" for="pfUser">Username</label><input class="text" id="pfUser" name="username" required maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(p.username || "")}" ${p.username ? "readonly" : ""}><p class="hint" id="pfUserHint">${p.username ? "Usernames can't be changed once created." : "3 to 20 characters: letters, numbers, dots, dashes or underscores. It must be unique, and appropriate for a professional site."}</p><p class="profile-error" id="pfError" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${creating ? "Create profile and continue" : "Save profile"}</button>${creating ? "" : `<button type="button" class="btn" data-profile-cancel>Cancel</button>`}</div></form></section>`;
+  return `<section class="detail profile-card"><div class="eyebrow">${creating ? "One last step" : "Your profile"}</div><h2>${creating ? "Create your Hive profile" : "Edit your profile"}</h2><p class="hint">${creating ? "Tell us a little about you before you start. " : ""}Your <b>username</b> is the only part shown to others, on boards you share and comments you post. Your name, email and country are never shown publicly.</p><form id="profileForm" class="profile-form" novalidate><div class="avatar-edit"><div id="pfAvatar">${avatarMarkup(p.username, p.avatarAt, "lg")}</div><div><input type="file" id="pfPhoto" accept="image/png,image/jpeg,image/webp" hidden><button type="button" class="btn" data-avatar-pick>Upload photo</button> <button type="button" class="btn" data-avatar-remove ${p.avatarAt ? "" : "hidden"}>Remove</button><p class="hint">Optional. Square pictures work best; it is resized and cropped automatically. Others will see it next to your username.</p></div></div><label class="label" for="pfEmail">Email (from your sign-in)</label><input class="text" id="pfEmail" value="${esc(viewer?.email || "")}" readonly><label class="label" for="pfSurname">Surname</label><input class="text" id="pfSurname" name="surname" required maxlength="80" autocomplete="family-name" value="${esc(p.surname || "")}"><label class="label" for="pfFirst">First name(s)</label><input class="text" id="pfFirst" name="firstNames" required maxlength="80" autocomplete="given-name" value="${esc(p.firstNames || "")}"><label class="label" for="pfCountry">Country</label><select class="select" id="pfCountry" name="country" required>${countryOptions}</select><label class="label" for="pfUser">Username</label><input class="text" id="pfUser" name="username" required maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(p.username || "")}" ${p.username ? "readonly" : ""}><p class="hint" id="pfUserHint">${p.username ? "Usernames can't be changed once created." : "3 to 20 characters: letters, numbers, dots, dashes or underscores. It must be unique, and appropriate for a professional site."}</p><p class="profile-error" id="pfError" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${creating ? "Create profile and continue" : "Save profile"}</button>${creating ? "" : `<button type="button" class="btn" data-profile-cancel>Cancel</button>`}</div></form></section>`;
 }
 document.addEventListener("input", event => {
   if (event.target.id !== "pfUser" || event.target.readOnly) return;
@@ -766,6 +766,7 @@ document.addEventListener("submit", async event => {
   try {
     const result = await api("/api/profile", { method: "POST", body: JSON.stringify({ surname: form.get("surname"), firstNames: form.get("firstNames"), country: form.get("country"), username: form.get("username") }) });
     profile = result.profile; viewer.username = profile.username;
+    if (pendingAvatar) { try { await uploadAvatar(pendingAvatar); } catch (problem) { showToast("Profile saved, but the picture could not be uploaded."); } }
     if (!creating) { view = "framework"; showToast("Profile saved."); }
     render();
   } catch (problem) { error.textContent = problem.message; button.disabled = false; }
@@ -773,4 +774,51 @@ document.addEventListener("submit", async event => {
 document.addEventListener("click", event => {
   if (event.target.closest?.("[data-profile-open]")) { view = "profile"; screen = "overview"; render(); window.scrollTo({ top: 0 }); }
   else if (event.target.closest?.("[data-profile-cancel]")) { view = "framework"; render(); }
+});
+
+// ---- Profile pictures ----
+const avatarHue = name => [...String(name || "?")].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 8;
+function avatarMarkup(username, version, size = "md") {
+  if (version && username) return `<img class="avatar ${size}" src="/api/avatar/${encodeURIComponent(username)}?v=${version}" alt="" width="40" height="40" loading="lazy">`;
+  return `<span class="avatar ph av${avatarHue(username)} ${size}" aria-hidden="true">${esc(String(username || "?").charAt(0).toUpperCase())}</span>`;
+}
+let pendingAvatar = null;
+async function resizeAvatar(file) {
+  const bitmap = await createImageBitmap(file);
+  const size = 256, canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d"), side = Math.min(bitmap.width, bitmap.height);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  canvas.className = "avatar lg";
+  return { canvas, data: canvas.toDataURL("image/jpeg", 0.85) };
+}
+async function uploadAvatar(data) {
+  const result = await api("/api/profile/avatar", { method: "POST", body: JSON.stringify({ image: data }) });
+  profile.avatarAt = result.avatarAt; pendingAvatar = null;
+}
+document.addEventListener("click", async event => {
+  if (event.target.closest?.("[data-avatar-pick]")) { document.querySelector("#pfPhoto")?.click(); return; }
+  if (event.target.closest?.("[data-avatar-remove]")) {
+    pendingAvatar = null;
+    try {
+      if (profile?.avatarAt) { await api("/api/profile/avatar/remove", { method: "POST", body: "{}" }); profile.avatarAt = null; }
+      const slot = document.querySelector("#pfAvatar"); if (slot) slot.innerHTML = avatarMarkup(profile?.username || document.querySelector("#pfUser")?.value, null, "lg");
+      document.querySelector("[data-avatar-remove]")?.setAttribute("hidden", "");
+      showToast("Picture removed.");
+    } catch (error) { showToast(error.message); }
+  }
+});
+document.addEventListener("change", async event => {
+  if (event.target.id !== "pfPhoto") return;
+  const file = event.target.files?.[0]; event.target.value = "";
+  if (!file) return;
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { showToast("Please choose a JPEG, PNG or WebP picture."); return; }
+  if (file.size > 8 * 1024 * 1024) { showToast("That picture is over 8 MB. Please choose a smaller one."); return; }
+  try {
+    const { canvas, data } = await resizeAvatar(file);
+    const slot = document.querySelector("#pfAvatar"); slot.innerHTML = ""; slot.append(canvas);
+    document.querySelector("[data-avatar-remove]")?.removeAttribute("hidden");
+    if (profile) { await uploadAvatar(data); showToast("Picture saved."); } else { pendingAvatar = data; showToast("Picture ready. It will be saved with your profile."); }
+  } catch (error) { showToast(error.message || "That picture could not be used."); }
 });

@@ -500,6 +500,19 @@ export default {
         const found = await store.getPublic(subject, publicMatch[1], admin);
         return found ? json({ board: found }) : json({ error: "That public board is no longer available." }, 404);
       }
+      const avatarMatch = url.pathname.match(/^\/api\/avatar\/([A-Za-z0-9._-]{3,20})$/);
+      if (avatarMatch && request.method === "GET") {
+        const bytes = await store.getAvatar(avatarMatch[1]);
+        return bytes ? new Response(bytes, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" } }) : new Response("Not found", { status: 404 });
+      }
+      if (url.pathname === "/api/profile/avatar" && request.method === "POST") {
+        const text = await request.text();
+        if (text.length > 300_000) return json({ error: "That picture is too large." }, 413);
+        return json(await store.saveAvatar(subject, JSON.parse(text)?.image));
+      }
+      if (url.pathname === "/api/profile/avatar/remove" && request.method === "POST") {
+        return json({ removed: await store.removeAvatar(subject) });
+      }
       if (url.pathname === "/api/profile/check" && request.method === "GET") {
         return json(await store.checkUsername(subject, (url.searchParams.get("username") || "").slice(0, 40)));
       }
@@ -637,13 +650,15 @@ export class RoleFrameworkStore extends DurableObject {
       rated: (a, b) => ((b.up || 0) - (b.down || 0)) - ((a.up || 0) - (a.down || 0)) || popularity(b) - popularity(a),
       newest: (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))
     };
+    const avatars = {};
+    for (const owner of new Set(records.map(r => r.ownerSubject))) avatars[owner] = (await this.ctx.storage.get(`profile:${owner}`))?.avatarAt || null;
     const matched = r => terms.filter(term => publicSearchText(r).includes(term)).length;
     const base = sorters[sort] || sorters.popular;
     const boards = records
       .filter(r => (!wanted || r.category.toLowerCase() === wanted) && (!mineOnly || r.ownerSubject === subject) && (matchAny ? !terms.length || matched(r) > 0 : terms.every(term => publicSearchText(r).includes(term))))
       .sort((a, b) => (matchAny ? matched(b) - matched(a) : 0) || base(a, b))
       .map(r => ({
-        id: r.id, role: r.role, category: r.category, author: r.author, updatedAt: r.updatedAt, mine: r.ownerSubject === subject,
+        id: r.id, role: r.role, category: r.category, author: r.author, authorAvatar: avatars[r.ownerSubject], updatedAt: r.updatedAt, mine: r.ownerSubject === subject,
         views: r.views || 0, uses: r.uses || 0, up: r.up || 0, down: r.down || 0, comments: r.comments || 0, adapted: Boolean(r.basedOn),
         headers: r.groups.length, focusAreas: r.groups.reduce((n, g) => n + g.activities.length, 0), headerTitles: r.groups.map(g => g.title)
       }));
@@ -663,12 +678,15 @@ export class RoleFrameworkStore extends DurableObject {
         await this.ctx.storage.put(key, record);
       }
     }
-    const comments = [...(await this.ctx.storage.list({ prefix: `pubcomment:${id}:` })).values()].map(c => ({
+    const commentRecords = [...(await this.ctx.storage.list({ prefix: `pubcomment:${id}:` })).values()];
+    const avatars = new Map();
+    for (const owner of new Set([record.ownerSubject, ...commentRecords.map(c => c.ownerSubject)])) avatars.set(owner, (await this.ctx.storage.get(`profile:${owner}`))?.avatarAt || null);
+    const comments = commentRecords.map(c => ({ avatar: avatars.get(c.ownerSubject),
       id: c.id, author: c.author, text: c.text, createdAt: c.createdAt, mine: c.ownerSubject === subject,
       canDelete: c.ownerSubject === subject || record.ownerSubject === subject || isAdminUser
     }));
     const myVote = (await this.ctx.storage.get(`pubvote:${id}:${subject}`)) || 0;
-    return { ...this.#publicView(record, subject), myVote, comments };
+    return { ...this.#publicView(record, subject), authorAvatar: avatars.get(record.ownerSubject), myVote, comments };
   }
 
   async recordPublicUse(subject, id) {
@@ -815,7 +833,7 @@ export class RoleFrameworkStore extends DurableObject {
       if (!check.ok) throw new TypeError(check.reason);
     }
     const now = new Date().toISOString();
-    const profile = { firstNames, surname, country, username, email, createdAt: existing?.createdAt || now, updatedAt: now };
+    const profile = { firstNames, surname, country, username, email, avatarAt: existing?.avatarAt || null, createdAt: existing?.createdAt || now, updatedAt: now };
     await this.ctx.storage.put(`profile:${subject}`, profile);
     if (!existing) {
       await this.ctx.storage.put(`username:${username.toLowerCase()}`, subject);
@@ -828,6 +846,33 @@ export class RoleFrameworkStore extends DurableObject {
       }
     }
     return profile;
+  }
+
+  // ---- Profile pictures (stored as a small JPEG, resized in the browser) ----
+  async saveAvatar(subject, image) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Create your profile first.");
+    const clean = String(image || "").replace(/^data:image\/jpeg;base64,/, "");
+    if (clean.length > 220000) throw new TypeError("That picture is too large.");
+    let bin;
+    try { bin = atob(clean); } catch { throw new TypeError("That picture could not be read."); }
+    if (bin.length < 200 || bin.charCodeAt(0) !== 0xff || bin.charCodeAt(1) !== 0xd8 || bin.charCodeAt(2) !== 0xff) throw new TypeError("Please choose a JPEG, PNG or WebP picture.");
+    await this.ctx.storage.put(`avatar:${subject}`, Uint8Array.from(bin, c => c.charCodeAt(0)));
+    profile.avatarAt = Date.now();
+    await this.ctx.storage.put(`profile:${subject}`, profile);
+    return { avatarAt: profile.avatarAt };
+  }
+
+  async removeAvatar(subject) {
+    const profile = await this.getProfile(subject);
+    await this.ctx.storage.delete(`avatar:${subject}`);
+    if (profile) { profile.avatarAt = null; await this.ctx.storage.put(`profile:${subject}`, profile); }
+    return true;
+  }
+
+  async getAvatar(username) {
+    const subject = await this.ctx.storage.get(`username:${String(username).toLowerCase()}`);
+    return subject ? (await this.ctx.storage.get(`avatar:${subject}`)) || null : null;
   }
 
   #copyTemplate(template) {
