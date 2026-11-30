@@ -487,7 +487,7 @@ function runExport(kind) {
   if (!b || !report) return;
   const [label, builders] = report;
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
-  const head = `<header class="pr-head"><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)}</p></header>`;
+  const head = `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div></div><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)}</p></header>`;
   let html = builders.map(fn => fn(b)).join("");
   html = html.replace(/<section class="pr-sec( pr-wide)?">/, (m, wide) => `<section class="pr-sec pr-first${wide || ""}">${head}`);
   document.getElementById("printRoot")?.remove();
