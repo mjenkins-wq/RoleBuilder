@@ -777,12 +777,12 @@ document.addEventListener("click", event => {
 });
 
 // ---- Profile pictures ----
-const avatarHue = name => [...String(name || "?")].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 8;
+function avatarHue(name) { return [...String(name || "?")].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 8; }
 function avatarMarkup(username, version, size = "md") {
   if (version && username) return `<img class="avatar ${size}" src="/api/avatar/${encodeURIComponent(username)}?v=${version}" alt="" width="40" height="40" loading="lazy">`;
   return `<span class="avatar ph av${avatarHue(username)} ${size}" aria-hidden="true">${esc(String(username || "?").charAt(0).toUpperCase())}</span>`;
 }
-let pendingAvatar = null;
+var pendingAvatar = null;
 async function resizeAvatar(file) {
   const bitmap = await createImageBitmap(file);
   const size = 256, canvas = document.createElement("canvas");
@@ -819,7 +819,7 @@ document.addEventListener("change", async event => {
 });
 
 // ---- Picture editor: zoom, drag to reposition and rotate before saving ----
-let avatarEditor = null, avatarSource = null;
+var avatarEditor = null, avatarSource = null;
 function drawAvatarEditor() {
   const e = avatarEditor, canvas = document.querySelector("#avCanvas");
   if (!e || !canvas) return;
