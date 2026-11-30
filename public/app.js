@@ -48,7 +48,7 @@ function header() {
   const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -236,7 +236,7 @@ function render() {
   }
   const b = board();
   const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${needsBoard ? heroMarkup("empty") : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -527,7 +527,7 @@ function publicView() {
 function publicDetail(pb) {
   const count = pb.groups.reduce((n, g) => n + g.activities.length, 0);
   const groups = pb.groups.map(g => `<section class="pub-group"><h4>${esc(g.title)}</h4>${g.activities.length ? `<ul>${g.activities.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="hint">No focus areas.</p>`}</section>`).join("");
-  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}</section>`;
+  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}${reviewSection(pb)}</section>`;
 }
 function shareForm(b) {
   const current = myPublished[b.id];
@@ -602,7 +602,7 @@ document.addEventListener("input", event => {
 
 // ---- Public boards, part 2: popularity, sorting, lineage and share links ----
 const shareLinkUrl = id => `${location.origin}/public/${encodeURIComponent(id)}`;
-const statsMarkup = item => `<span title="People who have opened this board">👁 ${item.views} view${item.views === 1 ? "" : "s"}</span> · <span title="Times it was copied into a personal board">⬇ ${item.uses} applied</span>`;
+const statsMarkup = item => `<span title="People who have opened this board">👁 ${item.views} view${item.views === 1 ? "" : "s"}</span> · <span title="Times it was copied into a personal board">⬇ ${item.uses} applied</span> · <span title="Upvotes and downvotes">👍 ${item.up || 0} 👎 ${item.down || 0}</span> · <span title="Comments">💬 ${item.comments || 0}</span>`;
 const popularBadge = item => item.uses >= 3 ? ` <span class="pub-badge">★ Popular</span>` : "";
 function adaptedFromMarkup(basedOn) {
   if (!basedOn) return "";
@@ -615,7 +615,7 @@ function shareRow(pb) {
   return `<div class="detail inline-form pub-link"><label class="label" for="pubLink">Share this board</label><input class="text" id="pubLink" readonly value="${esc(url)}"><button type="button" class="btn" data-copy-link="${esc(url)}">Copy link</button><a class="btn" href="mailto:?subject=${subject}&body=${body}">Email link</a></div>`;
 }
 function sortSelectMarkup() {
-  return [["popular", "Most popular"], ["applied", "Most applied"], ["viewed", "Most viewed"], ["newest", "Newest"]].map(([v, l]) => `<option value="${v}" ${publicSort === v ? "selected" : ""}>${l}</option>`).join("");
+  return [["popular", "Most popular"], ["applied", "Most applied"], ["viewed", "Most viewed"], ["rated", "Top rated"], ["newest", "Newest"]].map(([v, l]) => `<option value="${v}" ${publicSort === v ? "selected" : ""}>${l}</option>`).join("");
 }
 document.addEventListener("click", async event => {
   const t = event.target.closest?.("[data-copy-link]");
@@ -656,7 +656,7 @@ document.addEventListener("click", event => {
   const chip = event.target.closest?.("[data-try-role]");
   if (!chip) return;
   const input = chip.closest("form")?.querySelector('[name="role"]');
-  if (input) { input.value = chip.dataset.tryRole; input.focus(); }
+  if (input) { input.value = chip.dataset.tryRole; input.focus(); input.dispatchEvent(new Event("input", { bubbles: true })); }
 });
 
 // ---- Demo board: a read-only Executive Assistant example shown in a small window ----
@@ -684,4 +684,51 @@ document.addEventListener("click", async event => {
     if (state.welcomeComplete === false) await finishWelcome(null, true);
     else { newFormOpen = true; render(); document.querySelector('#newRoleForm [name="role"]')?.focus(); }
   }
+});
+
+// ---- Reviews (votes + comments) and "similar boards" suggestions while creating a board ----
+function reviewSection(pb) {
+  const vote = (value, icon, count, label) => `<button type="button" class="btn vote ${pb.myVote === value ? "on" : ""}" data-vote="${value}" data-vote-id="${esc(pb.id)}" aria-pressed="${pb.myVote === value}" aria-label="${label}" ${pb.mine ? 'disabled title="You can\'t vote on your own board"' : ""}>${icon} ${count}</button>`;
+  const comments = (pb.comments || []).map(c => `<article class="comment"><div class="comment-head"><b>${esc(c.author)}${c.mine ? " (you)" : ""}</b><span class="hint">${esc(new Date(c.createdAt).toLocaleDateString())}</span>${c.canDelete ? `<button type="button" class="linklike" data-comment-delete="${esc(c.id)}" data-comment-board="${esc(pb.id)}">Delete</button>` : ""}</div><p>${esc(c.text)}</p></article>`).join("");
+  return `<section class="reviews"><h3>Review this board</h3><div class="actions"><span class="hint">Was it useful?</span>${vote(1, "👍", pb.up || 0, "Upvote this board")}${vote(-1, "👎", pb.down || 0, "Downvote this board")}</div><h3>Comments <small>(${(pb.comments || []).length})</small></h3>${comments || `<p class="hint">No comments yet. Tell the author what worked, or what is missing.</p>`}<div class="comment-form"><textarea class="text" id="pubComment" rows="3" maxlength="1000" placeholder="Add a comment for the author and other users"></textarea><button type="button" class="btn primary" data-comment-post="${esc(pb.id)}">Post comment</button></div></section>`;
+}
+let similarToken = 0;
+async function updateSimilar(text) {
+  const box = document.querySelector("#similarBoards");
+  if (!box) return;
+  const q = text.trim(), token = ++similarToken;
+  if (q.length < 2) { box.innerHTML = ""; return; }
+  let data;
+  try { data = await api(`/api/public?q=${encodeURIComponent(q)}&sort=popular&match=any`); } catch { return; }
+  if (token !== similarToken || !document.querySelector("#similarBoards")) return;
+  const list = data.boards.slice(0, 5);
+  if (!list.length) { box.innerHTML = `<p class="hint similar-none">No public boards match “${esc(q)}” yet. Go ahead and create it, and consider sharing it afterwards.</p>`; return; }
+  box.innerHTML = `<div class="similar-head"><b>${data.boards.length} public board${data.boards.length === 1 ? "" : "s"} already match “${esc(q)}”</b><span class="hint">Using one is quicker than starting from scratch, and you can adapt it afterwards.</span></div>${list.map(item => `<article class="similar-card"><div><div class="eyebrow">${esc(item.category)}${popularBadge(item)}</div><b>${esc(item.role)}</b><div class="hint">by ${esc(item.author)} · ${item.headers} headers · ${item.focusAreas} focus areas</div><div class="pub-stats">${statsMarkup(item)}</div></div><div class="actions"><button type="button" class="btn" data-similar-preview="${esc(item.id)}">Preview</button><button type="button" class="btn primary" data-similar-use="${esc(item.id)}">Use this board</button></div></article>`).join("")}`;
+}
+document.addEventListener("input", event => {
+  if (event.target.matches?.('#newRoleForm [name="role"]')) { clearTimeout(updateSimilar.timer); updateSimilar.timer = setTimeout(() => updateSimilar(event.target.value), 250); }
+});
+document.addEventListener("click", async event => {
+  const t = event.target.closest?.("[data-vote],[data-comment-post],[data-comment-delete],[data-similar-preview],[data-similar-use]");
+  if (!t) return;
+  try {
+    if (t.dataset.vote) {
+      const value = Number(t.dataset.vote), next = publicOpen?.myVote === value ? 0 : value;
+      const result = await api("/api/public/vote", { method: "POST", body: JSON.stringify({ id: t.dataset.voteId, value: next }) });
+      Object.assign(publicOpen, result); render();
+    } else if (t.dataset.commentPost) {
+      const box = document.querySelector("#pubComment"); const text = box?.value || "";
+      await api("/api/public/comment", { method: "POST", body: JSON.stringify({ id: t.dataset.commentPost, text }) });
+      await openPublic(t.dataset.commentPost); render(); showToast("Comment posted.");
+    } else if (t.dataset.commentDelete) {
+      await api("/api/public/comment/delete", { method: "POST", body: JSON.stringify({ id: t.dataset.commentBoard, commentId: t.dataset.commentDelete }) });
+      await openPublic(t.dataset.commentBoard); render();
+    } else if (t.dataset.similarPreview) {
+      view = "public"; newFormOpen = false; shareOpen = false;
+      await openPublic(t.dataset.similarPreview); render(); window.scrollTo({ top: 0 });
+    } else if (t.dataset.similarUse) {
+      await openPublic(t.dataset.similarUse);
+      if (publicOpen) { newFormOpen = false; await usePublic(publicOpen.id, publicOpen.role); }
+    }
+  } catch (error) { showToast(error.message); }
 });

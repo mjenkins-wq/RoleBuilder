@@ -435,7 +435,7 @@ export default {
       }
       if (url.pathname === "/api/public" && request.method === "GET") {
         const sort = (url.searchParams.get("sort") || "popular").slice(0, 12);
-        return json(await store.listPublic(subject, (url.searchParams.get("q") || "").slice(0, 100), (url.searchParams.get("category") || "").slice(0, 40), sort, url.searchParams.get("mine") === "1"));
+        return json(await store.listPublic(subject, (url.searchParams.get("q") || "").slice(0, 100), (url.searchParams.get("category") || "").slice(0, 40), sort, url.searchParams.get("mine") === "1", url.searchParams.get("match") === "any"));
       }
       if (url.pathname === "/api/public/publish" && request.method === "POST") {
         const payload = JSON.parse(await request.text());
@@ -445,13 +445,25 @@ export default {
         const payload = JSON.parse(await request.text());
         return json(await store.recordPublicUse(subject, String(payload?.id || "")));
       }
+      if (url.pathname === "/api/public/vote" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json(await store.votePublic(subject, String(payload?.id || ""), Number(payload?.value)));
+      }
+      if (url.pathname === "/api/public/comment" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json({ added: await store.addComment(subject, email, String(payload?.id || ""), payload?.text) });
+      }
+      if (url.pathname === "/api/public/comment/delete" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json({ removed: await store.deleteComment(subject, admin, String(payload?.id || ""), String(payload?.commentId || "")) });
+      }
       if (url.pathname === "/api/public/remove" && request.method === "POST") {
         const payload = JSON.parse(await request.text());
         return json({ removed: await store.removePublic(subject, String(payload?.id || ""), admin) });
       }
       const publicMatch = url.pathname.match(/^\/api\/public\/([A-Za-z0-9-]{8,64})$/);
       if (publicMatch && request.method === "GET") {
-        const found = await store.getPublic(subject, publicMatch[1]);
+        const found = await store.getPublic(subject, publicMatch[1], admin);
         return found ? json({ board: found }) : json({ error: "That public board is no longer available." }, 404);
       }
       if (url.pathname === "/api/admin/boards" && request.method === "GET") {
@@ -562,11 +574,11 @@ export class RoleFrameworkStore extends DurableObject {
   #publicView(record, subject) {
     return {
       id: record.id, role: record.role, category: record.category, author: record.author, publishedAt: record.publishedAt, updatedAt: record.updatedAt,
-      groups: record.groups, mine: record.ownerSubject === subject, views: record.views || 0, uses: record.uses || 0, basedOn: record.basedOn || null
+      groups: record.groups, mine: record.ownerSubject === subject, views: record.views || 0, uses: record.uses || 0, up: record.up || 0, down: record.down || 0, basedOn: record.basedOn || null
     };
   }
 
-  async listPublic(subject, q, category, sort, mineOnly) {
+  async listPublic(subject, q, category, sort, mineOnly, matchAny = false) {
     const records = [...(await this.ctx.storage.list({ prefix: "public:" })).values()];
     const counts = new Map();
     for (const r of records) {
@@ -580,20 +592,23 @@ export class RoleFrameworkStore extends DurableObject {
       popular: (a, b) => popularity(b) - popularity(a) || String(b.updatedAt).localeCompare(String(a.updatedAt)),
       applied: (a, b) => (b.uses || 0) - (a.uses || 0) || (b.views || 0) - (a.views || 0),
       viewed: (a, b) => (b.views || 0) - (a.views || 0) || (b.uses || 0) - (a.uses || 0),
+      rated: (a, b) => ((b.up || 0) - (b.down || 0)) - ((a.up || 0) - (a.down || 0)) || popularity(b) - popularity(a),
       newest: (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))
     };
+    const matched = r => terms.filter(term => publicSearchText(r).includes(term)).length;
+    const base = sorters[sort] || sorters.popular;
     const boards = records
-      .filter(r => (!wanted || r.category.toLowerCase() === wanted) && (!mineOnly || r.ownerSubject === subject) && terms.every(term => publicSearchText(r).includes(term)))
-      .sort(sorters[sort] || sorters.popular)
+      .filter(r => (!wanted || r.category.toLowerCase() === wanted) && (!mineOnly || r.ownerSubject === subject) && (matchAny ? !terms.length || matched(r) > 0 : terms.every(term => publicSearchText(r).includes(term))))
+      .sort((a, b) => (matchAny ? matched(b) - matched(a) : 0) || base(a, b))
       .map(r => ({
         id: r.id, role: r.role, category: r.category, author: r.author, updatedAt: r.updatedAt, mine: r.ownerSubject === subject,
-        views: r.views || 0, uses: r.uses || 0, adapted: Boolean(r.basedOn),
+        views: r.views || 0, uses: r.uses || 0, up: r.up || 0, down: r.down || 0, comments: r.comments || 0, adapted: Boolean(r.basedOn),
         headers: r.groups.length, focusAreas: r.groups.reduce((n, g) => n + g.activities.length, 0), headerTitles: r.groups.map(g => g.title)
       }));
     return { boards, categories: [...counts.values()].sort((a, b) => a.name.localeCompare(b.name)) };
   }
 
-  async getPublic(subject, id) {
+  async getPublic(subject, id, isAdminUser = false) {
     const key = `public:${id}`;
     const record = await this.ctx.storage.get(key);
     if (!record) return null;
@@ -606,7 +621,12 @@ export class RoleFrameworkStore extends DurableObject {
         await this.ctx.storage.put(key, record);
       }
     }
-    return this.#publicView(record, subject);
+    const comments = [...(await this.ctx.storage.list({ prefix: `pubcomment:${id}:` })).values()].map(c => ({
+      id: c.id, author: c.author, text: c.text, createdAt: c.createdAt, mine: c.ownerSubject === subject,
+      canDelete: c.ownerSubject === subject || record.ownerSubject === subject || isAdminUser
+    }));
+    const myVote = (await this.ctx.storage.get(`pubvote:${id}:${subject}`)) || 0;
+    return { ...this.#publicView(record, subject), myVote, comments };
   }
 
   async recordPublicUse(subject, id) {
@@ -621,7 +641,7 @@ export class RoleFrameworkStore extends DurableObject {
   async myPublished(subject) {
     const out = {};
     for (const r of (await this.ctx.storage.list({ prefix: "public:" })).values()) {
-      if (r.ownerSubject === subject) out[r.boardId] = { id: r.id, category: r.category, views: r.views || 0, uses: r.uses || 0 };
+      if (r.ownerSubject === subject) out[r.boardId] = { id: r.id, category: r.category, views: r.views || 0, uses: r.uses || 0, up: r.up || 0, down: r.down || 0, comments: r.comments || 0 };
     }
     return out;
   }
@@ -652,11 +672,63 @@ export class RoleFrameworkStore extends DurableObject {
     return { id: record.id, category: record.category, views: record.views, uses: record.uses };
   }
 
+  async votePublic(subject, id, value) {
+    const key = `public:${id}`;
+    const record = await this.ctx.storage.get(key);
+    if (!record) throw new TypeError("That public board is no longer available.");
+    if (record.ownerSubject === subject) throw new TypeError("You can't vote on your own board.");
+    const next = value === 1 ? 1 : value === -1 ? -1 : 0;
+    const voteKey = `pubvote:${id}:${subject}`;
+    const previous = (await this.ctx.storage.get(voteKey)) || 0;
+    if (previous === 1) record.up = Math.max(0, (record.up || 0) - 1);
+    if (previous === -1) record.down = Math.max(0, (record.down || 0) - 1);
+    if (next === 1) record.up = (record.up || 0) + 1;
+    if (next === -1) record.down = (record.down || 0) + 1;
+    if (next) await this.ctx.storage.put(voteKey, next); else await this.ctx.storage.delete(voteKey);
+    await this.ctx.storage.put(key, record);
+    return { up: record.up || 0, down: record.down || 0, myVote: next };
+  }
+
+  async addComment(subject, email, id, text) {
+    const key = `public:${id}`;
+    const record = await this.ctx.storage.get(key);
+    if (!record) throw new TypeError("That public board is no longer available.");
+    const clean = String(text || "").trim().slice(0, 1000);
+    if (clean.length < 2) throw new TypeError("Write a comment first.");
+    const prefix = `pubcomment:${id}:`;
+    const existing = await this.ctx.storage.list({ prefix });
+    if (existing.size >= 200) throw new TypeError("This board has reached its comment limit.");
+    const now = new Date().toISOString();
+    const commentId = uid();
+    await this.ctx.storage.put(`${prefix}${now}:${commentId}`, { id: commentId, author: authorName(email), ownerSubject: subject, text: clean, createdAt: now });
+    record.comments = (record.comments || 0) + 1;
+    await this.ctx.storage.put(key, record);
+    return true;
+  }
+
+  async deleteComment(subject, isAdminUser, id, commentId) {
+    const key = `public:${id}`;
+    const record = await this.ctx.storage.get(key);
+    const entries = await this.ctx.storage.list({ prefix: `pubcomment:${id}:` });
+    for (const [entryKey, comment] of entries) {
+      if (comment.id !== commentId) continue;
+      if (comment.ownerSubject !== subject && record?.ownerSubject !== subject && !isAdminUser) throw new TypeError("You can only delete your own comments, or comments on your own board.");
+      await this.ctx.storage.delete(entryKey);
+      if (record) { record.comments = Math.max(0, (record.comments || 0) - 1); await this.ctx.storage.put(key, record); }
+      return true;
+    }
+    return false;
+  }
+
   async removePublic(subject, id, isAdminUser) {
     const record = await this.ctx.storage.get(`public:${id}`);
     if (!record) return false;
     if (record.ownerSubject !== subject && !isAdminUser) throw new TypeError("Only the owner or an administrator can remove a public board.");
     await this.ctx.storage.delete(`public:${id}`);
+    for (const prefix of [`pubvote:${id}:`, `pubcomment:${id}:`]) {
+      const found = await this.ctx.storage.list({ prefix });
+      if (found.size) await this.ctx.storage.delete([...found.keys()]);
+    }
     const seen = await this.ctx.storage.list({ prefix: `pubview:${id}:` });
     if (seen.size) await this.ctx.storage.delete([...seen.keys()]);
     return true;
