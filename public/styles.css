@@ -136,3 +136,9 @@
 .avatar-editor{width:min(420px,100%);text-align:center}.avatar-editor h2{margin:0 0 4px}
 .av-stage{display:flex;justify-content:center;margin:12px 0}#avCanvas{width:256px;height:256px;max-width:100%;border-radius:50%;border:3px solid var(--orange);touch-action:none;cursor:grab;background:#fff}
 #avCanvas:active{cursor:grabbing}.avatar-editor input[type=range]{width:80%}.avatar-editor .modal-foot{justify-content:center;margin-top:14px}
+.skills-list{list-style:none;margin:16px 0;padding:0;display:grid;gap:10px;counter-reset:none}
+.skill-card{display:flex;gap:14px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line,#e6e0d8);border-radius:12px;background:#fff}
+.skill-rank{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#f6821f;color:#fff;font-weight:800}
+.skill-body{flex:1;min-width:0}.skill-body h3{margin:0 0 4px;font-size:1.05rem}.skill-body p{margin:0}
+.skill-cat{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#fdd9a8;color:#6b3a00;font-size:.72rem;font-weight:700;vertical-align:middle}
+.pub-skills{margin-top:22px}.pub-skills h3{margin:0 0 6px}

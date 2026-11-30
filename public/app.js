@@ -17,13 +17,12 @@ function normalize() {
     board.aiContext = typeof board.aiContext === "string" ? board.aiContext : "";
     for (const group of board.groups) group.activities = (group.activities || []).map(a => typeof a === "string" ? { id: makeId(), title: a, group: group.id, notes: {} } : { ...a, notes: a.notes || {} });
     board.loose = board.loose.map(a => typeof a === "string" ? { id: makeId(), title: a, group: null, notes: {} } : { ...a, notes: a.notes || {} });
-    delete board.skills;
   }
   if (!state.boards.some(b => b.id === state.selectedBoardId)) state.selectedBoardId = state.boards[0]?.id || null;
 }
 const board = () => state.boards.find(b => b.id === state.selectedBoardId) || state.boards[0];
-const allAreas = b => [...(b?.groups || []).flatMap(g => g.activities), ...(b?.loose || [])];
-const allItems = b => [...(b?.groups || []).flatMap(g => g.activities.map(a => ({ ...a, groupTitle: g.title }))), ...(b?.loose || []).map(a => ({ ...a, groupTitle: "Unsorted" }))];
+const allAreas = b => [...(b?.groups || []).flatMap(g => g.activities), ...(b?.loose || []), ...(b?.skills?.items || [])];
+const allItems = b => [...(b?.groups || []).flatMap(g => g.activities.map(a => ({ ...a, groupTitle: g.title }))), ...(b?.loose || []).map(a => ({ ...a, groupTitle: "Unsorted" })), ...(b?.skills?.items || []).map(a => ({ ...a, groupTitle: "Top 10 skills" }))];
 function status(text) { const el = document.querySelector("#saveStatus"); if (el) el.textContent = text; }
 async function save() {
   status("Saving…");
@@ -37,7 +36,7 @@ function showToast(message) {
 }
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
-  const items = [["framework", "Framework map"], ["table", "Table view"], ["assessment", "Self-assessment"], ["review", "Review"], ["public", "Public boards"]];
+  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["assessment", "Self-assessment"], ["review", "Review"], ["public", "Public boards"]];
   if (viewer?.isAdmin) items.push(["admin", "Admin boards"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
@@ -123,12 +122,13 @@ function assessmentView(b) {
   if (!b) return `<div class="empty">Choose or create a role board to begin your assessment.</div>`;
   const sections = [
     ...(b.groups || []).map(group => ({ id: group.id, title: group.title, items: group.activities.map(item => ({ ...item, groupTitle: group.title })) })),
-    ...((b.loose || []).length ? [{ id: "__unsorted", title: "Unsorted", items: b.loose.map(item => ({ ...item, groupTitle: "Unsorted" })) }] : [])
+    ...((b.loose || []).length ? [{ id: "__unsorted", title: "Unsorted", items: b.loose.map(item => ({ ...item, groupTitle: "Unsorted" })) }] : []),
+    ...((b.skills?.items || []).length ? [{ id: "__skills", title: "Top 10 skills", items: b.skills.items.map(item => ({ ...item, groupTitle: "Top 10 skills" })) }] : [])
   ];
   if (!sections.length) return `<div class="empty"><h2>Build your framework first</h2><p>Add headers and focus areas on the Framework map.</p><button class="btn primary" data-view="framework">Go to framework map</button></div>`;
   assessmentStepIndex = Math.max(0, Math.min(assessmentStepIndex, sections.length - 1));
   const step = sections[assessmentStepIndex];
-  const cards = step.items.map(a => `<article class="assessment-card" data-assessment-card="${esc(a.id)}"><div class="eyebrow">${esc(a.groupTitle)}</div><h3>${esc(a.title)}</h3><div class="score-row"><span>Competence</span>${[1,2,3,4,5].map(n => `<button type="button" class="score ${Number(a.notes?.score) === n ? "selected" : ""}" data-score="${n}" data-area="${esc(a.id)}" aria-label="Score ${n}">${n}</button>`).join("")}<span class="score-key">1 = new · 3 = practiced · 5 = expert</span></div><div class="fields"><div class="field"><label>Where am I today?</label><textarea data-note="today" data-area="${esc(a.id)}" placeholder="Current experience, confidence, or ownership">${esc(a.notes?.today || "")}</textarea></div><div class="field"><label>What have I done already?</label><textarea data-note="done" data-area="${esc(a.id)}" placeholder="Examples, outcomes, and evidence">${esc(a.notes?.done || "")}</textarea></div><div class="field"><label>What gap do I have left to fill?</label><textarea data-note="gap" data-area="${esc(a.id)}" placeholder="Skills, exposure, or experience to build">${esc(a.notes?.gap || "")}</textarea></div></div><div class="actions"><button class="btn primary" data-save-reflection="${esc(a.id)}">Save reflection</button></div></article>`).join("");
+  const cards = step.items.map(a => `<article class="assessment-card" data-assessment-card="${esc(a.id)}"><div class="eyebrow">${esc(a.groupTitle)}</div><h3>${esc(a.title)}</h3>${a.description ? `<p class="hint">${esc(a.description)}</p>` : ""}<div class="score-row"><span>Competence</span>${[1,2,3,4,5].map(n => `<button type="button" class="score ${Number(a.notes?.score) === n ? "selected" : ""}" data-score="${n}" data-area="${esc(a.id)}" aria-label="Score ${n}">${n}</button>`).join("")}<span class="score-key">1 = new · 3 = practiced · 5 = expert</span></div><div class="fields"><div class="field"><label>Where am I today?</label><textarea data-note="today" data-area="${esc(a.id)}" placeholder="Current experience, confidence, or ownership">${esc(a.notes?.today || "")}</textarea></div><div class="field"><label>What have I done already?</label><textarea data-note="done" data-area="${esc(a.id)}" placeholder="Examples, outcomes, and evidence">${esc(a.notes?.done || "")}</textarea></div><div class="field"><label>What gap do I have left to fill?</label><textarea data-note="gap" data-area="${esc(a.id)}" placeholder="Skills, exposure, or experience to build">${esc(a.notes?.gap || "")}</textarea></div></div><div class="actions"><button class="btn primary" data-save-reflection="${esc(a.id)}">Save reflection</button></div></article>`).join("");
   return `<div class="section-head"><div><div class="eyebrow">Self-assessment · section ${assessmentStepIndex + 1} of ${sections.length}</div><h2>${esc(step.title)}</h2><p>Your scores and reflections are private. Scores save immediately; select Save reflection before moving on to keep written notes.</p></div><div class="actions"><button class="btn" data-export="assessment">⇩ Export full report</button></div></div><nav class="assessment-sections" aria-label="Assessment sections">${sections.map((section, index) => `<button type="button" class="assessment-section-tab ${index === assessmentStepIndex ? "active" : ""}" data-assessment-step="${index}" aria-current="${index === assessmentStepIndex ? "step" : "false"}"><span>${String(index + 1).padStart(2, "0")}</span><b>${esc(section.title)}</b><small>${section.items.length} item${section.items.length === 1 ? "" : "s"}</small></button>`).join("")}</nav>${step.items.length ? `<div class="assessment-list">${cards}</div>` : `<div class="empty">No focus areas in this section yet.</div>`}<div class="assessment-step-actions"><button type="button" class="btn" data-assessment-step="${assessmentStepIndex - 1}" ${assessmentStepIndex === 0 ? "disabled" : ""}>← Previous section</button><span class="hint">Section ${assessmentStepIndex + 1} of ${sections.length}</span>${assessmentStepIndex < sections.length - 1 ? `<button type="button" class="btn primary" data-assessment-step="${assessmentStepIndex + 1}">Next section →</button>` : `<span class="hint final-step">Final section</span>`}</div>`;
 }
 function reviewView(b) {
@@ -189,8 +189,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin boards (admins only)
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "assessment", "review", "public", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", assessment: "Self-assessment", review: "Review", public: "Public boards", profile: "Profile", admin: "Admin boards" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", profile: "Profile", admin: "Admin boards" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -237,7 +237,7 @@ function render() {
   }
   const b = board();
   const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -246,6 +246,7 @@ function cloneBoard(source, role) {
   copy.id = makeId(); copy.role = role;
   copy.groups = copy.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(a => ({ id: makeId(), title: a.title, group: groupId, notes: {} })) }; });
   copy.loose = (copy.loose || []).map(a => ({ id: makeId(), title: a.title, group: null, notes: {} }));
+  if (copy.skills?.items) copy.skills = { ...copy.skills, items: copy.skills.items.map(s => ({ id: makeId(), title: s.title, description: s.description, category: s.category, notes: {} })) };
   return copy;
 }
 function findArea(id) { return allAreas(board()).find(a => a.id === id); }
@@ -433,7 +434,7 @@ function secTable(b) {
   return `<section class="pr-sec pr-wide"><h2>Table view</h2><p class="pr-sub">${esc(b.role)}</p><table class="pr-table"><thead><tr>${b.groups.map((g, i) => `<th class="pr-h${i % 6}">${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map(g => `<td>${g.activities.map(a => `<div>${esc(a.title)}</div>`).join("")}</td>`).join("")}</tr></tbody></table></section>`;
 }
 function secAssess(b) {
-  const sections = [...b.groups.map(g => ({ title: g.title, items: g.activities })), ...(b.loose.length ? [{ title: "Unsorted", items: b.loose }] : [])];
+  const sections = [...b.groups.map(g => ({ title: g.title, items: g.activities })), ...(b.loose.length ? [{ title: "Unsorted", items: b.loose }] : []), ...((b.skills?.items || []).length ? [{ title: "Top 10 skills", items: b.skills.items }] : [])];
   const fields = [["Where am I today?", "today"], ["What have I done already?", "done"], ["What gap do I have left to fill?", "gap"]];
   const body = sections.map(s => `<h3 class="pr-group">${esc(s.title)}</h3>${s.items.map(a => {
     const sc = scoreOf(a), ok = isRated(a);
@@ -479,7 +480,7 @@ const REPORTS = {
   table: ["Table view", [secTable]],
   assessment: ["Self-assessment report", [secAssess]],
   heatmap: ["Review heatmap", [secHeat]],
-  full: ["Full report", [secSummary, secMap, secTable, secAssess, secReview]]
+  full: ["Full report", [secSummary, secMap, secTable, secSkills, secAssess, secReview]]
 };
 function runExport(kind) {
   const b = board(); const report = REPORTS[kind];
@@ -529,13 +530,13 @@ function publicView() {
 function publicDetail(pb) {
   const count = pb.groups.reduce((n, g) => n + g.activities.length, 0);
   const groups = pb.groups.map(g => `<section class="pub-group"><h4>${esc(g.title)}</h4>${g.activities.length ? `<ul>${g.activities.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="hint">No focus areas.</p>`}</section>`).join("");
-  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${avatarMarkup(pb.author, pb.authorAvatar, "sm")} ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}${viewer?.isAdmin && pb.authorAvatar && !pb.mine ? `<button type="button" class="btn danger" data-admin-avatar="${esc(pb.author)}">Remove author’s picture</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}${reviewSection(pb)}</section>`;
+  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${avatarMarkup(pb.author, pb.authorAvatar, "sm")} ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}${viewer?.isAdmin && pb.authorAvatar && !pb.mine ? `<button type="button" class="btn danger" data-admin-avatar="${esc(pb.author)}">Remove author’s picture</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}${pubSkills(pb)}${reviewSection(pb)}</section>`;
 }
 function shareForm(b) {
   const current = myPublished[b.id];
   const names = new Map();
   for (const name of [...(publicData?.categories || []).map(c => c.name), ...SUGGESTED_CATEGORIES]) if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
-  return `<form class="detail inline-form" id="shareForm"><p class="hint pub-share-note">${current ? "This board is public. Update the shared copy after you change it, or stop sharing." : "Sharing publishes this board’s role title, headers and focus areas to everyone who signs in."} ${current ? `<span class="pub-stats">${statsMarkup(current)}</span> ` : ""}Your scores, reflections and role details are never shared, and your name is shown as “${esc(profile?.username || "you")}”.</p><label class="label" for="shareCategory">Category</label><input class="text" id="shareCategory" name="category" list="shareCats" required maxlength="40" value="${esc(current?.category || "")}" placeholder="Choose, or type a new category"><datalist id="shareCats">${[...names.values()].map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist><button class="btn primary" type="submit">${current ? "Update shared copy" : "Share publicly"}</button>${current ? `<button type="button" class="btn danger" data-share-remove>Stop sharing</button>` : ""}<button type="button" class="btn" data-share-cancel>Close</button>${current ? `<div class="pub-link pub-share-note"><label class="label" for="pubLink">Link for colleagues</label> <input class="text" id="pubLink" readonly value="${esc(shareLinkUrl(current.id))}"> <button type="button" class="btn" data-copy-link="${esc(shareLinkUrl(current.id))}">Copy link</button></div>` : ""}</form>`;
+  return `<form class="detail inline-form" id="shareForm"><p class="hint pub-share-note">${current ? "This board is public. Update the shared copy after you change it, or stop sharing." : "Sharing publishes this board’s role title, headers, focus areas and top 10 skills (if you have generated them) to everyone who signs in."} ${current ? `<span class="pub-stats">${statsMarkup(current)}</span> ` : ""}Your scores, reflections and role details are never shared, and your name is shown as “${esc(profile?.username || "you")}”.</p><label class="label" for="shareCategory">Category</label><input class="text" id="shareCategory" name="category" list="shareCats" required maxlength="40" value="${esc(current?.category || "")}" placeholder="Choose, or type a new category"><datalist id="shareCats">${[...names.values()].map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist><button class="btn primary" type="submit">${current ? "Update shared copy" : "Share publicly"}</button>${current ? `<button type="button" class="btn danger" data-share-remove>Stop sharing</button>` : ""}<button type="button" class="btn" data-share-cancel>Close</button>${current ? `<div class="pub-link pub-share-note"><label class="label" for="pubLink">Link for colleagues</label> <input class="text" id="pubLink" readonly value="${esc(shareLinkUrl(current.id))}"> <button type="button" class="btn" data-copy-link="${esc(shareLinkUrl(current.id))}">Copy link</button></div>` : ""}</form>`;
 }
 function refreshPublicResults() {
   const cats = document.querySelector("#pubCats"), results = document.querySelector("#pubResults");
@@ -550,6 +551,7 @@ async function usePublic(id, name) {
     groups: pb.groups.filter(g => g.title !== "Unsorted" || g.activities.length).map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(title => ({ id: makeId(), title, group: groupId, notes: {} })) }; }),
     loose: []
   };
+  if (pb.skills?.length) next.skills = { generatedAt: new Date().toISOString(), by: "Copied from a public board", items: pb.skills.map(s => ({ id: makeId(), title: s.title, description: s.description, category: s.category, notes: {} })) };
   try {
     const result = await api("/api/state", { method: "PUT", body: JSON.stringify({ ...state, boards: [...state.boards, next], selectedBoardId: next.id }) });
     state = result.state; normalize();
@@ -898,4 +900,54 @@ document.addEventListener("click", async event => {
       render();
     } catch (error) { showToast(error.message); }
   }
+});
+
+// ---- Top 10 skills ----
+var skillsBusy = false;
+function skillsView(b) {
+  if (!b) return `<div class="empty">Choose or create a role board first.</div>`;
+  const items = b.skills?.items || [];
+  const areaCount = (b.groups || []).reduce((n, g) => n + g.activities.length, 0) + (b.loose || []).length;
+  const label = skillsBusy ? "Analysing the role…" : items.length ? "↻ Regenerate top 10 skills" : "✨ Generate top 10 skills";
+  const by = b.skills?.by ? ` · ${esc(b.skills.by)}` : "";
+  const list = items.length ? `<ol class="skills-list">${items.map((s, i) => `<li class="skill-card"><span class="skill-rank">${i + 1}</span><div class="skill-body"><h3>${esc(s.title)}${s.category ? ` <small class="skill-cat">${esc(s.category)}</small>` : ""}</h3>${s.description ? `<p>${esc(s.description)}</p>` : ""}${Number(s.notes?.score) ? `<p class="hint">Your self-assessment: ${Number(s.notes.score)}/5</p>` : ""}</div><button type="button" class="linklike" data-remove-skill="${esc(s.id)}">Remove</button></li>`).join("")}</ol><div class="actions"><button type="button" class="btn primary" data-view="assessment">Assess yourself on these skills →</button></div><p class="hint">Generated ${esc(new Date(b.skills.generatedAt || Date.now()).toLocaleDateString())}${by}. These skills are the last section of your Self-assessment and appear in the Review. They are shared with the board if you share it publicly; your scores and notes never are.</p>` : `<div class="empty"><h2>No skills yet</h2><p>${areaCount < 3 ? "Add a few focus areas on the Framework map first, then come back." : "Hive will read every header and focus area on this board and rank the ten skills the role depends on most."}</p></div>`;
+  return `<div class="section-head"><div><div class="eyebrow">Top 10 skills</div><h2>The skills this role relies on most</h2><p>Analysed by AI from the headers and focus areas on “${esc(b.role)}”.</p></div><div class="actions"><button type="button" class="btn ${items.length ? "" : "primary"}" data-generate-skills ${skillsBusy || areaCount < 3 ? "disabled" : ""}>${label}</button></div></div>${list}`;
+}
+function pubSkills(pb) {
+  const items = pb.skills || [];
+  if (!items.length) return "";
+  return `<section class="pub-skills"><h3>Top ${items.length} skills for this role</h3><ol class="skills-list">${items.map((s, i) => `<li class="skill-card"><span class="skill-rank">${i + 1}</span><div class="skill-body"><h3>${esc(s.title)}${s.category ? ` <small class="skill-cat">${esc(s.category)}</small>` : ""}</h3>${s.description ? `<p>${esc(s.description)}</p>` : ""}</div></li>`).join("")}</ol></section>`;
+}
+function secSkills(b) {
+  const items = b.skills?.items || [];
+  if (!items.length) return "";
+  return `<section class="pr-sec"><h2>Top ${items.length} skills</h2><p class="pr-sub">${esc(b.role)}</p>${items.map((s, i) => `<article class="pr-item"><div class="pr-item-head"><span>${i + 1}. ${esc(s.title)}${s.category ? ` · ${esc(s.category)}` : ""}</span></div>${s.description ? `<p class="pr-note">${esc(s.description)}</p>` : ""}</article>`).join("")}</section>`;
+}
+document.addEventListener("click", async event => {
+  const remove = event.target.closest?.("[data-remove-skill]");
+  if (remove) {
+    const b = board(); if (!b?.skills) return;
+    b.skills.items = b.skills.items.filter(s => s.id !== remove.dataset.removeSkill);
+    if (!b.skills.items.length) delete b.skills;
+    await save(); render(); return;
+  }
+  const gen = event.target.closest?.("[data-generate-skills]");
+  if (!gen) return;
+  const b = board();
+  if (!b || skillsBusy) return;
+  if (b.skills?.items?.length && !gen.dataset.armed) { gen.dataset.armed = "1"; gen.textContent = "Click again to replace these skills"; return; }
+  skillsBusy = true; render();
+  try {
+    const result = await api("/api/generate-skills", { method: "POST", body: JSON.stringify({ role: b.role, context: b.aiContext || "", groups: (b.groups || []).map(g => ({ title: g.title, activities: g.activities.map(a => a.title) })) }) });
+    const old = new Map((b.skills?.items || []).map(s => [s.title.toLowerCase(), s]));
+    const by = result.by;
+    b.skills = {
+      generatedAt: new Date().toISOString(),
+      by: by ? `${by.route === "workers-ai" ? "Workers AI" : "Claude"} · ${by.model}` : "",
+      items: result.skills.map(s => ({ id: makeId(), title: s.title, description: s.description, category: s.category, notes: old.get(s.title.toLowerCase())?.notes || {} }))
+    };
+    await save();
+    showToast("Top 10 skills ready. They are now the last section of your Self-assessment.");
+  } catch (error) { showToast(error.message || "The skills could not be generated."); }
+  finally { skillsBusy = false; render(); }
 });
