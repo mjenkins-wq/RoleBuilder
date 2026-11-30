@@ -5,7 +5,8 @@ const root = process.cwd();
 const files = {
   "/": "public/index.html",
   "/app.js": "public/app.js",
-  "/styles.css": "public/styles.css"
+  "/styles.css": "public/styles.css",
+  "/favicon.svg": "public/favicon.svg"
 };
 const assets = {};
 for (const [route, file] of Object.entries(files)) assets[route] = await readFile(resolve(root, file), "utf8");

@@ -36,9 +36,9 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 });
 const clone = value => JSON.parse(JSON.stringify(value));
 const uid = () => crypto.randomUUID();
-const STATIC_TYPES = { "/": "text/html; charset=utf-8", "/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/styles.css": "text/css; charset=utf-8" };
+const STATIC_TYPES = { "/": "text/html; charset=utf-8", "/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/styles.css": "text/css; charset=utf-8", "/favicon.svg": "image/svg+xml" };
 function serveStatic(path) {
-  const normalized = path === "/index.html" || /^\/(?:framework|table|assessment|review|public|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
+  const normalized = path === "/favicon.ico" ? "/favicon.svg" : path === "/index.html" || /^\/(?:framework|table|assessment|review|public|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
   const type = STATIC_TYPES[normalized];
   if (!type) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   return new Response(ASSET_CONTENT[normalized], { headers: {

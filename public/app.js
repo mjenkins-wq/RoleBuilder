@@ -41,12 +41,14 @@ function tabs() {
   if (viewer?.isAdmin) items.push(["admin", "Admin boards"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
+const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" focusable="false"><polygon points="6.8,20.0 13.4,8.6 26.6,8.6 33.2,20.0 26.6,31.4 13.4,31.4" fill="#f6821f"/><polygon points="27.8,32.1 34.4,20.7 47.6,20.7 54.2,32.1 47.6,43.5 34.4,43.5" fill="#fbad41"/><polygon points="6.8,44.2 13.4,32.8 26.6,32.8 33.2,44.2 26.6,55.6 13.4,55.6" fill="#fdd9a8"/><polygon points="14.8,20.0 17.4,15.5 22.6,15.5 25.2,20.0 22.6,24.5 17.4,24.5" fill="#fff" fill-opacity=".9"/></svg>`;
+const brandBar = () => `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a><span class="brand-tag">Role frameworks &amp; self-assessment</span></div>`;
 function header() {
   const b = board();
   const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">⬢ Hive · your private workspace</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Your private workspace</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() : ""}`;
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -198,7 +200,7 @@ function syncUrl() {
   }
   replaceNextNavigation = false;
   const b = board();
-  document.title = `${TITLES[view] || "Hive"}${b?.role ? " · " + b.role : ""} · Hive`;
+  document.title = `Hive · ${TITLES[view] || "Role frameworks"}${b?.role ? " · " + b.role : ""}`;
 }
 async function applyLocation() {
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -219,12 +221,12 @@ async function applyLocation() {
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
   if (state.welcomeComplete === false) {
-    root.innerHTML = welcomeView();
+    root.innerHTML = `${brandBar()}${welcomeView()}`;
     bind();
     return;
   }
   const b = board();
-  root.innerHTML = `${header()}${tabs()}${view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -614,4 +616,14 @@ document.addEventListener("click", async event => {
 document.addEventListener("change", async event => {
   if (event.target.id === "pubSort") { publicSort = event.target.value; await loadPublic(); refreshPublicResults(); }
   else if (event.target.id === "pubMine") { publicMine = event.target.checked; await loadPublic(); refreshPublicResults(); }
+});
+
+document.addEventListener("click", event => {
+  const home = event.target.closest?.("[data-home]");
+  if (!home) return;
+  event.preventDefault();
+  if (!state || state.welcomeComplete === false) return;
+  view = "framework"; screen = "overview"; activeGroupId = null; publicOpen = null;
+  shareOpen = newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
+  render(); window.scrollTo({ top: 0 });
 });
