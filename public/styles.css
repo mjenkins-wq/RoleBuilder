@@ -71,3 +71,9 @@
 .pub-group{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .pub-group h4{margin:0 0 6px}.pub-group ul{margin:0;padding-left:18px}.pub-group li{margin:0 0 4px}
 .pub-share-note{flex-basis:100%;margin:0}
+.pub-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pub-controls .search{flex:1 1 280px;width:auto}
+.pub-check{display:flex;gap:6px;align-items:center;font-size:14px}
+.pub-stats{margin:0;color:var(--muted);font-size:13px}.pub-adapted{margin:4px 0 0}
+.pub-badge{background:#fff0e6;color:#a45a20;border-radius:999px;padding:1px 8px;font-size:11px;letter-spacing:0;text-transform:none}
+.linklike{border:0;background:none;padding:0;color:#a45a20;text-decoration:underline;font:inherit}
+.pub-link{margin:10px 0}.pub-link .text{flex:1 1 300px;min-width:0}

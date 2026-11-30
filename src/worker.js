@@ -110,7 +110,9 @@ function normalizeBoard(input) {
   const looseInput = Array.isArray(input.loose) ? input.loose : [];
   if (looseInput.length > 250) throw new TypeError("Too many unsorted focus areas.");
   const normalizedGroups = ensureLeadershipGroup(role, groups);
-  return { id: boardId, role, aiContext, groups: normalizedGroups, loose: looseInput.map(a => normalizeActivity(a, null)) };
+  const source = input.basedOn && typeof input.basedOn === "object" ? input.basedOn : null;
+  const basedOn = source && source.id ? { id: String(source.id).slice(0, 64), role: String(source.role || "").slice(0, 160), author: String(source.author || "").slice(0, 80) } : null;
+  return { id: boardId, role, aiContext, groups: normalizedGroups, loose: looseInput.map(a => normalizeActivity(a, null)), ...(basedOn ? { basedOn } : {}) };
 }
 
 // ---- Executive roles: guaranteed Strategy & Planning, and cleanup of overlapping headers/focus areas ----
@@ -432,11 +434,16 @@ export default {
         return json({ board: generated, generatedBy, attempts });
       }
       if (url.pathname === "/api/public" && request.method === "GET") {
-        return json(await store.listPublic(subject, (url.searchParams.get("q") || "").slice(0, 100), (url.searchParams.get("category") || "").slice(0, 40)));
+        const sort = (url.searchParams.get("sort") || "popular").slice(0, 12);
+        return json(await store.listPublic(subject, (url.searchParams.get("q") || "").slice(0, 100), (url.searchParams.get("category") || "").slice(0, 40), sort, url.searchParams.get("mine") === "1"));
       }
       if (url.pathname === "/api/public/publish" && request.method === "POST") {
         const payload = JSON.parse(await request.text());
         return json({ published: await store.publishBoard(subject, email, String(payload?.boardId || ""), payload?.category) });
+      }
+      if (url.pathname === "/api/public/use" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json(await store.recordPublicUse(subject, String(payload?.id || "")));
       }
       if (url.pathname === "/api/public/remove" && request.method === "POST") {
         const payload = JSON.parse(await request.text());
@@ -553,10 +560,13 @@ export class RoleFrameworkStore extends DurableObject {
 
   // ---- Public boards: a shared library of frameworks (titles only; never scores, reflections or role details) ----
   #publicView(record, subject) {
-    return { id: record.id, role: record.role, category: record.category, author: record.author, publishedAt: record.publishedAt, updatedAt: record.updatedAt, groups: record.groups, mine: record.ownerSubject === subject };
+    return {
+      id: record.id, role: record.role, category: record.category, author: record.author, publishedAt: record.publishedAt, updatedAt: record.updatedAt,
+      groups: record.groups, mine: record.ownerSubject === subject, views: record.views || 0, uses: record.uses || 0, basedOn: record.basedOn || null
+    };
   }
 
-  async listPublic(subject, q, category) {
+  async listPublic(subject, q, category, sort, mineOnly) {
     const records = [...(await this.ctx.storage.list({ prefix: "public:" })).values()];
     const counts = new Map();
     for (const r of records) {
@@ -565,25 +575,53 @@ export class RoleFrameworkStore extends DurableObject {
     }
     const terms = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
     const wanted = String(category || "").toLowerCase();
+    const popularity = r => (r.uses || 0) * 3 + (r.views || 0);
+    const sorters = {
+      popular: (a, b) => popularity(b) - popularity(a) || String(b.updatedAt).localeCompare(String(a.updatedAt)),
+      applied: (a, b) => (b.uses || 0) - (a.uses || 0) || (b.views || 0) - (a.views || 0),
+      viewed: (a, b) => (b.views || 0) - (a.views || 0) || (b.uses || 0) - (a.uses || 0),
+      newest: (a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))
+    };
     const boards = records
-      .filter(r => (!wanted || r.category.toLowerCase() === wanted) && terms.every(term => publicSearchText(r).includes(term)))
-      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .filter(r => (!wanted || r.category.toLowerCase() === wanted) && (!mineOnly || r.ownerSubject === subject) && terms.every(term => publicSearchText(r).includes(term)))
+      .sort(sorters[sort] || sorters.popular)
       .map(r => ({
         id: r.id, role: r.role, category: r.category, author: r.author, updatedAt: r.updatedAt, mine: r.ownerSubject === subject,
+        views: r.views || 0, uses: r.uses || 0, adapted: Boolean(r.basedOn),
         headers: r.groups.length, focusAreas: r.groups.reduce((n, g) => n + g.activities.length, 0), headerTitles: r.groups.map(g => g.title)
       }));
     return { boards, categories: [...counts.values()].sort((a, b) => a.name.localeCompare(b.name)) };
   }
 
   async getPublic(subject, id) {
-    const record = await this.ctx.storage.get(`public:${id}`);
-    return record ? this.#publicView(record, subject) : null;
+    const key = `public:${id}`;
+    const record = await this.ctx.storage.get(key);
+    if (!record) return null;
+    // Each person counts once as a viewer; the owner's own views are not counted.
+    if (record.ownerSubject !== subject) {
+      const seenKey = `pubview:${id}:${subject}`;
+      if (!await this.ctx.storage.get(seenKey)) {
+        await this.ctx.storage.put(seenKey, 1);
+        record.views = (record.views || 0) + 1;
+        await this.ctx.storage.put(key, record);
+      }
+    }
+    return this.#publicView(record, subject);
+  }
+
+  async recordPublicUse(subject, id) {
+    const key = `public:${id}`;
+    const record = await this.ctx.storage.get(key);
+    if (!record || record.ownerSubject === subject) return { uses: record?.uses || 0 };
+    record.uses = (record.uses || 0) + 1;
+    await this.ctx.storage.put(key, record);
+    return { uses: record.uses };
   }
 
   async myPublished(subject) {
     const out = {};
     for (const r of (await this.ctx.storage.list({ prefix: "public:" })).values()) {
-      if (r.ownerSubject === subject) out[r.boardId] = { id: r.id, category: r.category };
+      if (r.ownerSubject === subject) out[r.boardId] = { id: r.id, category: r.category, views: r.views || 0, uses: r.uses || 0 };
     }
     return out;
   }
@@ -607,10 +645,11 @@ export class RoleFrameworkStore extends DurableObject {
     const record = {
       id: existing?.id || uid(), ownerSubject: subject, boardId, author: authorName(email),
       role: String(b.role || "Untitled role").slice(0, 160), category: sameCategory?.category || name, groups,
+      basedOn: b.basedOn || null, views: existing?.views || 0, uses: existing?.uses || 0,
       publishedAt: existing?.publishedAt || now, updatedAt: now
     };
     await this.ctx.storage.put(`public:${record.id}`, record);
-    return { id: record.id, category: record.category };
+    return { id: record.id, category: record.category, views: record.views, uses: record.uses };
   }
 
   async removePublic(subject, id, isAdminUser) {
@@ -618,6 +657,8 @@ export class RoleFrameworkStore extends DurableObject {
     if (!record) return false;
     if (record.ownerSubject !== subject && !isAdminUser) throw new TypeError("Only the owner or an administrator can remove a public board.");
     await this.ctx.storage.delete(`public:${id}`);
+    const seen = await this.ctx.storage.list({ prefix: `pubview:${id}:` });
+    if (seen.size) await this.ctx.storage.delete([...seen.keys()]);
     return true;
   }
 
