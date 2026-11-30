@@ -602,7 +602,7 @@ document.addEventListener("input", event => {
 
 // ---- Public boards, part 2: popularity, sorting, lineage and share links ----
 const shareLinkUrl = id => `${location.origin}/public/${encodeURIComponent(id)}`;
-const statsMarkup = item => `<span title="People who have opened this board">👁 ${item.views} view${item.views === 1 ? "" : "s"}</span> · <span title="Times it was copied into a personal board">⬇ ${item.uses} applied</span> · <span title="Upvotes and downvotes">👍 ${item.up || 0} 👎 ${item.down || 0}</span> · <span title="Comments">💬 ${item.comments || 0}</span>`;
+const statsMarkup = item => `<span title="People who have opened this board">👁 ${item.views} view${item.views === 1 ? "" : "s"}</span> · <span title="Times it was copied into a personal board">⬇ ${item.uses} applied</span> · <span title="Upvotes and downvotes">👍 ${item.up || 0} 👎 ${item.down || 0}</span> · <span title="Comments">💬 ${Array.isArray(item.comments) ? item.comments.length : item.comments || 0}</span>`;
 const popularBadge = item => item.uses >= 3 ? ` <span class="pub-badge">★ Popular</span>` : "";
 function adaptedFromMarkup(basedOn) {
   if (!basedOn) return "";
