@@ -1,4 +1,4 @@
-# Role Framework Builder — Cloudflare Worker
+# Hive (formerly Role Framework Builder) — Cloudflare Worker
 
 A private, Access-protected role framework and self-assessment app. It is designed to run as a Cloudflare Worker with Workers Builds for automatic deployments from GitHub.
 

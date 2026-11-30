@@ -46,7 +46,7 @@ function header() {
   const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Private role workspace</div><h1 class="title">Map the work behind the role</h1><p class="sub">Build a role framework, reflect on your experience, and review your strengths. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() : ""}`;
+  return `<header class="top"><div><div class="eyebrow">⬢ Hive · your private workspace</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><span class="label">${esc(viewer?.email || "Signed in")}</span><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() : ""}`;
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -152,12 +152,12 @@ function adminView() {
 function welcomeView() {
   const starterIds = new Set(["partner-director", "marketing-director"]);
   const cards = state.boards.map(item => {
-    const creator = starterIds.has(item.id) ? "Role Framework Builder team · starter template" : "You";
+    const creator = starterIds.has(item.id) ? "Hive team · starter template" : "You";
     const groups = (item.groups || []).map(group => `<section class="welcome-preview-group"><h4>${esc(group.title)}</h4>${group.activities?.length ? `<ul>${group.activities.map(area => `<li>${esc(area.title)}</li>`).join("")}</ul>` : `<p class="hint">No focus areas yet.</p>`}</section>`).join("");
     const unsorted = item.loose?.length ? `<section class="welcome-preview-group"><h4>Unsorted</h4><ul>${item.loose.map(area => `<li>${esc(area.title)}</li>`).join("")}</ul></section>` : "";
     return `<article class="welcome-board-card"><div class="welcome-board-heading"><div><div class="eyebrow">Role framework</div><h3>${esc(item.role || "Untitled role")}</h3><p class="hint">Created by ${esc(creator)} · ${(item.groups || []).length} headers · ${allAreas(item).length} focus areas</p></div><div class="welcome-board-actions"><button type="button" class="btn" data-welcome-preview="${esc(item.id)}" aria-expanded="false">Preview board</button><button type="button" class="btn primary" data-welcome-use="${esc(item.id)}">Use this board</button></div></div><div class="welcome-preview-content" id="welcome-preview-${esc(item.id)}" hidden><p class="hint">Framework structure only — scores and reflections are never shown in previews.</p><div class="welcome-preview-groups">${groups}${unsorted}</div></div></article>`;
   }).join("");
-  return `<section class="welcome"><div class="welcome-intro"><div class="eyebrow">Your private role workspace</div><h1>Welcome to Role Framework Builder</h1><p>Turn a job title into a clear map of the work that matters. Explore role frameworks, tailor one for your role, then assess strengths and growth areas with private scores and reflections.</p><div class="welcome-actions"><button type="button" class="btn primary" data-welcome-create>Create my own board</button><button type="button" class="btn" data-welcome-continue>Continue with a starter board</button></div><p class="welcome-privacy">Your boards, scores, and reflections are visible only to you. You can preview your own saved boards and curated starter templates; other users’ private boards are not shared.</p></div><div class="welcome-catalog"><div class="section-head"><div><div class="eyebrow">Explore existing boards</div><h2>Preview a framework</h2><p>See the headers and focus areas before choosing a board.</p></div></div>${cards || `<div class="empty">No boards are available yet. Create your own to get started.</div>`}</div></section>`;
+  return `<section class="welcome"><div class="welcome-intro"><div class="eyebrow">⬢ Your private workspace</div><h1>Welcome to Hive</h1><p>Turn a job title into a clear map of the work that matters. Explore role frameworks, tailor one for your role, then assess strengths and growth areas with private scores and reflections.</p><div class="welcome-actions"><button type="button" class="btn primary" data-welcome-create>Create my own board</button><button type="button" class="btn" data-welcome-continue>Continue with a starter board</button></div><p class="welcome-privacy">Your boards, scores, and reflections are visible only to you. You can preview your own saved boards and curated starter templates; other users’ private boards are not shared.</p></div><div class="welcome-catalog"><div class="section-head"><div><div class="eyebrow">Explore existing boards</div><h2>Preview a framework</h2><p>See the headers and focus areas before choosing a board.</p></div></div>${cards || `<div class="empty">No boards are available yet. Create your own to get started.</div>`}</div></section>`;
 }
 async function finishWelcome(boardId = null, openCreate = false) {
   const selectedBoardId = state.boards.some(item => item.id === boardId) ? boardId : state.selectedBoardId;
@@ -198,7 +198,7 @@ function syncUrl() {
   }
   replaceNextNavigation = false;
   const b = board();
-  document.title = `${TITLES[view] || "Role Framework Builder"}${b?.role ? " · " + b.role : ""} · Role Framework Builder`;
+  document.title = `${TITLES[view] || "Hive"}${b?.role ? " · " + b.role : ""} · Hive`;
 }
 async function applyLocation() {
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -375,7 +375,7 @@ let lastGenerationNote = "", lastGenerationBoardId = null;
 try {
   const result = await api("/api/state"); state = result.state; viewer = result.viewer; myPublished = result.published || {}; normalize(); await applyLocation(); render();
 } catch (error) {
-  root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Role Framework Builder</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
+  root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }
 
 // ---- Export: builds a print-ready report, then opens the browser print dialog (choose "Save as PDF") ----
@@ -598,7 +598,7 @@ function adaptedFromMarkup(basedOn) {
 }
 function shareRow(pb) {
   const url = shareLinkUrl(pb.id);
-  const subject = encodeURIComponent(`Role framework: ${pb.role}`);
+  const subject = encodeURIComponent(`Hive role: ${pb.role}`);
   const body = encodeURIComponent(`I thought this role framework might be useful for you:\n\n${pb.role} (${pb.category})\n${url}\n\nYou will need to sign in with your Cloudflare account.`);
   return `<div class="detail inline-form pub-link"><label class="label" for="pubLink">Share this board</label><input class="text" id="pubLink" readonly value="${esc(url)}"><button type="button" class="btn" data-copy-link="${esc(url)}">Copy link</button><a class="btn" href="mailto:?subject=${subject}&body=${body}">Email link</a></div>`;
 }
