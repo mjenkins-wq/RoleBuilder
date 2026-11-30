@@ -976,30 +976,52 @@ function clip(text, n) {
   const t = String(text || "").replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
 }
+const REV_VALUE = /(?:[$£€]\s?\d|\b(?:usd|eur|gbp)\s?\d|\d[\d,.]*\s?(?:%|k\b|m\b|mm\b|bn\b|million|billion|x\b)|\b\d+\s+(?:new\s+)?(?:deals?|opportunit\w*|meetings?|logos?|customers?|accounts?|sqls?|pipeline|wins?))/i;
+const REV_METRIC = /\b(?:quota attainment|attainment|attained|% of quota|of quota|bookings?|ARR|ACV|TCV|MRR|revenue|closed[- ]won|new logos?|NRR|GRR|net retention|gross retention|renewal rate|renewed|win rate|conversion|pipeline|opportunit\w*|sourced|meetings? (?:booked|set)|upsell|expansion|cross-sell|new business|exceeded|achieved|over-?achieved)\b/i;
+const REV_OPS = /\b(?:quota[- ]setting|setting quotas?|quota (?:exercise|allocation|planning)|territory (?:planning|design|setting|alignment)|account planning|forecast(?:ing)? (?:calls?|submission|process)|crm (?:hygiene|updates?|admin)|admin\w*|training|enablement|onboarding|expenses?|travel|compliance|reporting process|process improvement)\b/i;
+const REV_DRIVER = /\b(?:pipeline|prospect\w*|outbound|sourc\w+|new business|new logos?|clos\w+|negotiat\w+|deals?|opportunit\w*|renewals?|expansion|upsell|cross-sell|revenue|attainment|bookings?|win rate|conversion|meetings?|demos?|proposals?|discovery|forecast accuracy|customer growth|quota attainment|ARR|ACV)\b/i;
+function revenueRank(text) {
+  if (/\b(?:quota attainment|attainment|attained|of quota)\b/i.test(text)) return 0;
+  if (/\b(?:bookings?|ARR|ACV|TCV|MRR|revenue|closed[- ]won|NRR|GRR|net retention|renewal rate|new logos?)\b/i.test(text)) return 1;
+  return 2;
+}
 function salesFigures(b) {
-  const metric = /\b(quota|attainment|attained|bookings?|ARR|ACV|TCV|MRR|revenue|pipeline|closed[- ]won|won|NRR|GRR|retention|renewal|renewed|upsell|cross-sell|target|exceeded|achieved)\b/i;
-  const strong = /\b(quota|attainment|attained)\b/i;
   const found = [];
   for (const item of allItems(b)) {
     for (const key of ["done", "today"]) {
       const sentences = String(item.notes?.[key] || "").split(/(?<=[.!?;])\s+|\n+/);
       for (const s of sentences) {
-        if (!/\d/.test(s) || !metric.test(s)) continue;
-        found.push({ text: clip(s, 240), area: item.title, rank: strong.test(s) ? 0 : 1 });
+        if (!REV_VALUE.test(s) || !REV_METRIC.test(s)) continue;
+        if (REV_OPS.test(s) && !/\b(?:attainment|attained|bookings?|ARR|closed[- ]won|revenue|pipeline)\b/i.test(s)) continue;
+        found.push({ text: clip(s, 240), area: item.title, rank: revenueRank(s) });
       }
     }
   }
   const seen = new Set();
-  return found.filter(f => { const k = f.text.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => x.rank - y.rank).slice(0, 5);
+  return found.filter(f => { const k = f.text.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => x.rank - y.rank).slice(0, 6);
 }
 function outcomesBlock(b) {
   const parts = [];
-  if (isRevenueRole(b.role)) {
+  const revenue = isRevenueRole(b.role);
+  const withOutcomes = allItems(b).filter(a => String(a.notes?.done || "").trim());
+  const outcomeLi = a => `<li><b>${esc(a.title)}</b>${isRated(a) ? ` <span class="pr-score pr-s${scoreOf(a)}">${scoreOf(a)}/5</span>` : ""} <small>· ${esc(a.groupTitle)}</small><br>${esc(clip(a.notes.done, 280))}</li>`;
+  if (revenue) {
     const figures = salesFigures(b);
-    parts.push(`<h3>Sales results</h3>${figures.length ? `<ul class="pr-outcomes">${figures.map(f => `<li><b>${esc(f.text)}</b> <small>· ${esc(f.area)}</small></li>`).join("")}</ul>` : `<p class="pr-note">No quota attainment, bookings or pipeline figures have been recorded yet. Add them to the outcomes box on the relevant focus areas to lead the summary with them.</p>`}`);
+    parts.push(`<h3>Sales results: revenue attainment and pipeline</h3>${figures.length ? `<ul class="pr-outcomes">${figures.map(f => `<li><b>${esc(f.text)}</b> <small>· ${esc(f.area)}</small></li>`).join("")}</ul>` : `<p class="pr-note">No quota attainment, bookings, pipeline or win-rate figures have been recorded yet. Add them to the outcomes box on the relevant focus areas, for example “Achieved 112% of quota in Q3 ($2.4M bookings)” or “Created $3.1M of qualified pipeline”.</p>`}`);
+    const driving = withOutcomes.filter(a => {
+      const text = `${a.title} ${a.notes.done}`;
+      const quantified = REV_VALUE.test(a.notes.done) && REV_METRIC.test(a.notes.done);
+      return REV_DRIVER.test(text) && (!REV_OPS.test(text) || quantified);
+    }).sort((x, y) => {
+      const qx = REV_VALUE.test(x.notes.done) && REV_METRIC.test(x.notes.done) ? 0 : 1, qy = REV_VALUE.test(y.notes.done) && REV_METRIC.test(y.notes.done) ? 0 : 1;
+      return qx - qy || scoreOf(y) - scoreOf(x);
+    }).slice(0, 6);
+    const left = withOutcomes.length - withOutcomes.filter(a => driving.includes(a)).length;
+    parts.push(`<h3>Key outcomes that drive revenue and pipeline</h3>${driving.length ? `<ul class="pr-outcomes">${driving.map(outcomeLi).join("")}</ul>` : `<p class="pr-note">No outcomes tied to revenue or pipeline have been recorded yet. Add results from prospecting, deal progression, closing and renewals or expansion on the Self-assessment tab.</p>`}${left > 0 ? `<p class="pr-sub">Operational and enablement items (such as quota setting, planning, admin and training) are left out of this summary. They remain in the self-assessment detail.</p>` : ""}`);
+    return parts.join("");
   }
-  const withOutcomes = allItems(b).filter(a => String(a.notes?.done || "").trim()).sort((x, y) => scoreOf(y) - scoreOf(x)).slice(0, 6);
-  parts.push(`<h3>Key outcomes and successes</h3>${withOutcomes.length ? `<ul class="pr-outcomes">${withOutcomes.map(a => `<li><b>${esc(a.title)}</b>${isRated(a) ? ` <span class="pr-score pr-s${scoreOf(a)}">${scoreOf(a)}/5</span>` : ""} <small>· ${esc(a.groupTitle)}</small><br>${esc(clip(a.notes.done, 280))}</li>`).join("")}</ul>` : `<p class="pr-note">No outcomes have been recorded yet. Add specific results and examples of success on the Self-assessment tab.</p>`}`);
+  const top = withOutcomes.sort((x, y) => scoreOf(y) - scoreOf(x)).slice(0, 6);
+  parts.push(`<h3>Key outcomes and successes</h3>${top.length ? `<ul class="pr-outcomes">${top.map(outcomeLi).join("")}</ul>` : `<p class="pr-note">No outcomes have been recorded yet. Add specific results and examples of success on the Self-assessment tab.</p>`}`);
   return parts.join("");
 }
 function secIntro(b) {
