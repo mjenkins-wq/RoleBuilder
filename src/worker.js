@@ -38,7 +38,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const uid = () => crypto.randomUUID();
 const STATIC_TYPES = { "/": "text/html; charset=utf-8", "/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/styles.css": "text/css; charset=utf-8" };
 function serveStatic(path) {
-  const normalized = path === "/index.html" || /^\/(?:framework|table|assessment|review|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
+  const normalized = path === "/index.html" || /^\/(?:framework|table|assessment|review|public|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
   const type = STATIC_TYPES[normalized];
   if (!type) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   return new Response(ASSET_CONTENT[normalized], { headers: {
@@ -303,6 +303,10 @@ function isAdmin(email, env, identity) {
   return configured.includes(String(email || "").toLowerCase()) || groups.includes("role-framework-admins");
 }
 
+const cleanCategory = value => String(value || "").replace(/\s+/g, " ").trim().slice(0, 40);
+const authorName = email => String(email || "").split("@")[0].split(/[._-]+/).filter(Boolean).map(part => part[0].toUpperCase() + part.slice(1)).join(" ") || "A colleague";
+const publicSearchText = record => [record.role, record.category, record.author, ...record.groups.flatMap(g => [g.title, ...g.activities])].join(" ").toLowerCase();
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -328,7 +332,7 @@ export default {
     try {
       if (url.pathname === "/api/state" && request.method === "GET") {
         const state = await store.getUserState(subject, email);
-        return json({ state, viewer: { email, isAdmin: admin } });
+        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject) });
       }
       if (url.pathname === "/api/state" && request.method === "PUT") {
         const text = await request.text();
@@ -426,6 +430,22 @@ export default {
         }
         if (!generated) return json({ error: "The AI service could not complete the draft. Please try again in a moment." }, 502);
         return json({ board: generated, generatedBy, attempts });
+      }
+      if (url.pathname === "/api/public" && request.method === "GET") {
+        return json(await store.listPublic(subject, (url.searchParams.get("q") || "").slice(0, 100), (url.searchParams.get("category") || "").slice(0, 40)));
+      }
+      if (url.pathname === "/api/public/publish" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json({ published: await store.publishBoard(subject, email, String(payload?.boardId || ""), payload?.category) });
+      }
+      if (url.pathname === "/api/public/remove" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json({ removed: await store.removePublic(subject, String(payload?.id || ""), admin) });
+      }
+      const publicMatch = url.pathname.match(/^\/api\/public\/([A-Za-z0-9-]{8,64})$/);
+      if (publicMatch && request.method === "GET") {
+        const found = await store.getPublic(subject, publicMatch[1]);
+        return found ? json({ board: found }) : json({ error: "That public board is no longer available." }, 404);
       }
       if (url.pathname === "/api/admin/boards" && request.method === "GET") {
         if (!admin) return json({ error: "Administrator access is required." }, 403);
@@ -529,6 +549,76 @@ export class RoleFrameworkStore extends DurableObject {
       }
     }
     return boards.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  }
+
+  // ---- Public boards: a shared library of frameworks (titles only; never scores, reflections or role details) ----
+  #publicView(record, subject) {
+    return { id: record.id, role: record.role, category: record.category, author: record.author, publishedAt: record.publishedAt, updatedAt: record.updatedAt, groups: record.groups, mine: record.ownerSubject === subject };
+  }
+
+  async listPublic(subject, q, category) {
+    const records = [...(await this.ctx.storage.list({ prefix: "public:" })).values()];
+    const counts = new Map();
+    for (const r of records) {
+      const key = r.category.toLowerCase();
+      counts.set(key, { name: counts.get(key)?.name || r.category, count: (counts.get(key)?.count || 0) + 1 });
+    }
+    const terms = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const wanted = String(category || "").toLowerCase();
+    const boards = records
+      .filter(r => (!wanted || r.category.toLowerCase() === wanted) && terms.every(term => publicSearchText(r).includes(term)))
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .map(r => ({
+        id: r.id, role: r.role, category: r.category, author: r.author, updatedAt: r.updatedAt, mine: r.ownerSubject === subject,
+        headers: r.groups.length, focusAreas: r.groups.reduce((n, g) => n + g.activities.length, 0), headerTitles: r.groups.map(g => g.title)
+      }));
+    return { boards, categories: [...counts.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+
+  async getPublic(subject, id) {
+    const record = await this.ctx.storage.get(`public:${id}`);
+    return record ? this.#publicView(record, subject) : null;
+  }
+
+  async myPublished(subject) {
+    const out = {};
+    for (const r of (await this.ctx.storage.list({ prefix: "public:" })).values()) {
+      if (r.ownerSubject === subject) out[r.boardId] = { id: r.id, category: r.category };
+    }
+    return out;
+  }
+
+  async publishBoard(subject, email, boardId, category) {
+    const user = await this.ctx.storage.get(`user:${subject}`);
+    const b = user?.state?.boards?.find(x => x.id === boardId);
+    if (!b) throw new TypeError("Save your board first, then share it.");
+    const name = cleanCategory(category);
+    if (name.length < 2) throw new TypeError("Choose or type a category.");
+    const groups = [
+      ...(b.groups || []).map(g => ({ title: String(g.title).slice(0, 180), activities: (g.activities || []).map(a => String(a.title).slice(0, 240)) })),
+      ...((b.loose || []).length ? [{ title: "Unsorted", activities: b.loose.map(a => String(a.title).slice(0, 240)) }] : [])
+    ];
+    if (!groups.some(g => g.activities.length)) throw new TypeError("Add focus areas before sharing a board.");
+    const all = [...(await this.ctx.storage.list({ prefix: "public:" })).values()];
+    if (all.length >= 2000) throw new TypeError("The public library is full.");
+    const existing = all.find(r => r.ownerSubject === subject && r.boardId === boardId);
+    const sameCategory = all.find(r => r.category.toLowerCase() === name.toLowerCase());
+    const now = new Date().toISOString();
+    const record = {
+      id: existing?.id || uid(), ownerSubject: subject, boardId, author: authorName(email),
+      role: String(b.role || "Untitled role").slice(0, 160), category: sameCategory?.category || name, groups,
+      publishedAt: existing?.publishedAt || now, updatedAt: now
+    };
+    await this.ctx.storage.put(`public:${record.id}`, record);
+    return { id: record.id, category: record.category };
+  }
+
+  async removePublic(subject, id, isAdminUser) {
+    const record = await this.ctx.storage.get(`public:${id}`);
+    if (!record) return false;
+    if (record.ownerSubject !== subject && !isAdminUser) throw new TypeError("Only the owner or an administrator can remove a public board.");
+    await this.ctx.storage.delete(`public:${id}`);
+    return true;
   }
 
   #copyTemplate(template) {

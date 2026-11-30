@@ -37,7 +37,7 @@ function showToast(message) {
 }
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
-  const items = [["framework", "Framework map"], ["table", "Table view"], ["assessment", "Self-assessment"], ["review", "Review"]];
+  const items = [["framework", "Framework map"], ["table", "Table view"], ["assessment", "Self-assessment"], ["review", "Review"], ["public", "Public boards"]];
   if (viewer?.isAdmin) items.push(["admin", "Admin boards"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
@@ -105,7 +105,7 @@ window.addEventListener("resize", () => {
 function overview(b) {
   if (!b) return `<div class="empty">No role board yet. Choose <b>New role board</b> to create one.</div>`;
   if (screen === "detail") return detail(b);
-  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-export="map">⇩ Export</button><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${honeycombMarkup(b)}</section>`;
+  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-export="map">⇩ Export</button><button class="btn" data-share-toggle>${myPublished[b.id] ? "🌐 Shared · " + esc(myPublished[b.id].category) : "🌐 Share publicly"}</button><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${shareOpen ? shareForm(b) : ""}${honeycombMarkup(b)}</section>`;
 }
 function detail(b) {
   const group = b.groups.find(g => g.id === activeGroupId);
@@ -178,14 +178,15 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin boards (admins only)
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "assessment", "review", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", assessment: "Self-assessment", review: "Review", admin: "Admin boards" };
+const VIEWS = ["framework", "table", "assessment", "review", "public", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", assessment: "Self-assessment", review: "Review", public: "Public boards", admin: "Admin boards" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
   if (view === "framework" && screen === "detail" && activeGroupId) path += "/" + encodeURIComponent(activeGroupId);
   else if (view === "assessment") path += "/" + (assessmentStepIndex + 1);
   else if (view === "review" && reviewMode === "topbottom") path += "/top-bottom";
+  else if (view === "public" && publicOpen) path += "/" + encodeURIComponent(publicOpen.id);
   const boardId = state?.selectedBoardId;
   return path + (boardId ? "?board=" + encodeURIComponent(boardId) : "");
 }
@@ -211,6 +212,8 @@ async function applyLocation() {
   if (view === "framework" && parts[1] && b?.groups.some(g => g.id === parts[1])) { screen = "detail"; activeGroupId = parts[1]; }
   if (view === "assessment") { const step = parseInt(parts[1], 10); assessmentStepIndex = Number.isInteger(step) && step > 0 ? step - 1 : 0; }
   if (view === "review") reviewMode = parts[1] === "top-bottom" ? "topbottom" : "heatmap";
+  shareOpen = false; publicOpen = null;
+  if (view === "public") { await loadPublic(); if (parts[1]) await openPublic(parts[1]); }
   if (view === "admin" && !adminBoards) { try { adminBoards = (await api("/api/admin/boards")).boards; } catch (error) { showToast(error.message); adminBoards = []; } }
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
@@ -221,7 +224,7 @@ function render() {
     return;
   }
   const b = board();
-  root.innerHTML = `${header()}${tabs()}${view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${header()}${tabs()}${view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -281,6 +284,8 @@ async function bind() {
   document.querySelectorAll("[data-view]").forEach(el => el.addEventListener("click", async () => {
     view = el.dataset.view; screen = "overview";
     if (view === "assessment") assessmentStepIndex = 0;
+    shareOpen = false; publicOpen = null;
+    if (view === "public") await loadPublic();
     if (view === "admin" && viewer.isAdmin) { try { adminBoards = (await api("/api/admin/boards")).boards; } catch (error) { showToast(error.message); adminBoards = []; } }
     render();
   }));
@@ -364,9 +369,11 @@ async function bind() {
   document.querySelectorAll("[data-heat-area]").forEach(el => el.addEventListener("dblclick", async e => { e.preventDefault(); const area = findArea(el.dataset.heatArea); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.heatScore }; await save(); render(); }));
 }
 let reviewMode = "heatmap";
+let publicData = null, publicQuery = "", publicCategory = "", publicOpen = null, myPublished = {}, shareOpen = false, searchTimer;
+const SUGGESTED_CATEGORIES = ["Engineering", "Product", "Design", "Marketing", "Sales", "Partnerships", "Customer Success", "Operations", "People & HR", "Finance", "Legal", "Security", "IT", "Data & Analytics", "Executive & Admin"];
 let lastGenerationNote = "", lastGenerationBoardId = null;
 try {
-  const result = await api("/api/state"); state = result.state; viewer = result.viewer; normalize(); await applyLocation(); render();
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; myPublished = result.published || {}; normalize(); await applyLocation(); render();
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Role Framework Builder</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }
@@ -480,4 +487,102 @@ function runExport(kind) {
 document.addEventListener("click", event => {
   const trigger = event.target.closest?.("[data-export]");
   if (trigger) runExport(trigger.dataset.export);
+});
+
+// ---- Public boards: browse, search, preview and copy shared frameworks ----
+async function loadPublic() {
+  try { publicData = await api(`/api/public?q=${encodeURIComponent(publicQuery)}&category=${encodeURIComponent(publicCategory)}`); }
+  catch (error) { showToast(error.message); publicData = publicData || { boards: [], categories: [] }; }
+}
+async function openPublic(id) {
+  try { publicOpen = (await api("/api/public/" + encodeURIComponent(id))).board; }
+  catch (error) { showToast(error.message); publicOpen = null; }
+}
+function publicCatsMarkup() {
+  const cats = publicData?.categories || [];
+  const chip = (value, label, count) => `<button type="button" class="pub-chip ${publicCategory.toLowerCase() === value.toLowerCase() ? "active" : ""}" data-pub-cat="${esc(value)}">${esc(label)}${count == null ? "" : `<small>${count}</small>`}</button>`;
+  return chip("", "All", publicData ? cats.reduce((n, c) => n + c.count, 0) : null) + cats.map(c => chip(c.name, c.name, c.count)).join("");
+}
+function publicResultsMarkup() {
+  if (!publicData) return `<p class="hint">Loading public boards…</p>`;
+  if (!publicData.boards.length) return `<div class="empty">${publicData.categories.length ? "No public boards match your search." : "No boards have been shared yet. Open one of your boards and choose <b>Share publicly</b> to start the library."}</div>`;
+  return `<div class="pub-grid">${publicData.boards.map(item => `<article class="pub-card"><div class="eyebrow">${esc(item.category)}</div><h3>${esc(item.role)}</h3><p class="hint">Shared by ${esc(item.author)}${item.mine ? " (you)" : ""} · ${item.headers} headers · ${item.focusAreas} focus areas</p><p class="pub-heads">${item.headerTitles.map(esc).join(" · ")}</p><div><button type="button" class="btn" data-pub-open="${esc(item.id)}">Preview &amp; use</button></div></article>`).join("")}</div>`;
+}
+function publicView() {
+  if (publicOpen) return publicDetail(publicOpen);
+  return `<section><div class="section-head"><div><h2>Public boards</h2><p>Role frameworks shared by colleagues. Pick one to preview it, then copy it into your own boards. Your scores and reflections always stay private.</p></div></div><div class="pub-controls"><input class="text search" id="pubSearch" type="search" placeholder="Search roles, categories or focus areas" value="${esc(publicQuery)}" aria-label="Search public boards"></div><div class="pub-cats" id="pubCats">${publicCatsMarkup()}</div><div id="pubResults">${publicResultsMarkup()}</div></section>`;
+}
+function publicDetail(pb) {
+  const count = pb.groups.reduce((n, g) => n + g.activities.length, 0);
+  const groups = pb.groups.map(g => `<section class="pub-group"><h4>${esc(g.title)}</h4>${g.activities.length ? `<ul>${g.activities.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="hint">No focus areas.</p>`}</section>`).join("");
+  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p></div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p><div class="pub-groups">${groups}</div></section>`;
+}
+function shareForm(b) {
+  const current = myPublished[b.id];
+  const names = new Map();
+  for (const name of [...(publicData?.categories || []).map(c => c.name), ...SUGGESTED_CATEGORIES]) if (!names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+  return `<form class="detail inline-form" id="shareForm"><p class="hint pub-share-note">${current ? "This board is public. Update the shared copy after you change it, or stop sharing." : "Sharing publishes this board’s role title, headers and focus areas to everyone who signs in."} Your scores, reflections and role details are never shared, and your name is shown as “${esc(viewer?.email ? viewer.email.split("@")[0].split(/[._-]+/).filter(Boolean).map(p => p[0].toUpperCase() + p.slice(1)).join(" ") : "you")}”.</p><label class="label" for="shareCategory">Category</label><input class="text" id="shareCategory" name="category" list="shareCats" required maxlength="40" value="${esc(current?.category || "")}" placeholder="Choose, or type a new category"><datalist id="shareCats">${[...names.values()].map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist><button class="btn primary" type="submit">${current ? "Update shared copy" : "Share publicly"}</button>${current ? `<button type="button" class="btn danger" data-share-remove>Stop sharing</button>` : ""}<button type="button" class="btn" data-share-cancel>Cancel</button></form>`;
+}
+function refreshPublicResults() {
+  const cats = document.querySelector("#pubCats"), results = document.querySelector("#pubResults");
+  if (cats) cats.innerHTML = publicCatsMarkup();
+  if (results) results.innerHTML = publicResultsMarkup();
+}
+async function usePublic(id, name) {
+  const pb = publicOpen;
+  if (!pb || pb.id !== id) return;
+  const next = {
+    id: makeId(), role: (name || "").trim() || pb.role, aiContext: "",
+    groups: pb.groups.filter(g => g.title !== "Unsorted" || g.activities.length).map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(title => ({ id: makeId(), title, group: groupId, notes: {} })) }; }),
+    loose: []
+  };
+  try {
+    const result = await api("/api/state", { method: "PUT", body: JSON.stringify({ ...state, boards: [...state.boards, next], selectedBoardId: next.id }) });
+    state = result.state; normalize();
+    view = "framework"; screen = "overview"; publicOpen = null;
+    showToast("Copied to your boards."); render();
+  } catch (error) { showToast(error.message); }
+}
+document.addEventListener("click", async event => {
+  const t = event.target.closest?.("[data-pub-open],[data-pub-cat],[data-pub-back],[data-pub-use],[data-pub-remove],[data-share-toggle],[data-share-cancel],[data-share-remove]");
+  if (!t) return;
+  if (t.dataset.pubCat !== undefined) { publicCategory = t.dataset.pubCat; await loadPublic(); refreshPublicResults(); }
+  else if (t.dataset.pubOpen) { await openPublic(t.dataset.pubOpen); render(); window.scrollTo({ top: 0 }); }
+  else if (t.hasAttribute("data-pub-back")) { publicOpen = null; await loadPublic(); render(); }
+  else if (t.dataset.pubUse) await usePublic(t.dataset.pubUse, document.querySelector("#pubUseName")?.value);
+  else if (t.dataset.pubRemove) {
+    if (!t.dataset.armed) { t.dataset.armed = "1"; t.textContent = "Click again to confirm"; return; }
+    try {
+      await api("/api/public/remove", { method: "POST", body: JSON.stringify({ id: t.dataset.pubRemove }) });
+      for (const [boardId, info] of Object.entries(myPublished)) if (info.id === t.dataset.pubRemove) delete myPublished[boardId];
+      publicOpen = null; await loadPublic(); showToast("Removed from public boards."); render();
+    } catch (error) { showToast(error.message); }
+  }
+  else if (t.hasAttribute("data-share-toggle")) { if (!publicData) await loadPublic(); shareOpen = !shareOpen; render(); document.querySelector("#shareCategory")?.focus(); }
+  else if (t.hasAttribute("data-share-cancel")) { shareOpen = false; render(); }
+  else if (t.hasAttribute("data-share-remove")) {
+    const info = myPublished[board()?.id];
+    if (!info) return;
+    try { await api("/api/public/remove", { method: "POST", body: JSON.stringify({ id: info.id }) }); delete myPublished[board().id]; shareOpen = false; publicData = null; showToast("This board is no longer public."); render(); }
+    catch (error) { showToast(error.message); }
+  }
+});
+document.addEventListener("submit", async event => {
+  if (event.target.id !== "shareForm") return;
+  event.preventDefault();
+  const b = board(); if (!b) return;
+  const button = event.target.querySelector('[type="submit"]'); button.disabled = true;
+  try {
+    // Make sure the latest edits are saved first, because sharing publishes the saved copy.
+    const saved = await api("/api/state", { method: "PUT", body: JSON.stringify(state) }); state = saved.state; normalize();
+    const result = await api("/api/public/publish", { method: "POST", body: JSON.stringify({ boardId: b.id, category: new FormData(event.target).get("category") }) });
+    myPublished[b.id] = result.published; shareOpen = false; publicData = null;
+    showToast(`Shared in “${result.published.category}”.`); render();
+  } catch (error) { button.disabled = false; showToast(error.message); }
+});
+document.addEventListener("input", event => {
+  if (event.target.id !== "pubSearch") return;
+  publicQuery = event.target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => { await loadPublic(); refreshPublicResults(); }, 250);
 });
