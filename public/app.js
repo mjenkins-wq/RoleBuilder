@@ -245,7 +245,8 @@ async function generateAndSaveBoard(role, context, boardName = role) {
   const result = await api("/api/generate-board", { method: "POST", body: JSON.stringify({ role, context: aiContext }) });
   const generated = result.board;
   const by = result.generatedBy;
-  lastGenerationNote = by ? `Generated with ${by.route === "workers-ai" ? "Workers AI" : "Claude" + (by.route === "binding" ? " via AI Gateway" : " via Anthropic API")} · ${by.model}${by.reviewed ? " · reviewed for gaps" : ""}` : "";
+  const failed = Array.isArray(result.attempts) ? result.attempts : [];
+  lastGenerationNote = by ? `Generated with ${by.route === "workers-ai" ? "Workers AI" : "Claude" + (by.route === "binding" ? " via AI Gateway" : " via Anthropic API")} · ${by.model}${by.reviewed ? " · reviewed for gaps" : ""}` : "" + (failed.length ? ` — not used: ${failed.map(f => `${f.label}: ${f.message}`).join(" | ")}` : "");
   const next = {
     id: makeId(), role: boardName.trim() || role, aiContext,
     groups: generated.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(area => ({ id: makeId(), title: area.title, group: groupId, notes: {} })) }; }),

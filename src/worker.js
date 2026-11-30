@@ -365,6 +365,10 @@ export default {
         const models = [...new Set([env.AI_MODEL || "@cf/moonshotai/kimi-k2.6", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"])];
         let generated = null;
         let generatedBy = null;
+        const attempts = [];
+        const note = (label, error) => attempts.push({ label, message: String(error?.message || error || "unknown error").replace(/(?:sk-|key-)[A-Za-z0-9_\-]{8,}/g, "[redacted]").slice(0, 240) });
+        if (!env.ANTHROPIC_MODEL) note("Claude", "ANTHROPIC_MODEL is not set on the Worker");
+        else if (!env.ANTHROPIC_API_KEY && !String(env.ANTHROPIC_MODEL).includes("/")) note("Claude", "ANTHROPIC_API_KEY secret is not set");
         if (env.ANTHROPIC_MODEL && (env.ANTHROPIC_API_KEY || String(env.ANTHROPIC_MODEL).includes("/"))) {
           const routes = [];
           if (env.ANTHROPIC_API_KEY) routes.push("direct");
@@ -388,6 +392,7 @@ export default {
               break;
             } catch (error) {
               console.error("Claude framework attempt failed", { route, message: String(error?.message || "").slice(0, 300) });
+              note(route === "direct" ? "Claude (Anthropic API)" : "Claude (AI Gateway)", error);
             }
           }
         }
@@ -399,10 +404,11 @@ export default {
             break;
           } catch (error) {
             console.error("Workers AI framework attempt failed", { model, name: String(error?.name || "Error").slice(0, 80), message: String(error?.message || "").slice(0, 200) });
+            note(model, error);
           }
         }
         if (!generated) return json({ error: "The AI service could not complete the draft. Please try again in a moment." }, 502);
-        return json({ board: generated, generatedBy });
+        return json({ board: generated, generatedBy, attempts });
       }
       if (url.pathname === "/api/admin/boards" && request.method === "GET") {
         if (!admin) return json({ error: "Administrator access is required." }, 403);
