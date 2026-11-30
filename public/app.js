@@ -529,7 +529,7 @@ function publicView() {
 function publicDetail(pb) {
   const count = pb.groups.reduce((n, g) => n + g.activities.length, 0);
   const groups = pb.groups.map(g => `<section class="pub-group"><h4>${esc(g.title)}</h4>${g.activities.length ? `<ul>${g.activities.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="hint">No focus areas.</p>`}</section>`).join("");
-  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${avatarMarkup(pb.author, pb.authorAvatar, "sm")} ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}${reviewSection(pb)}</section>`;
+  return `<section><button class="back" type="button" data-pub-back>← All public boards</button><div class="section-head"><div><div class="eyebrow">${esc(pb.category)}</div><h2>${esc(pb.role)}</h2><p>Shared by ${avatarMarkup(pb.author, pb.authorAvatar, "sm")} ${esc(pb.author)}${pb.mine ? " (you)" : ""} · ${pb.groups.length} headers · ${count} focus areas · updated ${esc(new Date(pb.updatedAt).toLocaleDateString())}</p><p class="hint pub-stats">${statsMarkup(pb)}</p>${adaptedFromMarkup(pb.basedOn)}</div></div><div class="detail inline-form"><label class="label" for="pubUseName">Name for your copy</label><input class="text" id="pubUseName" maxlength="160" value="${esc(pb.role)}"><button type="button" class="btn primary" data-pub-use="${esc(pb.id)}">Use this board</button>${pb.mine || viewer?.isAdmin ? `<button type="button" class="btn danger" data-pub-remove="${esc(pb.id)}">Remove from public</button>` : ""}${viewer?.isAdmin && pb.authorAvatar && !pb.mine ? `<button type="button" class="btn danger" data-admin-avatar="${esc(pb.author)}">Remove author’s picture</button>` : ""}</div><p class="hint">Using a board copies its headers and focus areas into your own boards. You can change your copy freely; the public version is not affected.</p>${shareRow(pb)}${pb.groups.length ? `<div class="table-wrap"><table class="matrix"><thead><tr>${pb.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${pb.groups.map(g => `<td>${g.activities.map(t => `<div class="cell">${esc(t)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>` : `<div class="empty">This board has no headers.</div>`}${reviewSection(pb)}</section>`;
 }
 function shareForm(b) {
   const current = myPublished[b.id];
@@ -691,7 +691,7 @@ document.addEventListener("click", async event => {
 // ---- Reviews (votes + comments) and "similar boards" suggestions while creating a board ----
 function reviewSection(pb) {
   const vote = (value, icon, count, label) => `<button type="button" class="btn vote ${pb.myVote === value ? "on" : ""}" data-vote="${value}" data-vote-id="${esc(pb.id)}" aria-pressed="${pb.myVote === value}" aria-label="${label}" ${pb.mine ? 'disabled title="You can\'t vote on your own board"' : ""}>${icon} ${count}</button>`;
-  const comments = (pb.comments || []).map(c => `<article class="comment"><div class="comment-head">${avatarMarkup(c.author, c.avatar, "sm")}<b>${esc(c.author)}${c.mine ? " (you)" : ""}</b><span class="hint">${esc(new Date(c.createdAt).toLocaleDateString())}</span>${c.canDelete ? `<button type="button" class="linklike" data-comment-delete="${esc(c.id)}" data-comment-board="${esc(pb.id)}">Delete</button>` : ""}</div><p>${esc(c.text)}</p></article>`).join("");
+  const comments = (pb.comments || []).map(c => `<article class="comment"><div class="comment-head">${avatarMarkup(c.author, c.avatar, "sm")}<b>${esc(c.author)}${c.mine ? " (you)" : ""}</b><span class="hint">${esc(new Date(c.createdAt).toLocaleDateString())}</span>${viewer?.isAdmin && c.avatar && !c.mine ? `<button type="button" class="linklike" data-admin-avatar="${esc(c.author)}">Remove picture</button>` : ""}${c.canDelete ? `<button type="button" class="linklike" data-comment-delete="${esc(c.id)}" data-comment-board="${esc(pb.id)}">Delete</button>` : ""}</div><p>${esc(c.text)}</p></article>`).join("");
   return `<section class="reviews"><h3>Review this board</h3><div class="actions"><span class="hint">Was it useful?</span>${vote(1, "👍", pb.up || 0, "Upvote this board")}${vote(-1, "👎", pb.down || 0, "Downvote this board")}</div><h3>Comments <small>(${(pb.comments || []).length})</small></h3>${comments || `<p class="hint">No comments yet. Tell the author what worked, or what is missing.</p>`}<div class="comment-form"><textarea class="text" id="pubComment" rows="3" maxlength="1000" placeholder="Add a comment for the author and other users"></textarea><button type="button" class="btn primary" data-comment-post="${esc(pb.id)}">Post comment</button></div></section>`;
 }
 let similarToken = 0;
@@ -740,7 +740,7 @@ let profileCheckTimer, profileCheckToken = 0;
 function profileForm(creating) {
   const p = profile || {};
   const countryOptions = [`<option value="">Choose your country</option>`, ...(countries || []).map(c => `<option value="${esc(c)}" ${p.country === c ? "selected" : ""}>${esc(c)}</option>`)].join("");
-  return `<section class="detail profile-card"><div class="eyebrow">${creating ? "One last step" : "Your profile"}</div><h2>${creating ? "Create your Hive profile" : "Edit your profile"}</h2><p class="hint">${creating ? "Tell us a little about you before you start. " : ""}Your <b>username</b> is the only part shown to others, on boards you share and comments you post. Your name, email and country are never shown publicly.</p><form id="profileForm" class="profile-form" novalidate><div class="avatar-edit"><div id="pfAvatar">${avatarMarkup(p.username, p.avatarAt, "lg")}</div><div><input type="file" id="pfPhoto" accept="image/png,image/jpeg,image/webp" hidden><button type="button" class="btn" data-avatar-pick>Upload photo</button> <button type="button" class="btn" data-avatar-remove ${p.avatarAt ? "" : "hidden"}>Remove</button><p class="hint">Optional. Square pictures work best; it is resized and cropped automatically. Others will see it next to your username.</p></div></div><label class="label" for="pfEmail">Email (from your sign-in)</label><input class="text" id="pfEmail" value="${esc(viewer?.email || "")}" readonly><label class="label" for="pfSurname">Surname</label><input class="text" id="pfSurname" name="surname" required maxlength="80" autocomplete="family-name" value="${esc(p.surname || "")}"><label class="label" for="pfFirst">First name(s)</label><input class="text" id="pfFirst" name="firstNames" required maxlength="80" autocomplete="given-name" value="${esc(p.firstNames || "")}"><label class="label" for="pfCountry">Country</label><select class="select" id="pfCountry" name="country" required>${countryOptions}</select><label class="label" for="pfUser">Username</label><input class="text" id="pfUser" name="username" required maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(p.username || "")}" ${p.username ? "readonly" : ""}><p class="hint" id="pfUserHint">${p.username ? "Usernames can't be changed once created." : "3 to 20 characters: letters, numbers, dots, dashes or underscores. It must be unique, and appropriate for a professional site."}</p><p class="profile-error" id="pfError" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${creating ? "Create profile and continue" : "Save profile"}</button>${creating ? "" : `<button type="button" class="btn" data-profile-cancel>Cancel</button>`}</div></form></section>`;
+  return `<section class="detail profile-card"><div class="eyebrow">${creating ? "One last step" : "Your profile"}</div><h2>${creating ? "Create your Hive profile" : "Edit your profile"}</h2><p class="hint">${creating ? "Tell us a little about you before you start. " : ""}Your <b>username</b> is the only part shown to others, on boards you share and comments you post. Your name, email and country are never shown publicly.</p>${p.avatarRemoved ? `<p class="profile-error">An administrator removed your profile picture because it was not appropriate. Please choose a different one.</p>` : ""}<form id="profileForm" class="profile-form" novalidate><div class="avatar-edit"><div id="pfAvatar">${avatarMarkup(p.username, p.avatarAt, "lg")}</div><div><input type="file" id="pfPhoto" accept="image/png,image/jpeg,image/webp" hidden><button type="button" class="btn" data-avatar-pick>Upload photo</button> <button type="button" class="btn" data-avatar-edit ${p.avatarAt ? "" : "hidden"}>Edit</button> <button type="button" class="btn" data-avatar-remove ${p.avatarAt ? "" : "hidden"}>Remove</button><p class="hint">Optional. Square pictures work best; it is resized and cropped automatically. Others will see it next to your username.</p></div></div><label class="label" for="pfEmail">Email (from your sign-in)</label><input class="text" id="pfEmail" value="${esc(viewer?.email || "")}" readonly><label class="label" for="pfSurname">Surname</label><input class="text" id="pfSurname" name="surname" required maxlength="80" autocomplete="family-name" value="${esc(p.surname || "")}"><label class="label" for="pfFirst">First name(s)</label><input class="text" id="pfFirst" name="firstNames" required maxlength="80" autocomplete="given-name" value="${esc(p.firstNames || "")}"><label class="label" for="pfCountry">Country</label><select class="select" id="pfCountry" name="country" required>${countryOptions}</select><label class="label" for="pfUser">Username</label><input class="text" id="pfUser" name="username" required maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(p.username || "")}" ${p.username ? "readonly" : ""}><p class="hint" id="pfUserHint">${p.username ? "Usernames can't be changed once created." : "3 to 20 characters: letters, numbers, dots, dashes or underscores. It must be unique, and appropriate for a professional site."}</p><p class="profile-error" id="pfError" role="alert"></p><div class="actions"><button class="btn primary" type="submit">${creating ? "Create profile and continue" : "Save profile"}</button>${creating ? "" : `<button type="button" class="btn" data-profile-cancel>Cancel</button>`}</div></form></section>`;
 }
 document.addEventListener("input", event => {
   if (event.target.id !== "pfUser" || event.target.readOnly) return;
@@ -804,7 +804,7 @@ document.addEventListener("click", async event => {
     try {
       if (profile?.avatarAt) { await api("/api/profile/avatar/remove", { method: "POST", body: "{}" }); profile.avatarAt = null; }
       const slot = document.querySelector("#pfAvatar"); if (slot) slot.innerHTML = avatarMarkup(profile?.username || document.querySelector("#pfUser")?.value, null, "lg");
-      document.querySelector("[data-avatar-remove]")?.setAttribute("hidden", "");
+      document.querySelector("[data-avatar-remove]")?.setAttribute("hidden", ""); document.querySelector("[data-avatar-edit]")?.setAttribute("hidden", ""); avatarSource = null;
       showToast("Picture removed.");
     } catch (error) { showToast(error.message); }
   }
@@ -815,10 +815,87 @@ document.addEventListener("change", async event => {
   if (!file) return;
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { showToast("Please choose a JPEG, PNG or WebP picture."); return; }
   if (file.size > 8 * 1024 * 1024) { showToast("That picture is over 8 MB. Please choose a smaller one."); return; }
+  try { pendingAvatar = null; openAvatarEditor(await createImageBitmap(file)); } catch { showToast("That picture could not be used."); }
+});
+
+// ---- Picture editor: zoom, drag to reposition and rotate before saving ----
+let avatarEditor = null, avatarSource = null;
+function drawAvatarEditor() {
+  const e = avatarEditor, canvas = document.querySelector("#avCanvas");
+  if (!e || !canvas) return;
+  const ctx = canvas.getContext("2d"), size = 256, { bitmap } = e;
+  const swap = e.rot % 2 !== 0, w = swap ? bitmap.height : bitmap.width, h = swap ? bitmap.width : bitmap.height;
+  const scale = size / Math.min(w, h) * e.zoom;
+  const maxX = Math.max(0, (w * scale - size) / 2), maxY = Math.max(0, (h * scale - size) / 2);
+  e.ox = Math.max(-maxX, Math.min(maxX, e.ox)); e.oy = Math.max(-maxY, Math.min(maxY, e.oy));
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, size, size);
+  ctx.save();
+  ctx.translate(size / 2 + e.ox, size / 2 + e.oy); ctx.rotate(e.rot * Math.PI / 2); ctx.scale(scale, scale);
+  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+  ctx.restore();
+}
+function closeAvatarEditor() { document.querySelector(".avatar-modal")?.remove(); avatarEditor = null; document.removeEventListener("keydown", avatarEditorKey); }
+function avatarEditorKey(event) { if (event.key === "Escape") closeAvatarEditor(); }
+function openAvatarEditor(bitmap) {
+  closeAvatarEditor();
+  avatarSource = bitmap;
+  avatarEditor = { bitmap, rot: 0, zoom: 1, ox: 0, oy: 0 };
+  const wrap = document.createElement("div");
+  wrap.className = "modal-backdrop avatar-modal";
+  wrap.innerHTML = `<div class="modal avatar-editor" role="dialog" aria-modal="true" aria-labelledby="avTitle"><h2 id="avTitle">Edit your picture</h2><p class="hint">Drag the picture to reposition it, use the slider to zoom, and rotate if needed. It will be shown as a circle.</p><div class="av-stage"><canvas id="avCanvas" width="256" height="256"></canvas></div><label class="label" for="avZoom">Zoom</label><input type="range" id="avZoom" min="1" max="3" step="0.01" value="1"><div class="modal-foot"><button type="button" class="btn" data-av-rot="-1">⟲ Rotate left</button><button type="button" class="btn" data-av-rot="1">⟳ Rotate right</button><button type="button" class="btn" data-av-cancel>Cancel</button><button type="button" class="btn primary" data-av-use>Use picture</button></div></div>`;
+  document.body.append(wrap);
+  document.addEventListener("keydown", avatarEditorKey);
+  const canvas = wrap.querySelector("#avCanvas");
+  let drag = null;
+  canvas.addEventListener("pointerdown", ev => { drag = { x: ev.clientX, y: ev.clientY, ox: avatarEditor.ox, oy: avatarEditor.oy }; canvas.setPointerCapture(ev.pointerId); });
+  canvas.addEventListener("pointermove", ev => { if (!drag || !avatarEditor) return; const k = 256 / canvas.getBoundingClientRect().width; avatarEditor.ox = drag.ox + (ev.clientX - drag.x) * k; avatarEditor.oy = drag.oy + (ev.clientY - drag.y) * k; drawAvatarEditor(); });
+  canvas.addEventListener("pointerup", () => { drag = null; });
+  canvas.addEventListener("pointercancel", () => { drag = null; });
+  wrap.querySelector("#avZoom").addEventListener("input", ev => { avatarEditor.zoom = Number(ev.target.value); drawAvatarEditor(); });
+  drawAvatarEditor();
+  wrap.querySelector("[data-av-use]")?.focus();
+}
+async function commitAvatar() {
+  const source = document.querySelector("#avCanvas");
+  if (!source) return;
+  const data = source.toDataURL("image/jpeg", 0.85);
+  const preview = document.createElement("canvas");
+  preview.width = preview.height = 256; preview.className = "avatar lg";
+  preview.getContext("2d").drawImage(source, 0, 0);
+  closeAvatarEditor();
+  const slot = document.querySelector("#pfAvatar");
+  if (slot) { slot.innerHTML = ""; slot.append(preview); }
+  document.querySelector("[data-avatar-remove]")?.removeAttribute("hidden");
+  document.querySelector("[data-avatar-edit]")?.removeAttribute("hidden");
   try {
-    const { canvas, data } = await resizeAvatar(file);
-    const slot = document.querySelector("#pfAvatar"); slot.innerHTML = ""; slot.append(canvas);
-    document.querySelector("[data-avatar-remove]")?.removeAttribute("hidden");
-    if (profile) { await uploadAvatar(data); showToast("Picture saved."); } else { pendingAvatar = data; showToast("Picture ready. It will be saved with your profile."); }
-  } catch (error) { showToast(error.message || "That picture could not be used."); }
+    if (profile) { await uploadAvatar(data); showToast("Picture saved."); }
+    else { pendingAvatar = data; showToast("Picture ready. It will be saved with your profile."); }
+  } catch (error) { showToast(error.message); }
+}
+document.addEventListener("click", async event => {
+  const rot = event.target.closest?.("[data-av-rot]");
+  if (rot && avatarEditor) { avatarEditor.rot = (avatarEditor.rot + Number(rot.dataset.avRot) + 4) % 4; avatarEditor.ox = avatarEditor.oy = 0; drawAvatarEditor(); return; }
+  if (event.target.closest?.("[data-av-cancel]") || event.target.classList?.contains("avatar-modal")) { closeAvatarEditor(); return; }
+  if (event.target.closest?.("[data-av-use]")) { await commitAvatar(); return; }
+  if (event.target.closest?.("[data-avatar-edit]")) {
+    try {
+      if (!avatarSource || !pendingAvatar) {
+        const response = await fetch(`/api/avatar/${encodeURIComponent(profile.username)}?v=${profile.avatarAt}`, { credentials: "same-origin" });
+        if (!response.ok) throw new Error("Could not load your current picture.");
+        avatarSource = await createImageBitmap(await response.blob());
+      }
+      openAvatarEditor(avatarSource);
+    } catch (error) { showToast(error.message); }
+    return;
+  }
+  const admin = event.target.closest?.("[data-admin-avatar]");
+  if (admin) {
+    if (!admin.dataset.armed) { admin.dataset.armed = "1"; admin.textContent = "Click again to confirm"; return; }
+    try {
+      await api("/api/admin/avatar/remove", { method: "POST", body: JSON.stringify({ username: admin.dataset.adminAvatar }) });
+      showToast("Picture removed.");
+      if (publicOpen) await openPublic(publicOpen.id);
+      render();
+    } catch (error) { showToast(error.message); }
+  }
 });

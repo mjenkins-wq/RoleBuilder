@@ -520,6 +520,11 @@ export default {
         const payload = JSON.parse(await request.text());
         return json({ profile: await store.saveProfile(subject, email, payload) });
       }
+      if (url.pathname === "/api/admin/avatar/remove" && request.method === "POST") {
+        if (!admin) return json({ error: "Administrator access is required." }, 403);
+        const payload = JSON.parse(await request.text());
+        return json({ removed: await store.adminRemoveAvatar(String(payload?.username || "").slice(0, 20)) });
+      }
       if (url.pathname === "/api/admin/boards" && request.method === "GET") {
         if (!admin) return json({ error: "Administrator access is required." }, 403);
         return json({ boards: await store.listBoardSummaries() });
@@ -833,7 +838,7 @@ export class RoleFrameworkStore extends DurableObject {
       if (!check.ok) throw new TypeError(check.reason);
     }
     const now = new Date().toISOString();
-    const profile = { firstNames, surname, country, username, email, avatarAt: existing?.avatarAt || null, createdAt: existing?.createdAt || now, updatedAt: now };
+    const profile = { firstNames, surname, country, username, email, avatarAt: existing?.avatarAt || null, avatarRemoved: existing?.avatarRemoved || null, createdAt: existing?.createdAt || now, updatedAt: now };
     await this.ctx.storage.put(`profile:${subject}`, profile);
     if (!existing) {
       await this.ctx.storage.put(`username:${username.toLowerCase()}`, subject);
@@ -859,6 +864,7 @@ export class RoleFrameworkStore extends DurableObject {
     if (bin.length < 200 || bin.charCodeAt(0) !== 0xff || bin.charCodeAt(1) !== 0xd8 || bin.charCodeAt(2) !== 0xff) throw new TypeError("Please choose a JPEG, PNG or WebP picture.");
     await this.ctx.storage.put(`avatar:${subject}`, Uint8Array.from(bin, c => c.charCodeAt(0)));
     profile.avatarAt = Date.now();
+    profile.avatarRemoved = null;
     await this.ctx.storage.put(`profile:${subject}`, profile);
     return { avatarAt: profile.avatarAt };
   }
@@ -866,7 +872,16 @@ export class RoleFrameworkStore extends DurableObject {
   async removeAvatar(subject) {
     const profile = await this.getProfile(subject);
     await this.ctx.storage.delete(`avatar:${subject}`);
-    if (profile) { profile.avatarAt = null; await this.ctx.storage.put(`profile:${subject}`, profile); }
+    if (profile) { profile.avatarAt = null; profile.avatarRemoved = null; await this.ctx.storage.put(`profile:${subject}`, profile); }
+    return true;
+  }
+
+  async adminRemoveAvatar(username) {
+    const subject = await this.ctx.storage.get(`username:${String(username).toLowerCase()}`);
+    if (!subject) return false;
+    await this.ctx.storage.delete(`avatar:${subject}`);
+    const profile = await this.getProfile(subject);
+    if (profile) { profile.avatarAt = null; profile.avatarRemoved = Date.now(); await this.ctx.storage.put(`profile:${subject}`, profile); }
     return true;
   }
 

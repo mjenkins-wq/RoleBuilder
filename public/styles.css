@@ -133,3 +133,6 @@
 .avatar-edit{display:flex;gap:16px;align-items:center;margin:4px 0 8px}.avatar-edit .hint{margin:6px 0 0;max-width:360px}
 .comment-head .avatar,.hint .avatar{margin-right:2px}
 [data-profile-open]{display:inline-flex;gap:6px;align-items:center}
+.avatar-editor{width:min(420px,100%);text-align:center}.avatar-editor h2{margin:0 0 4px}
+.av-stage{display:flex;justify-content:center;margin:12px 0}#avCanvas{width:256px;height:256px;max-width:100%;border-radius:50%;border:3px solid var(--orange);touch-action:none;cursor:grab;background:#fff}
+#avCanvas:active{cursor:grabbing}.avatar-editor input[type=range]{width:80%}.avatar-editor .modal-foot{justify-content:center;margin-top:14px}
