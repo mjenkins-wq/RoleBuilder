@@ -143,7 +143,7 @@ function reviewView(b) {
     const card = (a, i) => `<div class="rank-item"><span>${i + 1}. ${esc(a.title)} <small>· ${esc(a.groupTitle)}</small></span><b class="${scoreClass(a.notes.score)}">${Number(a.notes.score)}/5</b></div>`;
     return `${summary}<div class="topbottom"><section class="rank"><h3>Top strengths</h3>${[...rated].sort((a,b) => Number(b.notes.score)-Number(a.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section><section class="rank"><h3>Growth priorities</h3>${[...rated].sort((a,b) => Number(a.notes.score)-Number(b.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section></div>`;
   }
-  return `${summary}<div class="segmented"><button class="active" data-review-mode="heatmap">Full heatmap</button><button data-review-mode="topbottom">Top 5 / bottom 5</button></div><div class="heat-wrap"><table class="heat"><thead><tr><th>Focus area</th>${["1 · New", "2 · Learning", "3 · Practiced", "4 · Proficient", "5 · Expert"].map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${b.groups.map(g => `<tr><th colspan="6">${esc(g.title)}</th></tr>${g.activities.map(a => `<tr><th>${esc(a.title)}</th>${[1,2,3,4,5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}" title="Double-click to set score ${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("")}`).join("")}${b.loose?.length ? `<tr><th colspan="6">Unsorted</th></tr>${b.loose.map(a => `<tr><th>${esc(a.title)}</th>${[1,2,3,4,5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("")}` : ""}</tbody></table></div>`;
+  return `${summary}<div class="segmented"><button class="active" data-review-mode="heatmap">Full heatmap</button><button data-review-mode="topbottom">Top 5 / bottom 5</button></div>${heatmapMarkup(b)}`;
 }
 function adminView() {
   if (!viewer?.isAdmin) return `<div class="empty">Administrator access is required.</div>`;
@@ -1043,4 +1043,28 @@ function methodologyBlock(b) {
   for (const item of allItems(b)) if (isRated(item)) counts[scoreOf(item)]++;
   const scale = [["1", "New", "Little or no experience yet; learning the basics."], ["2", "Learning", "Some exposure; needs guidance or support to deliver."], ["3", "Practiced", "Delivers independently and reliably in familiar situations."], ["4", "Proficient", "Delivers strong results consistently, including in complex situations; others seek advice."], ["5", "Expert", "A recognised go-to person; shapes how the work is done and develops others."]];
   return '<h3>How the scores work</h3><div class="pr-method"><p>Every focus area is <b>self-rated from 1 to 5</b> against the scale below. The person completing the assessment chooses the score, so it reflects their own view and has not been validated by anyone else.</p><table class="pr-levels"><thead><tr>' + scale.map(([n, name]) => '<th class="pr-s' + n + '"><span>' + n + '</span>' + name + '</th>').join("") + '</tr></thead><tbody><tr>' + scale.map(([n, name, text]) => '<td>' + text + '</td>').join("") + '</tr><tr class="pr-levels-count">' + scale.map(([n]) => '<td><b>' + counts[Number(n)] + '</b><small>your focus area' + (counts[Number(n)] === 1 ? '' : 's') + '</small></td>').join("") + '</tr></tbody></table><ul><li><b>Strengths</b> are focus areas rated 4 or 5; <b>practiced</b> areas are rated 3; <b>growth areas</b> are rated 1 or 2.</li><li>A <b>core area average</b> is the simple mean of the scored focus areas inside it, and core areas are ranked from highest to lowest. Focus areas that are not yet scored are left out of every average, and the count shown is the number scored.</li><li>The <b>overall average</b> is the mean of all scored focus areas' + (hasSkills ? ', including the soft skills' : '') + ', each counted equally. It is not weighted by importance.</li><li><b>Key outcomes</b> are taken from the person\'s own notes. They are ordered by self-rating' + (isRevenueRole(b.role) ? ', and for sales roles only outcomes tied to revenue attainment and pipeline are listed, with figures first' : '') + '. Nothing is added or inferred by Hive.</li>' + (hasSkills ? '<li>The <b>top soft skills</b> were suggested by AI from the headers and focus areas on this board, then rated by the person in the same way.</li>' : '') + '</ul><p class="pr-sub">Best used as a starting point for a development conversation between the person and their manager: compare these views with real examples and feedback.</p></div>';
+}
+
+// ---- Review heatmap: one coloured card per section ----
+function heatmapMarkup(b) {
+  const sections = [
+    ...(b.groups || []).map(g => ({ title: g.title, items: g.activities })),
+    ...((b.loose || []).length ? [{ title: "Unsorted", items: b.loose }] : []),
+    ...((b.skills?.items || []).length ? [{ title: "Top 10 skills", items: b.skills.items }] : [])
+  ];
+  const levels = ["1 · New", "2 · Learning", "3 · Practiced", "4 · Proficient", "5 · Expert"];
+  const stats = items => {
+    const rated = items.filter(a => Number(a.notes?.score) >= 1 && Number(a.notes?.score) <= 5);
+    return { rated: rated.length, total: items.length, avg: rated.length ? rated.reduce((s, a) => s + Number(a.notes.score), 0) / rated.length : null };
+  };
+  const glance = sections.map((s, i) => {
+    const st = stats(s.items);
+    return `<span class="heat-chip" data-style="${hexColors(i, sections.length)}"><b>${esc(s.title)}</b><i>${st.avg === null ? "not scored" : st.avg.toFixed(1) + " / 5"}</i></span>`;
+  }).join("");
+  const cards = sections.map((s, i) => {
+    const st = stats(s.items);
+    const rows = s.items.map(a => `<tr><th>${esc(a.title)}</th>${[1, 2, 3, 4, 5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}" title="Double-click to set score ${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("");
+    return `<section class="heat-card" data-style="${hexColors(i, sections.length)}"><header class="heat-card-head"><h3>${esc(s.title)}</h3><span class="heat-avg">${st.avg === null ? "Not scored yet" : `Average <b>${st.avg.toFixed(1)}</b> / 5`} · ${st.rated} of ${st.total} scored</span></header><table class="heat"><thead><tr><th>Focus area</th>${levels.map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><th colspan="6">No focus areas</th></tr>`}</tbody></table></section>`;
+  }).join("");
+  return `<div class="heat-glance" aria-label="Average by section">${glance}</div><div class="heat-cards">${cards}</div>`;
 }
