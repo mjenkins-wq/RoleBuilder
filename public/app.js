@@ -105,7 +105,7 @@ window.addEventListener("resize", () => {
 function overview(b) {
   if (!b) return `<div class="empty">No role board yet. Choose <b>New role board</b> to create one.</div>`;
   if (screen === "detail") return detail(b);
-  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${honeycombMarkup(b)}</section>`;
+  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-export="map">⇩ Export</button><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${honeycombMarkup(b)}</section>`;
 }
 function detail(b) {
   const group = b.groups.find(g => g.id === activeGroupId);
@@ -115,7 +115,7 @@ function detail(b) {
 }
 function tableView(b) {
   if (!b?.groups.length) return `<div class="empty">Add headers to see the framework table.</div>`;
-  return `<p class="hint">Traditional table view of the same framework.</p><div class="table-wrap"><table class="matrix"><thead><tr>${b.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map(g => `<td>${g.activities.map(a => `<div class="cell">${esc(a.title)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>`;
+  return `<div class="section-head"><p class="hint">Traditional table view of the same framework.</p><div class="actions"><button class="btn" data-export="table">⇩ Export / print</button></div></div><div class="table-wrap"><table class="matrix"><thead><tr>${b.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map(g => `<td>${g.activities.map(a => `<div class="cell">${esc(a.title)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>`;
 }
 function assessmentView(b) {
   if (!b) return `<div class="empty">Choose or create a role board to begin your assessment.</div>`;
@@ -127,7 +127,7 @@ function assessmentView(b) {
   assessmentStepIndex = Math.max(0, Math.min(assessmentStepIndex, sections.length - 1));
   const step = sections[assessmentStepIndex];
   const cards = step.items.map(a => `<article class="assessment-card" data-assessment-card="${esc(a.id)}"><div class="eyebrow">${esc(a.groupTitle)}</div><h3>${esc(a.title)}</h3><div class="score-row"><span>Competence</span>${[1,2,3,4,5].map(n => `<button type="button" class="score ${Number(a.notes?.score) === n ? "selected" : ""}" data-score="${n}" data-area="${esc(a.id)}" aria-label="Score ${n}">${n}</button>`).join("")}<span class="score-key">1 = new · 3 = practiced · 5 = expert</span></div><div class="fields"><div class="field"><label>Where am I today?</label><textarea data-note="today" data-area="${esc(a.id)}" placeholder="Current experience, confidence, or ownership">${esc(a.notes?.today || "")}</textarea></div><div class="field"><label>What have I done already?</label><textarea data-note="done" data-area="${esc(a.id)}" placeholder="Examples, outcomes, and evidence">${esc(a.notes?.done || "")}</textarea></div><div class="field"><label>What gap do I have left to fill?</label><textarea data-note="gap" data-area="${esc(a.id)}" placeholder="Skills, exposure, or experience to build">${esc(a.notes?.gap || "")}</textarea></div></div><div class="actions"><button class="btn primary" data-save-reflection="${esc(a.id)}">Save reflection</button></div></article>`).join("");
-  return `<div class="section-head"><div><div class="eyebrow">Self-assessment · section ${assessmentStepIndex + 1} of ${sections.length}</div><h2>${esc(step.title)}</h2><p>Your scores and reflections are private. Scores save immediately; select Save reflection before moving on to keep written notes.</p></div></div><nav class="assessment-sections" aria-label="Assessment sections">${sections.map((section, index) => `<button type="button" class="assessment-section-tab ${index === assessmentStepIndex ? "active" : ""}" data-assessment-step="${index}" aria-current="${index === assessmentStepIndex ? "step" : "false"}"><span>${String(index + 1).padStart(2, "0")}</span><b>${esc(section.title)}</b><small>${section.items.length} item${section.items.length === 1 ? "" : "s"}</small></button>`).join("")}</nav>${step.items.length ? `<div class="assessment-list">${cards}</div>` : `<div class="empty">No focus areas in this section yet.</div>`}<div class="assessment-step-actions"><button type="button" class="btn" data-assessment-step="${assessmentStepIndex - 1}" ${assessmentStepIndex === 0 ? "disabled" : ""}>← Previous section</button><span class="hint">Section ${assessmentStepIndex + 1} of ${sections.length}</span>${assessmentStepIndex < sections.length - 1 ? `<button type="button" class="btn primary" data-assessment-step="${assessmentStepIndex + 1}">Next section →</button>` : `<span class="hint final-step">Final section</span>`}</div>`;
+  return `<div class="section-head"><div><div class="eyebrow">Self-assessment · section ${assessmentStepIndex + 1} of ${sections.length}</div><h2>${esc(step.title)}</h2><p>Your scores and reflections are private. Scores save immediately; select Save reflection before moving on to keep written notes.</p></div><div class="actions"><button class="btn" data-export="assessment">⇩ Export full report</button></div></div><nav class="assessment-sections" aria-label="Assessment sections">${sections.map((section, index) => `<button type="button" class="assessment-section-tab ${index === assessmentStepIndex ? "active" : ""}" data-assessment-step="${index}" aria-current="${index === assessmentStepIndex ? "step" : "false"}"><span>${String(index + 1).padStart(2, "0")}</span><b>${esc(section.title)}</b><small>${section.items.length} item${section.items.length === 1 ? "" : "s"}</small></button>`).join("")}</nav>${step.items.length ? `<div class="assessment-list">${cards}</div>` : `<div class="empty">No focus areas in this section yet.</div>`}<div class="assessment-step-actions"><button type="button" class="btn" data-assessment-step="${assessmentStepIndex - 1}" ${assessmentStepIndex === 0 ? "disabled" : ""}>← Previous section</button><span class="hint">Section ${assessmentStepIndex + 1} of ${sections.length}</span>${assessmentStepIndex < sections.length - 1 ? `<button type="button" class="btn primary" data-assessment-step="${assessmentStepIndex + 1}">Next section →</button>` : `<span class="hint final-step">Final section</span>`}</div>`;
 }
 function reviewView(b) {
   const items = allItems(b);
@@ -135,7 +135,7 @@ function reviewView(b) {
   const strengths = [...rated].filter(a => Number(a.notes.score) >= 4).length;
   const growth = [...rated].filter(a => Number(a.notes.score) <= 2).length;
   const avg = rated.length ? (rated.reduce((sum, a) => sum + Number(a.notes.score), 0) / rated.length).toFixed(1) : "—";
-  const summary = `<div class="review-top"><div><div class="eyebrow">Assessment review</div><h2>Strengths and growth areas</h2><p class="hint">Double-click a level cell in the heatmap to update its score.</p></div><div class="hint">${rated.length} rated · ${strengths} strengths · ${growth} growth areas · ${avg}/5 average</div></div>`;
+  const summary = `<div class="review-top"><div><div class="eyebrow">Assessment review</div><h2>Strengths and growth areas</h2><p class="hint">Double-click a level cell in the heatmap to update its score.</p></div><div class="hint">${rated.length} rated · ${strengths} strengths · ${growth} growth areas · ${avg}/5 average</div><div class="actions"><button class="btn" data-export="heatmap">⇩ Export heatmap</button><button class="btn primary" data-export="full">⇩ Full report</button></div></div>`;
   if (!items.length) return `${summary}<div class="empty">Add focus areas and score them on the Self-assessment tab.</div>`;
   if (reviewMode === "topbottom") {
     const card = (a, i) => `<div class="rank-item"><span>${i + 1}. ${esc(a.title)} <small>· ${esc(a.groupTitle)}</small></span><b class="${scoreClass(a.notes.score)}">${Number(a.notes.score)}/5</b></div>`;
@@ -370,3 +370,114 @@ try {
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Role Framework Builder</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }
+
+// ---- Export: builds a print-ready report, then opens the browser print dialog (choose "Save as PDF") ----
+const LEVELS = ["", "New", "Learning", "Practiced", "Proficient", "Expert"];
+const hueFor = (i, total) => Math.round((20 + i * 360 / Math.max(total, 1)) % 360);
+const scoreOf = a => Number(a?.notes?.score);
+const isRated = a => scoreOf(a) >= 1 && scoreOf(a) <= 5;
+function wrapWords(text, max) {
+  const lines = []; let cur = "";
+  for (const word of String(text).split(/\s+/)) {
+    if (cur && (cur + " " + word).length > max) { lines.push(cur); cur = word; } else cur = cur ? cur + " " + word : word;
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 4);
+}
+function mapSvg(b) {
+  const total = b.groups.length;
+  const n = total > 9 ? 4 : 3;
+  const W = 190, H = Math.round(W * .866), gap = 12;
+  const step = .75 * W + gap / 2, pitch = H / 2 + gap / 2;
+  const pos = []; let r = 0, c = 0;
+  for (let i = 0; i < total; i++) { if (c >= (r % 2 === 0 ? n : n - 1)) { r++; c = 0; } pos.push({ r, c }); c++; }
+  const rows = (pos.length ? pos[pos.length - 1].r : 0) + 1;
+  const width = Math.round((2 * n - 1) * step + W), height = Math.round((rows - 1) * pitch + H);
+  const shape = [[.25 * W, 0], [.75 * W, 0], [W, H / 2], [.75 * W, H], [.25 * W, H], [0, H / 2]];
+  const hexes = b.groups.map((g, i) => {
+    const x = (2 * pos[i].c + (pos[i].r % 2)) * step, y = pos[i].r * pitch, hue = hueFor(i, total);
+    const points = shape.map(([dx, dy]) => `${Math.round(x + dx)},${Math.round(y + dy)}`).join(" ");
+    const lines = wrapWords(g.title, 16), lh = 19;
+    const count = `${g.activities.length} focus area${g.activities.length === 1 ? "" : "s"}`;
+    const top = y + H / 2 - ((lines.length + 1) * lh) / 2 + 14;
+    const text = lines.map((t, k) => `<text x="${Math.round(x + W / 2)}" y="${Math.round(top + k * lh)}" text-anchor="middle" font-size="16" font-weight="700" fill="hsl(${hue} 45% 24%)">${esc(t)}</text>`).join("")
+      + `<text x="${Math.round(x + W / 2)}" y="${Math.round(top + lines.length * lh)}" text-anchor="middle" font-size="12" fill="hsl(${hue} 45% 30%)">${esc(count)}</text>`;
+    return `<polygon points="${points}" fill="hsl(${hue} 75% 90%)" stroke="hsl(${hue} 50% 68%)" stroke-width="3"/>${text}`;
+  }).join("");
+  return `<svg class="pr-map" viewBox="0 0 ${width} ${height}" role="img" aria-label="Framework map">${hexes}</svg>`;
+}
+const secMap = b => `<section class="pr-sec"><h2>Framework map</h2><p class="pr-sub">${esc(b.role)} · ${b.groups.length} core areas</p>${b.groups.length ? mapSvg(b) : `<p>No headers yet.</p>`}</section>`;
+function secTable(b) {
+  if (!b.groups.length) return `<section class="pr-sec pr-wide"><h2>Table view</h2><p>No headers yet.</p></section>`;
+  return `<section class="pr-sec pr-wide"><h2>Table view</h2><p class="pr-sub">${esc(b.role)}</p><table class="pr-table"><thead><tr>${b.groups.map((g, i) => `<th class="pr-h${i % 6}">${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map(g => `<td>${g.activities.map(a => `<div>${esc(a.title)}</div>`).join("")}</td>`).join("")}</tr></tbody></table></section>`;
+}
+function secAssess(b) {
+  const sections = [...b.groups.map(g => ({ title: g.title, items: g.activities })), ...(b.loose.length ? [{ title: "Unsorted", items: b.loose }] : [])];
+  const fields = [["Where am I today?", "today"], ["What have I done already?", "done"], ["What gap do I have left to fill?", "gap"]];
+  const body = sections.map(s => `<h3 class="pr-group">${esc(s.title)}</h3>${s.items.map(a => {
+    const sc = scoreOf(a), ok = isRated(a);
+    const notes = fields.map(([label, key]) => a.notes?.[key] ? `<p class="pr-note"><b>${label}</b> ${esc(a.notes[key])}</p>` : "").join("");
+    return `<article class="pr-item"><div class="pr-item-head"><span>${esc(a.title)}</span><b class="pr-score pr-s${ok ? sc : 0}">${ok ? `${sc}/5 · ${LEVELS[sc]}` : "Not rated"}</b></div>${notes}</article>`;
+  }).join("")}`).join("");
+  return `<section class="pr-sec"><h2>Self-assessment report</h2><p class="pr-sub">${esc(b.role)} · 1 = new · 3 = practiced · 5 = expert</p>${body || "<p>No focus areas yet.</p>"}</section>`;
+}
+function heatTable(b) {
+  const row = a => `<tr><th>${esc(a.title)}</th>${[1, 2, 3, 4, 5].map(n => `<td class="${scoreOf(a) === n ? `on pr-s${n}` : ""}">${scoreOf(a) === n ? "●" : ""}</td>`).join("")}</tr>`;
+  const groups = [...b.groups.map(g => [g.title, g.activities]), ...(b.loose.length ? [["Unsorted", b.loose]] : [])];
+  return `<table class="pr-heat"><thead><tr><th>Focus area</th>${["1 · New", "2 · Learning", "3 · Practiced", "4 · Proficient", "5 · Expert"].map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${groups.map(([title, list]) => `<tr><th class="pr-heat-group" colspan="6">${esc(title)}</th></tr>${list.map(row).join("")}`).join("")}</tbody></table>`;
+}
+const secHeat = b => `<section class="pr-sec pr-wide"><h2>Review heatmap</h2><p class="pr-sub">${esc(b.role)}</p>${allItems(b).length ? heatTable(b) : "<p>No focus areas yet.</p>"}</section>`;
+function topBottom(b) {
+  const rated = allItems(b).filter(isRated);
+  if (!rated.length) return "";
+  const li = a => `<li><span>${esc(a.title)} <small>· ${esc(a.groupTitle)}</small></span><b class="pr-score pr-s${scoreOf(a)}">${scoreOf(a)}/5</b></li>`;
+  const top = [...rated].sort((x, y) => scoreOf(y) - scoreOf(x)).slice(0, 5), low = [...rated].sort((x, y) => scoreOf(x) - scoreOf(y)).slice(0, 5);
+  return `<div class="pr-two"><div><h3>Top strengths</h3><ol>${top.map(li).join("")}</ol></div><div><h3>Growth priorities</h3><ol>${low.map(li).join("")}</ol></div></div>`;
+}
+const secReview = b => `<section class="pr-sec pr-wide"><h2>Review</h2><p class="pr-sub">${esc(b.role)}</p>${allItems(b).length ? heatTable(b) : "<p>No focus areas yet.</p>"}${topBottom(b)}</section>`;
+function secSummary(b) {
+  const items = allItems(b), rated = items.filter(isRated);
+  if (!rated.length) return `<section class="pr-sec"><h2>Executive summary</h2><p>No focus areas have been scored yet, so there is no summary to show. Score them on the Self-assessment tab and export again.</p></section>`;
+  const mean = list => list.reduce((s, a) => s + scoreOf(a), 0) / list.length;
+  const strong = rated.filter(a => scoreOf(a) >= 4), mid = rated.filter(a => scoreOf(a) === 3), weak = rated.filter(a => scoreOf(a) <= 2);
+  const byGroup = new Map();
+  for (const a of rated) byGroup.set(a.groupTitle, [...(byGroup.get(a.groupTitle) || []), a]);
+  const ranked = [...byGroup].map(([title, list]) => ({ title, avg: mean(list), n: list.length })).sort((x, y) => y.avg - x.avg);
+  const k = Math.floor(ranked.length / 2) ? Math.min(2, Math.floor(ranked.length / 2)) : 0;
+  const topG = ranked.slice(0, Math.max(1, k)), lowG = k ? ranked.slice(-k).reverse() : [];
+  const fmtG = g => `${esc(g.title)} (${g.avg.toFixed(1)}/5)`;
+  const strengths = [...strong].sort((x, y) => scoreOf(y) - scoreOf(x)).slice(0, 5);
+  const gaps = [...rated].filter(a => scoreOf(a) <= 3).sort((x, y) => scoreOf(x) - scoreOf(y)).slice(0, 5);
+  const unrated = items.length - rated.length;
+  const li = a => `<li><span>${esc(a.title)} <small>· ${esc(a.groupTitle)}</small>${a.notes?.gap ? `<em>Gap noted: ${esc(a.notes.gap)}</em>` : ""}</span><b class="pr-score pr-s${scoreOf(a)}">${scoreOf(a)}/5</b></li>`;
+  const story = `You scored ${rated.length} of ${items.length} focus areas, with an average self-rating of <b>${mean(rated).toFixed(1)}/5</b>. ${strong.length} are rated as strengths (4–5), ${mid.length} as practiced (3) and ${weak.length} as growth areas (1–2). Your strongest ${topG.length > 1 ? "areas are" : "area is"} ${topG.map(fmtG).join(" and ")}.${lowG.length ? ` The biggest opportunity ${lowG.length > 1 ? "areas are" : "area is"} ${lowG.map(fmtG).join(" and ")}.` : ""}${unrated ? ` ${unrated} focus area${unrated === 1 ? " has" : "s have"} not been scored yet.` : ""}`;
+  return `<section class="pr-sec"><h2>Executive summary</h2><p class="pr-sub">${esc(b.role)} · based on your self-assessment</p><p class="pr-story">${story}</p><div class="pr-two"><div><h3>Strength areas</h3>${strengths.length ? `<ol>${strengths.map(li).join("")}</ol>` : "<p>No focus areas are rated 4 or higher yet.</p>"}</div><div><h3>Areas to develop</h3>${gaps.length ? `<ol>${gaps.map(li).join("")}</ol>` : "<p>No focus areas are rated 3 or lower.</p>"}</div></div><h3>Core areas, strongest to weakest</h3><table class="pr-avg"><tbody>${ranked.map(g => `<tr><th>${esc(g.title)}</th><td><span class="pr-bar"><i class="pr-w${Math.round(g.avg * 2) * 10}"></i></span></td><td>${g.avg.toFixed(1)}/5 · ${g.n} scored</td></tr>`).join("")}</tbody></table></section>`;
+}
+const REPORTS = {
+  map: ["Framework map", [secMap]],
+  table: ["Table view", [secTable]],
+  assessment: ["Self-assessment report", [secAssess]],
+  heatmap: ["Review heatmap", [secHeat]],
+  full: ["Full report", [secSummary, secMap, secTable, secAssess, secReview]]
+};
+function runExport(kind) {
+  const b = board(); const report = REPORTS[kind];
+  if (!b || !report) return;
+  const [label, builders] = report;
+  const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const head = `<header class="pr-head"><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)}</p></header>`;
+  let html = builders.map(fn => fn(b)).join("");
+  html = html.replace(/<section class="pr-sec( pr-wide)?">/, (m, wide) => `<section class="pr-sec pr-first${wide || ""}">${head}`);
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = `${b.role} - ${label}`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  showToast("In the print window, choose “Save as PDF”.");
+  setTimeout(() => window.print(), 300);
+}
+document.addEventListener("click", event => {
+  const trigger = event.target.closest?.("[data-export]");
+  if (trigger) runExport(trigger.dataset.export);
+});
