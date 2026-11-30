@@ -473,14 +473,14 @@ function secSummary(b) {
   const unrated = items.length - rated.length;
   const li = a => `<li><span>${esc(a.title)} <small>· ${esc(a.groupTitle)}</small>${a.notes?.gap ? `<em>Gap noted: ${esc(a.notes.gap)}</em>` : ""}</span><b class="pr-score pr-s${scoreOf(a)}">${scoreOf(a)}/5</b></li>`;
   const story = `You scored ${rated.length} of ${items.length} focus areas, with an average self-rating of <b>${mean(rated).toFixed(1)}/5</b>. ${strong.length} are rated as strengths (4–5), ${mid.length} as practiced (3) and ${weak.length} as growth areas (1–2). Your strongest ${topG.length > 1 ? "areas are" : "area is"} ${topG.map(fmtG).join(" and ")}.${lowG.length ? ` The biggest opportunity ${lowG.length > 1 ? "areas are" : "area is"} ${lowG.map(fmtG).join(" and ")}.` : ""}${unrated ? ` ${unrated} focus area${unrated === 1 ? " has" : "s have"} not been scored yet.` : ""}`;
-  return `<section class="pr-sec"><h2>Executive summary</h2><p class="pr-sub">${esc(b.role)} · based on your self-assessment</p><p class="pr-story">${story}</p><div class="pr-two"><div><h3>Strength areas</h3>${strengths.length ? `<ol>${strengths.map(li).join("")}</ol>` : "<p>No focus areas are rated 4 or higher yet.</p>"}</div><div><h3>Areas to develop</h3>${gaps.length ? `<ol>${gaps.map(li).join("")}</ol>` : "<p>No focus areas are rated 3 or lower.</p>"}</div></div><h3>Core areas, strongest to weakest</h3><table class="pr-avg"><tbody>${ranked.map(g => `<tr><th>${esc(g.title)}</th><td><span class="pr-bar"><i class="pr-w${Math.round(g.avg * 2) * 10}"></i></span></td><td>${g.avg.toFixed(1)}/5 · ${g.n} scored</td></tr>`).join("")}</tbody></table></section>`;
+  return `<section class="pr-sec"><h2>Executive summary</h2><p class="pr-sub">${esc(b.role)} · based on your self-assessment</p><p class="pr-story">${story}</p>${outcomesBlock(b)}<div class="pr-two"><div><h3>Strength areas</h3>${strengths.length ? `<ol>${strengths.map(li).join("")}</ol>` : "<p>No focus areas are rated 4 or higher yet.</p>"}</div><div><h3>Areas to develop</h3>${gaps.length ? `<ol>${gaps.map(li).join("")}</ol>` : "<p>No focus areas are rated 3 or lower.</p>"}</div></div><h3>Core areas, strongest to weakest</h3><table class="pr-avg"><tbody>${ranked.map(g => `<tr><th>${esc(g.title)}</th><td><span class="pr-bar"><i class="pr-w${Math.round(g.avg * 2) * 10}"></i></span></td><td>${g.avg.toFixed(1)}/5 · ${g.n} scored</td></tr>`).join("")}</tbody></table></section>`;
 }
 const REPORTS = {
   map: ["Framework map", [secMap]],
   table: ["Table view", [secTable]],
   assessment: ["Self-assessment report", [secAssess]],
   heatmap: ["Review heatmap", [secHeat]],
-  full: ["Full report", [secSummary, secMap, secTable, secSkills, secAssess, secReview]]
+  full: ["Full report", [secIntro, secSummary, secMap, secTable, secSkills, secAssess, secReview]]
 };
 function runExport(kind) {
   const b = board(); const report = REPORTS[kind];
@@ -967,3 +967,49 @@ document.addEventListener("change", async event => {
   if (!event.target.matches?.(".assessment-card [data-note][data-area]")) return;
   if (captureNotes()) { try { await save(); } catch { /* the Save reflection button still works */ } }
 });
+
+// ---- Full report: intro for a manager, role areas, key outcomes ----
+function isRevenueRole(role) {
+  return /\b(sales|account (?:executive|manager|director|owner)|ae|bdr|sdr|business development|revenue|quota|customer success|csm|renewals?|partner(?:ship)? (?:manager|lead)|channel|gtm|go-to-market|commercial|solutions? (?:engineer|consultant)|sales engineer)\b/i.test(String(role || ""));
+}
+function clip(text, n) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
+}
+function salesFigures(b) {
+  const metric = /\b(quota|attainment|attained|bookings?|ARR|ACV|TCV|MRR|revenue|pipeline|closed[- ]won|won|NRR|GRR|retention|renewal|renewed|upsell|cross-sell|target|exceeded|achieved)\b/i;
+  const strong = /\b(quota|attainment|attained)\b/i;
+  const found = [];
+  for (const item of allItems(b)) {
+    for (const key of ["done", "today"]) {
+      const sentences = String(item.notes?.[key] || "").split(/(?<=[.!?;])\s+|\n+/);
+      for (const s of sentences) {
+        if (!/\d/.test(s) || !metric.test(s)) continue;
+        found.push({ text: clip(s, 240), area: item.title, rank: strong.test(s) ? 0 : 1 });
+      }
+    }
+  }
+  const seen = new Set();
+  return found.filter(f => { const k = f.text.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((x, y) => x.rank - y.rank).slice(0, 5);
+}
+function outcomesBlock(b) {
+  const parts = [];
+  if (isRevenueRole(b.role)) {
+    const figures = salesFigures(b);
+    parts.push(`<h3>Sales results</h3>${figures.length ? `<ul class="pr-outcomes">${figures.map(f => `<li><b>${esc(f.text)}</b> <small>· ${esc(f.area)}</small></li>`).join("")}</ul>` : `<p class="pr-note">No quota attainment, bookings or pipeline figures have been recorded yet. Add them to the outcomes box on the relevant focus areas to lead the summary with them.</p>`}`);
+  }
+  const withOutcomes = allItems(b).filter(a => String(a.notes?.done || "").trim()).sort((x, y) => scoreOf(y) - scoreOf(x)).slice(0, 6);
+  parts.push(`<h3>Key outcomes and successes</h3>${withOutcomes.length ? `<ul class="pr-outcomes">${withOutcomes.map(a => `<li><b>${esc(a.title)}</b>${isRated(a) ? ` <span class="pr-score pr-s${scoreOf(a)}">${scoreOf(a)}/5</span>` : ""} <small>· ${esc(a.groupTitle)}</small><br>${esc(clip(a.notes.done, 280))}</li>`).join("")}</ul>` : `<p class="pr-note">No outcomes have been recorded yet. Add specific results and examples of success on the Self-assessment tab.</p>`}`);
+  return parts.join("");
+}
+function secIntro(b) {
+  const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const areas = (b.groups || []).map((g, i) => {
+    const titles = g.activities.map(a => a.title);
+    const rated = g.activities.filter(isRated);
+    const avg = rated.length ? (rated.reduce((s, a) => s + scoreOf(a), 0) / rated.length).toFixed(1) : "";
+    return `<article class="pr-item"><div class="pr-item-head"><span class="pr-chip pr-h${i % 6}">${esc(g.title)}</span>${avg ? `<b class="pr-score pr-s${Math.round(Number(avg))}">${avg}/5 avg</b>` : ""}</div><p class="pr-note">${titles.length ? `Covers ${esc(titles.slice(0, 6).join("; "))}${titles.length > 6 ? ` and ${titles.length - 6} more` : ""}.` : "No focus areas yet."}</p></article>`;
+  }).join("");
+  const skills = (b.skills?.items || []).length ? ` It also names the top ${b.skills.items.length} soft skills that cut across the role.` : "";
+  return `<section class="pr-sec"><h2>About this report</h2><div class="pr-intro"><p><b>Hive</b> is a workspace for mapping what a role really involves and assessing yourself against it. A role is broken into <b>core areas</b>, each made up of <b>focus areas</b>. For every focus area the person records a self-rating from 1 (new) to 5 (expert), where they are today, the outcomes and successes they can point to, and the gaps they want to close.${skills}</p><p>This report brings that together: a summary of key outcomes, strengths and growth priorities, followed by the full map, the self-assessment detail and a review heatmap. The ratings are a <b>self-assessment to support a conversation</b>, not a performance rating.</p><p class="pr-sub">Prepared by ${esc(viewer?.email || "the author")} · ${esc(date)}</p></div><h3>The role at a glance: core areas</h3><p class="pr-sub">${esc(b.role)} is described as ${(b.groups || []).length} core area${(b.groups || []).length === 1 ? "" : "s"}. Each one is defined by the focus areas listed beneath it.</p>${areas || "<p>No core areas have been defined yet.</p>"}</section>`;
+}

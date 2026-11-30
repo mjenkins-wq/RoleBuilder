@@ -142,3 +142,6 @@
 .skill-body{flex:1;min-width:0}.skill-body h3{margin:0 0 4px;font-size:1.05rem}.skill-body p{margin:0}
 .skill-cat{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#fdd9a8;color:#6b3a00;font-size:.72rem;font-weight:700;vertical-align:middle}
 .pub-skills{margin-top:22px}.pub-skills h3{margin:0 0 6px}
+.pr-intro p{margin:0 0 8px;font-size:12.5px;line-height:1.55}
+.pr-chip{display:inline-block;padding:1px 10px;border-radius:10px;font-weight:700}
+.pr-outcomes{margin:6px 0 0;padding-left:18px}.pr-outcomes li{margin:0 0 8px;break-inside:avoid;line-height:1.45}.pr-outcomes small{color:#666}
