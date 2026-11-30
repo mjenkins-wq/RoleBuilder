@@ -237,7 +237,24 @@ async function generateWithClaude(env, system, user, route) {
     }
     data = await response.json();
   } else {
-    data = await env.AI.run(env.ANTHROPIC_MODEL, body, { gateway: { id: env.AI_GATEWAY_ID || "default" } });
+    // The gateway rejects some optional fields with an unhelpful "7003: User Input Error", so step down:
+    // forced tool -> tool offered -> plain JSON text.
+    const jsonOnly = `${system}\n\nRespond with only a JSON object of the form {"groups":[{"title":"...","activities":["..."]}]} and nothing else.`;
+    const variants = [
+      { label: "forced tool", body },
+      { label: "optional tool", body: { max_tokens: body.max_tokens, system: system + "\n\nSubmit your answer by calling the submit_role_framework tool.", messages: body.messages, tools: body.tools } },
+      { label: "plain JSON", body: { max_tokens: body.max_tokens, system: jsonOnly, messages: body.messages } }
+    ];
+    const problems = [];
+    for (const variant of variants) {
+      try {
+        data = await env.AI.run(env.ANTHROPIC_MODEL, variant.body, { gateway: { id: env.AI_GATEWAY_ID || "default" } });
+        break;
+      } catch (error) {
+        problems.push(`${variant.label}: ${String(error?.message || error).slice(0, 120)}`);
+      }
+    }
+    if (!data) throw new Error(problems.join(" ; "));
   }
   const blocks = Array.isArray(data?.content) ? data.content : [];
   const toolUse = blocks.find(item => item?.type === "tool_use" && item.input);
