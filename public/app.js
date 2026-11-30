@@ -52,7 +52,7 @@ function header() {
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
-  return `<form class="detail inline-form" id="newRoleForm"><input class="text" name="role" placeholder="Job title" required maxlength="160"><select class="select" name="source"><option value="ai" selected>Generate with AI</option><option value="blank">Start with a blank framework</option>${templates}</select><label class="label ai-context-label" for="newRoleContext">Optional role details</label><textarea class="text role-context" id="newRoleContext" name="context" rows="3" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or anything else that makes this role unique."></textarea><button class="btn primary" type="submit">Generate board</button><button type="button" class="btn" data-cancel-new>Cancel</button><p class="hint">AI generation is selected by default. The job title and optional role details are sent to Cloudflare Workers AI; existing boards, scores, and reflections are not. Review and edit the generated draft.</p></form>`;
+  return `<form class="detail inline-form" id="newRoleForm"><input class="text" name="role" placeholder="Job title" required maxlength="160"><div class="try-row"><span class="hint">Try:</span>${["Executive Assistant", "Product Manager", "Sales Director", "Partner Marketing Manager", "Customer Success Manager"].map(t => `<button type="button" class="pub-chip" data-try-role="${esc(t)}">${esc(t)}</button>`).join("")}</div><select class="select" name="source"><option value="ai" selected>Generate with AI</option><option value="blank">Start with a blank framework</option>${templates}</select><label class="label ai-context-label" for="newRoleContext">Optional role details</label><textarea class="text role-context" id="newRoleContext" name="context" rows="3" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or anything else that makes this role unique."></textarea><button class="btn primary" type="submit">Generate board</button><button type="button" class="btn" data-cancel-new>Cancel</button><p class="hint">AI generation is selected by default. The job title and optional role details are sent to Cloudflare Workers AI; existing boards, scores, and reflections are not. Review and edit the generated draft.</p></form>`;
 }
 function refineRoleForm(b) {
   const refinedName = `${b.role} (refined)`.slice(0, 160);
@@ -650,4 +650,11 @@ document.addEventListener("click", async event => {
     newFormOpen = true; render();
     document.querySelector('#newRoleForm [name="role"]')?.focus();
   }
+});
+
+document.addEventListener("click", event => {
+  const chip = event.target.closest?.("[data-try-role]");
+  if (!chip) return;
+  const input = chip.closest("form")?.querySelector('[name="role"]');
+  if (input) { input.value = chip.dataset.tryRole; input.focus(); }
 });
