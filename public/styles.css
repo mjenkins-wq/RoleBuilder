@@ -114,3 +114,4 @@
 @media print{.modal-backdrop{display:none}}
 .demo-map-wrap{margin:14px 0 4px}.demo-map-wrap svg{display:block;width:100%;max-width:640px;height:auto;margin:0 auto}
 .demo-scroll{text-align:center;margin:6px 0 18px}.demo-sub{margin:10px 0 8px}
+.demo-map-wrap{padding:6px 0}.demo-map-wrap svg{overflow:visible}

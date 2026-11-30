@@ -423,7 +423,7 @@ function mapSvg(b) {
       + `<text x="${Math.round(x + W / 2)}" y="${Math.round(top + lines.length * lh)}" text-anchor="middle" font-size="12" fill="hsl(${hue} 45% 30%)">${esc(count)}</text>`;
     return `<polygon points="${points}" fill="hsl(${hue} 75% 90%)" stroke="hsl(${hue} 50% 68%)" stroke-width="3"/>${text}`;
   }).join("");
-  return `<svg class="pr-map" viewBox="0 0 ${width} ${height}" role="img" aria-label="Framework map">${hexes}</svg>`;
+  return `<svg class="pr-map" viewBox="-8 -8 ${width + 16} ${height + 16}" role="img" aria-label="Framework map">${hexes}</svg>`;
 }
 const secMap = b => `<section class="pr-sec"><h2>Framework map</h2><p class="pr-sub">${esc(b.role)} · ${b.groups.length} core areas</p>${b.groups.length ? mapSvg(b) : `<p>No headers yet.</p>`}</section>`;
 function secTable(b) {
