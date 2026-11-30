@@ -227,7 +227,7 @@ async function generateWithClaude(env, system, user, route) {
   if (route === "direct") {
     const response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+      headers: { "content-type": "application/json", "x-api-key": String(env.ANTHROPIC_API_KEY).trim(), "anthropic-version": "2023-06-01" },
       body: JSON.stringify({ model: anthropicNativeName(env.ANTHROPIC_MODEL), ...body }),
       signal: AbortSignal.timeout(120_000)
     });
@@ -362,7 +362,7 @@ export default {
         };
         // Try the strongest configured model first and fall back to Llama if it is unavailable
         // (for example on a free plan) or returns something unusable.
-        const models = [...new Set([env.AI_MODEL || "@cf/moonshotai/kimi-k2.6", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"])];
+        const models = [...new Set([env.AI_MODEL, "@cf/meta/llama-3.3-70b-instruct-fp8-fast"].filter(Boolean))];
         let generated = null;
         let generatedBy = null;
         const attempts = [];
