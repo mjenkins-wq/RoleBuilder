@@ -151,6 +151,15 @@ function adminView() {
   if (!adminBoards.length) return `<div class="empty">No user-created boards yet.</div>`;
   return `<div class="section-head"><div><div class="eyebrow">Administrator</div><h2>All job boards</h2><p>Board definitions and owner details only. Personal scores and reflections are not shown here.</p></div></div>${adminBoards.map(({ ownerEmail, updatedAt, board: b }) => `<details class="admin-board"><summary>${esc(b.role)} <small>· ${esc(ownerEmail)} · updated ${esc(new Date(updatedAt).toLocaleDateString())}</small></summary><div class="admin-groups">${b.groups.map(g => `<section class="admin-group"><h4>${esc(g.title)}</h4><ul>${g.activities.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>`).join("")}${b.loose.length ? `<section class="admin-group"><h4>Unsorted</h4><ul>${b.loose.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>` : ""}</div></details>`).join("")}`;
 }
+function heroMarkup(mode) {
+  const welcome = mode === "welcome";
+  const steps = [
+    ["1", "Map the role", "Turn a job title into a honeycomb of core areas and focus areas. Let AI draft it, or build it by hand."],
+    ["2", "Assess yourself", "Score each focus area from 1 to 5 and add private notes on where you are today and what to build next."],
+    ["3", "Review and share", "See your strengths and growth areas, export a report, and share boards or borrow ones colleagues have built."]
+  ];
+  return `<div class="welcome-intro hero"><div class="hero-logo">${hiveLogo()}</div><div class="eyebrow">Your private workspace</div><h1>${welcome ? "Welcome to Hive" : "Start your first board"}</h1><p class="hero-lead">Hive helps you understand what a role really involves and where you stand in it. Map the work, rate your own strengths, and plan where to grow.</p><div class="hero-steps">${steps.map(([n, title, text]) => \`<div class="hero-step"><span class="hero-num">\${n}</span><h3>\${title}</h3><p>\${text}</p></div>\`).join("")}</div><div class="welcome-actions"><button type="button" class="btn primary big" ${welcome ? "data-welcome-create" : "data-empty-create"}>＋ Create my first board</button><button type="button" class="btn big" data-welcome-browse>Browse public boards</button></div>${welcome ? \`<p class="hero-alt"><button type="button" class="linklike" data-welcome-continue>Or continue with a starter board</button></p>\` : ""}<p class="welcome-privacy">Your boards, scores and reflections are visible only to you. Nothing is shared unless you choose to publish a board.</p></div>`;
+}
 function welcomeView() {
   const starterIds = new Set(["partner-director", "marketing-director"]);
   const cards = state.boards.map(item => {
@@ -159,7 +168,7 @@ function welcomeView() {
     const unsorted = item.loose?.length ? `<section class="welcome-preview-group"><h4>Unsorted</h4><ul>${item.loose.map(area => `<li>${esc(area.title)}</li>`).join("")}</ul></section>` : "";
     return `<article class="welcome-board-card"><div class="welcome-board-heading"><div><div class="eyebrow">Role framework</div><h3>${esc(item.role || "Untitled role")}</h3><p class="hint">Created by ${esc(creator)} · ${(item.groups || []).length} headers · ${allAreas(item).length} focus areas</p></div><div class="welcome-board-actions"><button type="button" class="btn" data-welcome-preview="${esc(item.id)}" aria-expanded="false">Preview board</button><button type="button" class="btn primary" data-welcome-use="${esc(item.id)}">Use this board</button></div></div><div class="welcome-preview-content" id="welcome-preview-${esc(item.id)}" hidden><p class="hint">Framework structure only — scores and reflections are never shown in previews.</p><div class="welcome-preview-groups">${groups}${unsorted}</div></div></article>`;
   }).join("");
-  return `<section class="welcome"><div class="welcome-intro"><div class="eyebrow">⬢ Your private workspace</div><h1>Welcome to Hive</h1><p>Turn a job title into a clear map of the work that matters. Explore role frameworks, tailor one for your role, then assess strengths and growth areas with private scores and reflections.</p><div class="welcome-actions"><button type="button" class="btn primary" data-welcome-create>Create my own board</button><button type="button" class="btn" data-welcome-continue>Continue with a starter board</button></div><p class="welcome-privacy">Your boards, scores, and reflections are visible only to you. You can preview your own saved boards and curated starter templates; other users’ private boards are not shared.</p></div><div class="welcome-catalog"><div class="section-head"><div><div class="eyebrow">Explore existing boards</div><h2>Preview a framework</h2><p>See the headers and focus areas before choosing a board.</p></div></div>${cards || `<div class="empty">No boards are available yet. Create your own to get started.</div>`}</div></section>`;
+  return `<section class="welcome">${heroMarkup("welcome")}<div class="welcome-catalog"><div class="section-head"><div><div class="eyebrow">Or start from a template</div><h2>Preview a framework</h2><p>See the headers and focus areas before choosing a board.</p></div></div>${cards || `<div class="empty">No boards are available yet. Create your own to get started.</div>`}</div></section>`;
 }
 async function finishWelcome(boardId = null, openCreate = false) {
   const selectedBoardId = state.boards.some(item => item.id === boardId) ? boardId : state.selectedBoardId;
@@ -226,7 +235,8 @@ function render() {
     return;
   }
   const b = board();
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${needsBoard ? heroMarkup("empty") : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -626,4 +636,18 @@ document.addEventListener("click", event => {
   view = "framework"; screen = "overview"; activeGroupId = null; publicOpen = null;
   shareOpen = newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
   render(); window.scrollTo({ top: 0 });
+});
+
+document.addEventListener("click", async event => {
+  const browse = event.target.closest?.("[data-welcome-browse]");
+  if (browse) {
+    if (state.welcomeComplete === false) await finishWelcome();
+    view = "public"; screen = "overview"; publicOpen = null; shareOpen = false;
+    await loadPublic(); render(); window.scrollTo({ top: 0 });
+    return;
+  }
+  if (event.target.closest?.("[data-empty-create]")) {
+    newFormOpen = true; render();
+    document.querySelector('#newRoleForm [name="role"]')?.focus();
+  }
 });
