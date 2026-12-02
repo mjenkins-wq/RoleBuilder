@@ -166,3 +166,19 @@
 .heat-card .heat tbody tr:nth-child(even) th{background:#fcfaf7}
 .heat-card .heat td{border-bottom:1px solid #f0e8df}
 @media (max-width:700px){.heat-card .heat thead th{font-size:9px;padding:6px 2px}.heat-card .heat thead th:first-child{width:38%}}
+.admin-top{border-bottom-color:var(--orange)}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:6px 0 16px}
+.stat-tile{background:#fff;border:1px solid var(--line);border-left:5px solid var(--orange);border-radius:12px;padding:12px 14px}
+.stat-tile b{display:block;font-size:28px;letter-spacing:-.03em}.stat-tile span{color:var(--muted);font-size:12.5px}
+.admin-chart{width:100%;height:auto;display:block;margin:8px 0}
+.legend{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}.legend.l1{background:#fbad41}.legend.l2{background:#c25b00}
+.admin-table{width:100%;border-collapse:collapse;font-size:13.5px;background:#fff}
+.admin-table th{text-align:left;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:2px solid var(--line);background:#fbf8f4}
+.admin-table td{padding:9px 10px;border-bottom:1px solid #f0e8df;vertical-align:top}.admin-table small{color:var(--muted)}
+.admin-actions{white-space:nowrap}.admin-actions .btn{padding:6px 10px;margin-right:4px;font-size:12.5px}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700}.pill.ok{background:#dcebc2;color:#27470f}.pill.bad{background:#f4b6a8;color:#5a1a0e}
+.admin-edit-row td{background:#fff8f1}
+.admin-user-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}.admin-user-form .label{display:grid;gap:4px}.admin-user-form .actions,.admin-user-form .hint{grid-column:1/-1}
+.admin-section{margin-bottom:24px}.admin-editor .label{display:grid;gap:4px;max-width:520px}.ae-row{margin:4px 0}.ae-row .text{flex:1;min-width:200px}
+.admin-editor .admin-group .inline-form .text{flex:1;font-weight:700}
+.admin-board .actions{margin:10px 0 4px}

@@ -416,6 +416,8 @@ export default {
     const storeId = env.ROLE_STORE.idFromName("role-framework-data-v1");
     const store = env.ROLE_STORE.get(storeId);
 
+    if (!admin && await store.isSuspended(subject)) return json({ error: "Your access to Hive has been paused. Please contact an administrator." }, 403);
+
     if (request.method !== "GET") {
       const origin = request.headers.get("Origin");
       if (origin !== url.origin) return json({ error: "Cross-site updates are not allowed." }, 403);
@@ -425,6 +427,7 @@ export default {
     try {
       if (url.pathname === "/api/state" && request.method === "GET") {
         const state = await store.getUserState(subject, email);
+        try { await store.recordVisit(subject, email); } catch (error) { console.error("Visit tracking failed", String(error?.message || "").slice(0, 120)); }
         return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES });
       }
       if (url.pathname === "/api/state" && request.method === "PUT") {
@@ -626,6 +629,33 @@ export default {
         const payload = JSON.parse(await request.text());
         return json({ profile: await store.saveProfile(subject, email, payload) });
       }
+      if (url.pathname.startsWith("/api/admin/") && !admin) return json({ error: "Administrator access is required." }, 403);
+      if (url.pathname === "/api/admin/usage" && request.method === "GET") return json(await store.adminUsage());
+      if (url.pathname === "/api/admin/users" && request.method === "GET") return json({ users: await store.adminListUsers(), countries: COUNTRIES });
+      if (url.pathname === "/api/admin/user/update" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json({ saved: await store.adminUpdateProfile(String(payload?.subject || ""), payload) });
+      }
+      if (url.pathname === "/api/admin/user/suspend" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        if (String(payload?.subject || "") === subject) return json({ error: "You can't pause your own access." }, 400);
+        return json({ saved: await store.adminSetSuspended(String(payload?.subject || ""), payload?.suspended === true) });
+      }
+      if (url.pathname === "/api/admin/user/delete" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        if (String(payload?.subject || "") === subject) return json({ error: "You can't delete your own data here." }, 400);
+        return json({ deleted: await store.adminDeleteUser(String(payload?.subject || "")) });
+      }
+      if (url.pathname === "/api/admin/board/save" && request.method === "POST") {
+        const text = await request.text();
+        if (text.length > 200_000) return json({ error: "That board is too large." }, 413);
+        const payload = JSON.parse(text);
+        return json({ saved: await store.adminSaveBoard(String(payload?.ownerSubject || ""), String(payload?.boardId || ""), payload?.board) });
+      }
+      if (url.pathname === "/api/admin/board/delete" && request.method === "POST") {
+        const payload = JSON.parse(await request.text());
+        return json({ deleted: await store.adminDeleteBoard(String(payload?.ownerSubject || ""), String(payload?.boardId || "")) });
+      }
       if (url.pathname === "/api/admin/avatar/remove" && request.method === "POST") {
         if (!admin) return json({ error: "Administrator access is required." }, 403);
         const payload = JSON.parse(await request.text());
@@ -633,7 +663,7 @@ export default {
       }
       if (url.pathname === "/api/admin/boards" && request.method === "GET") {
         if (!admin) return json({ error: "Administrator access is required." }, 403);
-        return json({ boards: await store.listBoardSummaries() });
+        return json({ boards: await store.adminListBoards() });
       }
       return json({ error: "Not found." }, 404);
     } catch (error) {
@@ -664,7 +694,7 @@ export class RoleFrameworkStore extends DurableObject {
     if (Array.isArray(record.state?.boards)) {
       const migratedBoards = record.state.boards.map(item => {
         const migrated = isLeadershipRole(item.role) ? normalizeBoard(item) : item;
-        if (migrated && Object.prototype.hasOwnProperty.call(migrated, "skills")) {
+        if (migrated && Array.isArray(migrated.skills)) {
           const withoutSkills = { ...migrated };
           delete withoutSkills.skills;
           return withoutSkills;
@@ -980,6 +1010,230 @@ export class RoleFrameworkStore extends DurableObject {
     const profile = await this.getProfile(subject);
     await this.ctx.storage.delete(`avatar:${subject}`);
     if (profile) { profile.avatarAt = null; profile.avatarRemoved = null; await this.ctx.storage.put(`profile:${subject}`, profile); }
+    return true;
+  }
+
+  // ---- Usage tracking: one "login" per visit that starts after 30 minutes of inactivity ----
+  async recordVisit(subject, email) {
+    const now = Date.now(), key = `activity:${subject}`;
+    const activity = (await this.ctx.storage.get(key)) || { email, firstSeen: now, lastSeen: 0, sessions: 0 };
+    const newSession = now - activity.lastSeen > 30 * 60 * 1000;
+    if (!newSession && now - activity.lastSeen < 5 * 60 * 1000) return;
+    activity.email = email;
+    activity.lastSeen = now;
+    if (newSession) {
+      activity.sessions = (activity.sessions || 0) + 1;
+      const at = new Date(now).toISOString(), dayKey = `day:${at.slice(0, 10)}`;
+      const day = await this.ctx.storage.get(dayKey);
+      const record = day || { sessions: 0, users: [] };
+      record.sessions += 1;
+      if (!record.users.includes(subject)) record.users.push(subject);
+      await this.ctx.storage.put(dayKey, record);
+      await this.ctx.storage.put(`login:${at}:${subject}`, { subject, email, at: now });
+      if (!day) {
+        const oldDays = await this.ctx.storage.list({ prefix: "day:", end: `day:${new Date(now - 400 * 86400000).toISOString().slice(0, 10)}`, limit: 100 });
+        if (oldDays.size) await this.ctx.storage.delete([...oldDays.keys()]);
+        const oldLogins = await this.ctx.storage.list({ prefix: "login:", end: `login:${new Date(now - 90 * 86400000).toISOString()}`, limit: 100 });
+        if (oldLogins.size) await this.ctx.storage.delete([...oldLogins.keys()]);
+      }
+    }
+    await this.ctx.storage.put(key, activity);
+  }
+
+  async isSuspended(subject) {
+    return !!(await this.ctx.storage.get(`suspended:${subject}`));
+  }
+
+  async adminUsage() {
+    const now = Date.now();
+    const dayName = offset => new Date(now - offset * 86400000).toISOString().slice(0, 10);
+    const days = [];
+    const stored = await this.ctx.storage.list({ prefix: "day:", start: `day:${dayName(29)}` });
+    for (let offset = 29; offset >= 0; offset--) {
+      const date = dayName(offset), record = stored.get(`day:${date}`);
+      days.push({ date, sessions: record?.sessions || 0, users: record?.users?.length || 0 });
+    }
+    const unique = count => {
+      const set = new Set();
+      for (let offset = 0; offset < count; offset++) for (const s of stored.get(`day:${dayName(offset)}`)?.users || []) set.add(s);
+      return set.size;
+    };
+    const sum = count => days.slice(30 - count).reduce((n, d) => n + d.sessions, 0);
+    const profiles = [...(await this.ctx.storage.list({ prefix: "profile:" })).values()];
+    const accounts = await this.ctx.storage.list({ prefix: "user:" });
+    const publicBoards = await this.ctx.storage.list({ prefix: "public:" });
+    let boards = 0;
+    for (const record of accounts.values()) boards += (record.state?.boards || []).length;
+    const logins = await this.ctx.storage.list({ prefix: "login:", reverse: true, limit: 30 });
+    const bySubject = new Map(profiles.map(p => [`${p.email}`, p]));
+    const recent = [...logins.values()].map(l => ({ at: l.at, email: l.email, username: bySubject.get(l.email)?.username || "" }));
+    const activity = [...(await this.ctx.storage.list({ prefix: "activity:" })).values()];
+    return {
+      totals: {
+        accounts: accounts.size, profiles: profiles.length, boards, publicBoards: publicBoards.size,
+        newProfiles7d: profiles.filter(p => now - Date.parse(p.createdAt) < 7 * 86400000).length,
+        active1d: unique(1), active7d: unique(7), active30d: unique(30),
+        sessions1d: sum(1), sessions7d: sum(7), sessions30d: sum(30),
+        trackedSince: activity.length ? Math.min(...activity.map(a => a.firstSeen || now)) : null
+      },
+      days, recent
+    };
+  }
+
+  async adminListUsers() {
+    const subjects = new Set();
+    for (const prefix of ["user:", "profile:", "activity:"]) for (const key of (await this.ctx.storage.list({ prefix })).keys()) subjects.add(key.slice(prefix.length));
+    const publicBoards = [...(await this.ctx.storage.list({ prefix: "public:" })).values()];
+    const users = [];
+    for (const subject of subjects) {
+      const [account, profile, activity, suspended] = await Promise.all([
+        this.ctx.storage.get(`user:${subject}`), this.ctx.storage.get(`profile:${subject}`),
+        this.ctx.storage.get(`activity:${subject}`), this.ctx.storage.get(`suspended:${subject}`)
+      ]);
+      users.push({
+        subject, email: profile?.email || account?.email || activity?.email || "",
+        username: profile?.username || "", surname: profile?.surname || "", firstNames: profile?.firstNames || "", country: profile?.country || "",
+        hasProfile: !!profile, avatarAt: profile?.avatarAt || null,
+        createdAt: profile?.createdAt || account?.createdAt || null,
+        lastSeen: activity?.lastSeen || (account?.updatedAt ? Date.parse(account.updatedAt) : null),
+        sessions: activity?.sessions || 0,
+        boards: (account?.state?.boards || []).length,
+        shared: publicBoards.filter(r => r.ownerSubject === subject).length,
+        suspended: suspended ? { at: suspended.at } : null
+      });
+    }
+    return users.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+  }
+
+  async adminUpdateProfile(targetSubject, input) {
+    const profile = await this.getProfile(targetSubject);
+    if (!profile) throw new TypeError("That person has not created a profile yet.");
+    const clean = value => String(value || "").replace(/\s+/g, " ").trim();
+    const surname = clean(input?.surname), firstNames = clean(input?.firstNames), country = clean(input?.country), username = clean(input?.username);
+    if (!NAME_PATTERN.test(surname)) throw new TypeError("Please enter a surname (letters only).");
+    if (!NAME_PATTERN.test(firstNames)) throw new TypeError("Please enter first name(s) (letters only).");
+    if (!COUNTRIES.includes(country)) throw new TypeError("Please choose a country from the list.");
+    if (username !== profile.username) {
+      const problem = usernameProblem(username);
+      if (problem) throw new TypeError(problem);
+      const owner = await this.ctx.storage.get(`username:${username.toLowerCase()}`);
+      if (owner && owner !== targetSubject) throw new TypeError("That username is already taken.");
+      await this.ctx.storage.delete(`username:${profile.username.toLowerCase()}`);
+      await this.ctx.storage.put(`username:${username.toLowerCase()}`, targetSubject);
+      for (const [key, record] of await this.ctx.storage.list({ prefix: "public:" })) {
+        if (record.ownerSubject === targetSubject) { record.author = username; await this.ctx.storage.put(key, record); }
+      }
+      for (const [key, comment] of await this.ctx.storage.list({ prefix: "pubcomment:" })) {
+        if (comment.ownerSubject === targetSubject) { comment.author = username; await this.ctx.storage.put(key, comment); }
+      }
+      profile.username = username;
+    }
+    Object.assign(profile, { surname, firstNames, country, updatedAt: new Date().toISOString() });
+    await this.ctx.storage.put(`profile:${targetSubject}`, profile);
+    return true;
+  }
+
+  async adminSetSuspended(targetSubject, suspended) {
+    if (suspended) await this.ctx.storage.put(`suspended:${targetSubject}`, { at: Date.now() });
+    else await this.ctx.storage.delete(`suspended:${targetSubject}`);
+    return true;
+  }
+
+  async adminDeleteUser(targetSubject) {
+    const storage = this.ctx.storage;
+    const profile = await this.getProfile(targetSubject);
+    // Their public boards, with the votes, comments and views attached to them.
+    for (const [, record] of await storage.list({ prefix: "public:" })) {
+      if (record.ownerSubject === targetSubject) await this.removePublic(targetSubject, record.id, true);
+    }
+    // Their comments and votes on other people's boards.
+    for (const [key, comment] of await storage.list({ prefix: "pubcomment:" })) {
+      if (comment.ownerSubject !== targetSubject) continue;
+      await storage.delete(key);
+      const pid = key.split(":")[1], record = await storage.get(`public:${pid}`);
+      if (record) { record.comments = Math.max(0, (record.comments || 0) - 1); await storage.put(`public:${pid}`, record); }
+    }
+    for (const [key, value] of await storage.list({ prefix: "pubvote:" })) {
+      if (!key.endsWith(`:${targetSubject}`)) continue;
+      await storage.delete(key);
+      const pid = key.split(":")[1], record = await storage.get(`public:${pid}`);
+      if (record) {
+        if (value === 1) record.up = Math.max(0, (record.up || 0) - 1);
+        if (value === -1) record.down = Math.max(0, (record.down || 0) - 1);
+        await storage.put(`public:${pid}`, record);
+      }
+    }
+    for (const [key] of await storage.list({ prefix: "login:" })) if (key.endsWith(`:${targetSubject}`)) await storage.delete(key);
+    await storage.delete([`user:${targetSubject}`, `profile:${targetSubject}`, `avatar:${targetSubject}`, `activity:${targetSubject}`, `suspended:${targetSubject}`, `generation-limit:${targetSubject}`]);
+    if (profile?.username) await storage.delete(`username:${profile.username.toLowerCase()}`);
+    return true;
+  }
+
+  async adminListBoards() {
+    const publicBoards = [...(await this.ctx.storage.list({ prefix: "public:" })).values()];
+    const boards = [];
+    for (const [recordKey, record] of await this.ctx.storage.list({ prefix: "user:" })) {
+      const ownerSubject = recordKey.slice(5);
+      const profile = await this.ctx.storage.get(`profile:${ownerSubject}`);
+      for (const board of record.state?.boards || []) {
+        const shared = publicBoards.find(r => r.ownerSubject === ownerSubject && r.boardId === board.id);
+        boards.push({
+          ownerSubject, ownerEmail: record.email, ownerUsername: profile?.username || "", updatedAt: record.updatedAt,
+          publicId: shared?.id || null, skills: (board.skills?.items || []).length,
+          board: {
+            id: board.id, role: board.role,
+            groups: (board.groups || []).map(g => ({ id: g.id, title: g.title, activities: (g.activities || []).map(a => ({ id: a.id, title: a.title })) })),
+            loose: (board.loose || []).map(a => ({ id: a.id, title: a.title }))
+          }
+        });
+      }
+    }
+    return boards.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  }
+
+  // Edits titles and structure only; scores and reflections stay with the focus areas they belong to.
+  async adminSaveBoard(ownerSubject, boardId, edit) {
+    const key = `user:${ownerSubject}`;
+    const record = await this.ctx.storage.get(key);
+    const index = record?.state?.boards?.findIndex(b => b.id === boardId) ?? -1;
+    if (index < 0) throw new TypeError("That board no longer exists.");
+    const current = record.state.boards[index];
+    const known = new Map();
+    for (const g of current.groups || []) for (const a of g.activities || []) known.set(a.id, a);
+    for (const a of current.loose || []) known.set(a.id, a);
+    const clean = (value, max) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+    const role = clean(edit?.role, 160);
+    if (!role) throw new TypeError("The board needs a name.");
+    const makeActivities = (list, groupId) => (Array.isArray(list) ? list : []).slice(0, 250).map(a => {
+      const title = clean(a?.title, 240);
+      if (!title) return null;
+      const old = known.get(a?.id);
+      return { id: old ? old.id : uid(), title, group: groupId, notes: old?.notes || {} };
+    }).filter(Boolean);
+    const groups = (Array.isArray(edit?.groups) ? edit.groups : []).slice(0, 60).map(g => {
+      const title = clean(g?.title, 180);
+      if (!title) throw new TypeError("Every header needs a name.");
+      const id = current.groups.some(x => x.id === g?.id) ? g.id : uid();
+      return { id, title, activities: makeActivities(g?.activities, id) };
+    });
+    const updated = normalizeBoard({ ...current, role, groups, loose: makeActivities(edit?.loose, null) });
+    record.state.boards[index] = updated;
+    record.updatedAt = new Date().toISOString();
+    await this.ctx.storage.put(key, record);
+    return true;
+  }
+
+  async adminDeleteBoard(ownerSubject, boardId) {
+    const key = `user:${ownerSubject}`;
+    const record = await this.ctx.storage.get(key);
+    if (!record?.state?.boards?.some(b => b.id === boardId)) throw new TypeError("That board no longer exists.");
+    record.state.boards = record.state.boards.filter(b => b.id !== boardId);
+    if (record.state.selectedBoardId === boardId) record.state.selectedBoardId = record.state.boards[0]?.id || null;
+    record.updatedAt = new Date().toISOString();
+    await this.ctx.storage.put(key, record);
+    for (const [, shared] of await this.ctx.storage.list({ prefix: "public:" })) {
+      if (shared.ownerSubject === ownerSubject && shared.boardId === boardId) await this.removePublic(ownerSubject, shared.id, true);
+    }
     return true;
   }
 

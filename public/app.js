@@ -37,7 +37,6 @@ function showToast(message) {
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
   const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["assessment", "Self-assessment"], ["review", "Review"], ["public", "Public boards"]];
-  if (viewer?.isAdmin) items.push(["admin", "Admin boards"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
 const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" focusable="false"><polygon points="6.8,20.0 13.4,8.6 26.6,8.6 33.2,20.0 26.6,31.4 13.4,31.4" fill="#f6821f"/><polygon points="27.8,32.1 34.4,20.7 47.6,20.7 54.2,32.1 47.6,43.5 34.4,43.5" fill="#fbad41"/><polygon points="6.8,44.2 13.4,32.8 26.6,32.8 33.2,44.2 26.6,55.6 13.4,55.6" fill="#fdd9a8"/><polygon points="14.8,20.0 17.4,15.5 22.6,15.5 25.2,20.0 22.6,24.5 17.4,24.5" fill="#fff" fill-opacity=".9"/></svg>`;
@@ -47,7 +46,7 @@ function header() {
   const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} ${esc(profile?.username || viewer?.email || "Profile")}</button><button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} ${esc(profile?.username || viewer?.email || "Profile")}</button>${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}<button class="btn" data-new-role-toggle>＋ New role board</button></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -145,12 +144,6 @@ function reviewView(b) {
   }
   return `${summary}<div class="segmented"><button class="active" data-review-mode="heatmap">Full heatmap</button><button data-review-mode="topbottom">Top 5 / bottom 5</button></div>${heatmapMarkup(b)}`;
 }
-function adminView() {
-  if (!viewer?.isAdmin) return `<div class="empty">Administrator access is required.</div>`;
-  if (!adminBoards) return `<div class="empty">Loading boards…</div>`;
-  if (!adminBoards.length) return `<div class="empty">No user-created boards yet.</div>`;
-  return `<div class="section-head"><div><div class="eyebrow">Administrator</div><h2>All job boards</h2><p>Board definitions and owner details only. Personal scores and reflections are not shown here.</p></div></div>${adminBoards.map(({ ownerEmail, ownerUsername, updatedAt, board: b }) => `<details class="admin-board"><summary>${esc(b.role)} <small>· ${ownerUsername ? esc(ownerUsername) + " · " : ""}${esc(ownerEmail)} · updated ${esc(new Date(updatedAt).toLocaleDateString())}</small></summary><div class="admin-groups">${b.groups.map(g => `<section class="admin-group"><h4>${esc(g.title)}</h4><ul>${g.activities.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>`).join("")}${b.loose.length ? `<section class="admin-group"><h4>Unsorted</h4><ul>${b.loose.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>` : ""}</div></details>`).join("")}`;
-}
 function heroMarkup(mode) {
   const welcome = mode === "welcome";
   const steps = [
@@ -187,10 +180,10 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /table                Table view
 //   /assessment/<step>    Self-assessment, 1-based step
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
-//   /admin                Admin boards (admins only)
+//   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
 const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", profile: "Profile", admin: "Admin boards" };
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -198,6 +191,7 @@ function currentPath() {
   else if (view === "assessment") path += "/" + (assessmentStepIndex + 1);
   else if (view === "review" && reviewMode === "topbottom") path += "/top-bottom";
   else if (view === "public" && publicOpen) path += "/" + encodeURIComponent(publicOpen.id);
+  else if (view === "admin" && adminTab !== "usage") path += "/" + adminTab;
   const boardId = state?.selectedBoardId;
   return path + (boardId ? "?board=" + encodeURIComponent(boardId) : "");
 }
@@ -225,7 +219,7 @@ async function applyLocation() {
   if (view === "review") reviewMode = parts[1] === "top-bottom" ? "topbottom" : "heatmap";
   shareOpen = false; publicOpen = null;
   if (view === "public") { await loadPublic(); if (parts[1]) await openPublic(parts[1]); }
-  if (view === "admin" && !adminBoards) { try { adminBoards = (await api("/api/admin/boards")).boards; } catch (error) { showToast(error.message); adminBoards = []; } }
+  if (view === "admin") { adminTab = ["users", "boards"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
@@ -233,6 +227,12 @@ function render() {
   if (state.welcomeComplete === false) {
     root.innerHTML = `${brandBar()}${welcomeView()}`;
     bind();
+    return;
+  }
+  if (view === "admin" && viewer?.isAdmin) {
+    root.innerHTML = `${brandBar()}${adminConsole()}`;
+    bind();
+    syncUrl();
     return;
   }
   const b = board();
@@ -300,7 +300,7 @@ async function bind() {
     if (view === "assessment") assessmentStepIndex = 0;
     shareOpen = false; publicOpen = null;
     if (view === "public") await loadPublic();
-    if (view === "admin" && viewer.isAdmin) { try { adminBoards = (await api("/api/admin/boards")).boards; } catch (error) { showToast(error.message); adminBoards = []; } }
+    if (view === "admin" && viewer.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
     render();
   }));
   document.querySelector("#boardSelect")?.addEventListener("change", async e => { deleteBoardConfirmOpen = false; renameBoardOpen = false; assessmentStepIndex = 0; state.selectedBoardId = e.target.value; screen = "overview"; await save(); render(); });
@@ -897,6 +897,7 @@ document.addEventListener("click", async event => {
     try {
       await api("/api/admin/avatar/remove", { method: "POST", body: JSON.stringify({ username: admin.dataset.adminAvatar }) });
       showToast("Picture removed.");
+      if (view === "admin") await loadAdmin();
       if (publicOpen) await openPublic(publicOpen.id);
       render();
     } catch (error) { showToast(error.message); }
@@ -1068,3 +1069,166 @@ function heatmapMarkup(b) {
   }).join("");
   return `<div class="heat-glance" aria-label="Average by section">${glance}</div><div class="heat-cards">${cards}</div>`;
 }
+
+// ---- Admin console: usage, users and boards ----
+var adminTab = "usage", adminData = {}, adminEdit = null, adminUserEdit = null, adminFilter = "";
+const ADMIN_TABS = [["usage", "Usage"], ["users", "Users & profiles"], ["boards", "Boards"]];
+async function loadAdmin() {
+  const tab = adminTab;
+  try {
+    if (tab === "usage") adminData.usage = await api("/api/admin/usage");
+    else if (tab === "users") { const r = await api("/api/admin/users"); adminData.users = r.users; adminData.countries = r.countries; }
+    else if (tab === "boards") adminData.boards = (await api("/api/admin/boards")).boards;
+  } catch (error) { showToast(error.message); }
+}
+const adminWhen = ms => ms ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+const adminAgo = ms => {
+  if (!ms) return "never";
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 2) return "just now"; if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60); if (hrs < 48) return `${hrs} h ago`;
+  return `${Math.round(hrs / 24)} days ago`;
+};
+function adminConsole() {
+  const nav = ADMIN_TABS.map(([key, label]) => `<button type="button" class="tab ${adminTab === key ? "active" : ""}" data-admin-tab="${key}">${label}</button>`).join("");
+  const body = adminTab === "users" ? adminUsersPanel() : adminTab === "boards" ? adminBoardsPanel() : adminUsagePanel();
+  return `<header class="top admin-top"><div><div class="eyebrow">Administrator</div><h1 class="title">Admin console</h1><p class="sub">Usage, people and boards. You can see board structure and profile details, never anyone’s scores or reflections.</p></div><div class="toolbar"><button type="button" class="btn" data-view="framework">← Back to my boards</button></div></header><nav class="tabs" aria-label="Admin sections">${nav}</nav>${body}`;
+}
+function adminChart(days) {
+  const w = 720, h = 170, left = 30, bottom = 22, top = 8, n = days.length, slot = (w - left) / n;
+  const max = Math.max(4, ...days.map(d => d.sessions));
+  const y = v => top + (h - top - bottom) * (1 - v / max);
+  const bars = days.map((d, i) => {
+    const x = left + i * slot, bw = slot * 0.7;
+    return `<g><title>${d.date}: ${d.sessions} login${d.sessions === 1 ? "" : "s"}, ${d.users} user${d.users === 1 ? "" : "s"}</title><rect x="${(x + slot * 0.15).toFixed(1)}" y="${y(d.sessions).toFixed(1)}" width="${bw.toFixed(1)}" height="${(h - bottom - y(d.sessions)).toFixed(1)}" fill="#fbad41"/><rect x="${(x + slot * 0.15 + bw * 0.2).toFixed(1)}" y="${y(d.users).toFixed(1)}" width="${(bw * 0.6).toFixed(1)}" height="${(h - bottom - y(d.users)).toFixed(1)}" fill="#c25b00"/></g>`;
+  }).join("");
+  const ticks = [0, Math.round(max / 2), max].map(v => `<text x="${left - 5}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#77665d">${v}</text><line x1="${left}" x2="${w}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#e6d8cc" stroke-width="0.5"/>`).join("");
+  const fmt = d => new Date(d + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `<svg class="admin-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Logins and active users per day, last 30 days">${ticks}${bars}<text x="${left}" y="${h - 6}" font-size="9" fill="#77665d">${fmt(days[0].date)}</text><text x="${w}" y="${h - 6}" text-anchor="end" font-size="9" fill="#77665d">${fmt(days[n - 1].date)}</text></svg>`;
+}
+function adminUsagePanel() {
+  const u = adminData.usage;
+  if (!u) return `<div class="empty">Loading usage…</div>`;
+  const t = u.totals;
+  const tile = (value, label) => `<div class="stat-tile"><b>${value}</b><span>${label}</span></div>`;
+  const since = t.trackedSince ? `Login tracking started ${esc(new Date(t.trackedSince).toLocaleDateString())}; earlier visits were not recorded.` : "Login tracking has just started, so there is nothing to show yet.";
+  const rows = u.recent.map(r => `<tr><td>${esc(adminWhen(r.at))}</td><td>${esc(r.username || "—")}</td><td>${esc(r.email)}</td></tr>`).join("");
+  return `<section class="admin-section"><div class="stat-grid">${tile(t.active1d, "people today")}${tile(t.active7d, "people, last 7 days")}${tile(t.active30d, "people, last 30 days")}${tile(t.sessions7d, "logins, last 7 days")}${tile(t.sessions30d, "logins, last 30 days")}${tile(t.profiles, "profiles created")}${tile(t.boards, "boards")}${tile(t.publicBoards, "public boards")}</div><div class="detail"><h3>Logins per day <small class="hint">· last 30 days</small></h3><p class="hint"><span class="legend l1"></span>Logins <span class="legend l2"></span>Different people</p>${adminChart(u.days)}<p class="hint">A login is a visit that starts after at least 30 minutes away. ${since}</p></div><div class="detail"><h3>Recent logins</h3>${rows ? `<div class="table-wrap"><table class="admin-table"><thead><tr><th>When</th><th>Username</th><th>Email</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="hint">No logins recorded yet.</p>`}</div></section>`;
+}
+function adminUsersPanel() {
+  const users = adminData.users;
+  if (!users) return `<div class="empty">Loading users…</div>`;
+  const q = adminFilter.trim().toLowerCase();
+  const shown = users.filter(u => !q || [u.email, u.username, u.surname, u.firstNames, u.country].some(v => String(v).toLowerCase().includes(q)));
+  const rows = shown.map(u => {
+    const editing = adminUserEdit === u.subject;
+    const name = u.hasProfile ? `${esc(u.firstNames)} ${esc(u.surname)}` : `<span class="hint">No profile yet</span>`;
+    const status = u.suspended ? `<span class="pill bad">Paused</span>` : `<span class="pill ok">Active</span>`;
+    const main = `<tr><td>${u.hasProfile ? avatarMarkup(u.username, u.avatarAt, "sm") : ""} <b>${esc(u.username || "—")}</b><br><small>${esc(u.email)}</small></td><td>${name}<br><small>${esc(u.country)}</small></td><td>${esc(adminAgo(u.lastSeen))}<br><small>${u.sessions} login${u.sessions === 1 ? "" : "s"}</small></td><td>${u.boards} board${u.boards === 1 ? "" : "s"}<br><small>${u.shared} shared</small></td><td>${status}</td><td class="admin-actions">${u.hasProfile ? `<button type="button" class="btn" data-user-edit="${esc(u.subject)}">${editing ? "Close" : "Edit"}</button>` : ""}<button type="button" class="btn" data-user-suspend="${esc(u.subject)}" data-suspend-to="${u.suspended ? "0" : "1"}">${u.suspended ? "Restore access" : "Pause access"}</button></td></tr>`;
+    if (!editing) return main;
+    const options = (adminData.countries || []).map(c => `<option ${c === u.country ? "selected" : ""}>${esc(c)}</option>`).join("");
+    const form = `<tr class="admin-edit-row"><td colspan="6"><form class="admin-user-form" data-subject="${esc(u.subject)}"><label class="label">Username<input class="text" name="username" maxlength="20" value="${esc(u.username)}"></label><label class="label">Surname<input class="text" name="surname" maxlength="80" value="${esc(u.surname)}"></label><label class="label">First name(s)<input class="text" name="firstNames" maxlength="80" value="${esc(u.firstNames)}"></label><label class="label">Country<select class="select" name="country">${options}</select></label><div class="actions"><button class="btn primary" type="submit">Save profile</button>${u.avatarAt ? `<button type="button" class="btn danger" data-admin-avatar="${esc(u.username)}">Remove picture</button>` : ""}<button type="button" class="btn danger" data-user-delete="${esc(u.subject)}">Delete this person’s data</button></div><p class="hint">Changing a username updates it on everything they have shared. Deleting removes their boards, profile, picture, shared boards, comments and votes. They can sign in again and start fresh unless you pause their access.</p></form></td></tr>`;
+    return main + form;
+  }).join("");
+  return `<section class="admin-section"><div class="inline-form"><input class="text search" id="adminUserFilter" type="search" placeholder="Search by name, username, email or country" value="${esc(adminFilter)}"><span class="hint">${shown.length} of ${users.length} people</span></div><div class="table-wrap"><table class="admin-table"><thead><tr><th>Person</th><th>Name</th><th>Last seen</th><th>Boards</th><th>Status</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="hint">No one matches.</td></tr>`}</tbody></table></div><p class="hint">Pausing blocks someone from using Hive until you restore them. Administrators can’t be paused.</p></section>`;
+}
+function adminEditor(e) {
+  const b = e.board;
+  const groups = b.groups.map((g, gi) => `<section class="admin-group"><div class="inline-form"><input class="text" data-ae="group" data-gi="${gi}" value="${esc(g.title)}" maxlength="180" aria-label="Header name"><button type="button" class="btn danger" data-ae-remove-group="${gi}">Remove header</button></div>${g.activities.map((a, ai) => `<div class="inline-form ae-row"><input class="text" data-ae="area" data-gi="${gi}" data-ai="${ai}" value="${esc(a.title)}" maxlength="240" aria-label="Focus area"><button type="button" class="linklike" data-ae-remove-area="${gi}.${ai}">Remove</button></div>`).join("")}<button type="button" class="btn" data-ae-add-area="${gi}">＋ Add focus area</button></section>`).join("");
+  return `<div class="admin-editor"><label class="label">Board name<input class="text" data-ae="role" value="${esc(b.role)}" maxlength="160"></label><p class="hint">Changes are saved to the owner’s board. Scores and reflections on the focus areas you keep are left untouched. If the owner has Hive open, they need to refresh before editing, or their next save will overwrite yours. A shared public copy isn’t changed; remove it from public if it needs to go.</p>${groups}<div class="actions"><button type="button" class="btn" data-ae-add-group>＋ Add header</button><button type="button" class="btn primary" data-ae-save>Save changes</button><button type="button" class="btn" data-ae-cancel>Cancel</button></div></div>`;
+}
+function adminBoardsPanel() {
+  const boards = adminData.boards;
+  if (!boards) return `<div class="empty">Loading boards…</div>`;
+  const q = adminFilter.trim().toLowerCase();
+  const shown = boards.filter(x => !q || [x.board.role, x.ownerEmail, x.ownerUsername].some(v => String(v).toLowerCase().includes(q)));
+  const list = shown.map(x => {
+    const b = x.board, editing = adminEdit && adminEdit.boardId === b.id && adminEdit.ownerSubject === x.ownerSubject;
+    const count = b.groups.reduce((n, g) => n + g.activities.length, 0) + b.loose.length;
+    const detail = editing ? adminEditor(adminEdit) : `<div class="admin-groups">${b.groups.map(g => `<section class="admin-group"><h4>${esc(g.title)}</h4><ul>${g.activities.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>`).join("")}${b.loose.length ? `<section class="admin-group"><h4>Unsorted</h4><ul>${b.loose.map(a => `<li>${esc(a.title)}</li>`).join("")}</ul></section>` : ""}</div>`;
+    const pending = adminEdit?.confirmDelete === `${x.ownerSubject}:${b.id}`;
+    return `<details class="admin-board" ${editing ? "open" : ""}><summary>${esc(b.role)} <small>· ${x.ownerUsername ? esc(x.ownerUsername) + " · " : ""}${esc(x.ownerEmail)} · ${b.groups.length} headers · ${count} focus areas${x.skills ? ` · ${x.skills} skills` : ""} · updated ${esc(new Date(x.updatedAt).toLocaleDateString())}${x.publicId ? ` · <b>public</b>` : ""}</small></summary>${detail}${editing ? "" : `<div class="actions"><button type="button" class="btn" data-ab-edit="${esc(x.ownerSubject)}|${esc(b.id)}">Edit board</button>${x.publicId ? `<button type="button" class="btn" data-ab-unpublish="${esc(x.publicId)}">Remove from public</button>` : ""}<button type="button" class="btn danger" data-ab-delete="${esc(x.ownerSubject)}|${esc(b.id)}">${pending ? "Click again to delete permanently" : "Delete board"}</button></div>`}</details>`;
+  }).join("");
+  return `<section class="admin-section"><div class="inline-form"><input class="text search" id="adminUserFilter" type="search" placeholder="Search by role, username or email" value="${esc(adminFilter)}"><span class="hint">${shown.length} of ${boards.length} boards</span></div>${list || `<div class="empty">No boards match.</div>`}</section>`;
+}
+async function adminRefresh(tab = adminTab) { adminTab = tab; await loadAdmin(); render(); }
+async function adminDo(path, body, message) {
+  try { await api(path, { method: "POST", body: JSON.stringify(body) }); if (message) showToast(message); return true; }
+  catch (error) { showToast(error.message); return false; }
+}
+function adminCaptureFilter(event) {
+  if (event.target.id !== "adminUserFilter") return;
+  adminFilter = event.target.value;
+  const pos = event.target.selectionStart;
+  render();
+  const box = document.querySelector("#adminUserFilter");
+  if (box) { box.focus(); try { box.setSelectionRange(pos, pos); } catch {} }
+}
+document.addEventListener("input", event => {
+  adminCaptureFilter(event);
+  const f = event.target.dataset?.ae;
+  if (!f || !adminEdit) return;
+  const gi = Number(event.target.dataset.gi), ai = Number(event.target.dataset.ai);
+  if (f === "role") adminEdit.board.role = event.target.value;
+  else if (f === "group") adminEdit.board.groups[gi].title = event.target.value;
+  else if (f === "area") adminEdit.board.groups[gi].activities[ai].title = event.target.value;
+});
+document.addEventListener("submit", async event => {
+  const form = event.target.closest?.(".admin-user-form");
+  if (!form) return;
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  if (await adminDo("/api/admin/user/update", { subject: form.dataset.subject, ...data }, "Profile saved.")) { adminUserEdit = null; await adminRefresh("users"); }
+});
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const tab = t.closest?.("[data-admin-tab]");
+  if (tab) { adminEdit = null; adminUserEdit = null; adminFilter = ""; adminData[tab.dataset.adminTab] = adminData[tab.dataset.adminTab]; await adminRefresh(tab.dataset.adminTab); return; }
+  const userEdit = t.closest?.("[data-user-edit]");
+  if (userEdit) { adminUserEdit = adminUserEdit === userEdit.dataset.userEdit ? null : userEdit.dataset.userEdit; render(); return; }
+  const suspend = t.closest?.("[data-user-suspend]");
+  if (suspend) {
+    const pause = suspend.dataset.suspendTo === "1";
+    if (pause && !suspend.dataset.armed) { suspend.dataset.armed = "1"; suspend.textContent = "Click again to pause"; return; }
+    if (await adminDo("/api/admin/user/suspend", { subject: suspend.dataset.userSuspend, suspended: pause }, pause ? "Access paused." : "Access restored.")) await adminRefresh("users");
+    return;
+  }
+  const del = t.closest?.("[data-user-delete]");
+  if (del) {
+    if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = "Click again to delete permanently"; return; }
+    if (await adminDo("/api/admin/user/delete", { subject: del.dataset.userDelete }, "Person’s data deleted.")) { adminUserEdit = null; await adminRefresh("users"); }
+    return;
+  }
+  const edit = t.closest?.("[data-ab-edit]");
+  if (edit) {
+    const [ownerSubject, boardId] = edit.dataset.abEdit.split("|");
+    const found = adminData.boards.find(x => x.ownerSubject === ownerSubject && x.board.id === boardId);
+    if (found) { adminEdit = { ownerSubject, boardId, board: structuredClone(found.board) }; render(); }
+    return;
+  }
+  if (!adminEdit) {
+    const unpub = t.closest?.("[data-ab-unpublish]");
+    if (unpub) { if (await adminDo("/api/public/remove", { id: unpub.dataset.abUnpublish }, "Removed from public.")) await adminRefresh("boards"); return; }
+  }
+  const delBoard = t.closest?.("[data-ab-delete]");
+  if (delBoard) {
+    const [ownerSubject, boardId] = delBoard.dataset.abDelete.split("|");
+    const mark = `${ownerSubject}:${boardId}`;
+    if (adminEdit?.confirmDelete !== mark) { adminEdit = { confirmDelete: mark }; render(); return; }
+    if (await adminDo("/api/admin/board/delete", { ownerSubject, boardId }, "Board deleted.")) { adminEdit = null; await adminRefresh("boards"); }
+    return;
+  }
+  if (!adminEdit?.board) return;
+  const addArea = t.closest?.("[data-ae-add-area]");
+  if (addArea) { adminEdit.board.groups[Number(addArea.dataset.aeAddArea)].activities.push({ id: "", title: "" }); render(); return; }
+  const rmArea = t.closest?.("[data-ae-remove-area]");
+  if (rmArea) { const [gi, ai] = rmArea.dataset.aeRemoveArea.split(".").map(Number); adminEdit.board.groups[gi].activities.splice(ai, 1); render(); return; }
+  const rmGroup = t.closest?.("[data-ae-remove-group]");
+  if (rmGroup) { adminEdit.board.groups.splice(Number(rmGroup.dataset.aeRemoveGroup), 1); render(); return; }
+  if (t.closest?.("[data-ae-add-group]")) { adminEdit.board.groups.push({ id: "", title: "New header", activities: [] }); render(); return; }
+  if (t.closest?.("[data-ae-cancel]")) { adminEdit = null; render(); return; }
+  if (t.closest?.("[data-ae-save]")) {
+    const { ownerSubject, boardId, board } = adminEdit;
+    if (await adminDo("/api/admin/board/save", { ownerSubject, boardId, board }, "Board saved.")) { adminEdit = null; await adminRefresh("boards"); }
+  }
+});
