@@ -237,7 +237,7 @@ function render() {
   }
   const b = board();
   const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : adminView()}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
