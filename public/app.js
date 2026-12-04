@@ -1938,7 +1938,7 @@ document.addEventListener("click", async event => {
 
 // ---- Recruit: a guided wizard that turns a job board into an interview plan ----
 var rPlans = null, rPlan = null, rStep = 1, rSaved = false, rBusy = {}, rShared = null, rReadOnly = false;
-const R_STEPS = [["Role", "Choose the job board"], ["Process", "Interviews and timing"], ["Coverage", "Who assesses what"], ["Questions", "Plan each interview"], ["Review", "Team and briefing"]];
+const R_STEPS = [["Role", "Choose the job board"], ["Process", "Interviews and timing"], ["Team", "Who interviews"], ["Coverage", "Who assesses what"], ["Questions", "Plan each interview"], ["Review", "Team and briefing"]];
 const R_FORMATS = ["Phone screen", "Video call", "On-site", "Panel", "Presentation or case", "Technical exercise"];
 const R_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120];
 const R_SKILLS = "__skills";
@@ -2113,7 +2113,7 @@ function rUncovered() {
   for (const x of rPlan.extras.filter(e => e.on)) if (!covered.has(x.id)) missing.push(x.title);
   return missing;
 }
-function rMaxStep() { return !rPlan?.boardId ? 1 : !rPlan.interviews.length ? 2 : 5; }
+function rMaxStep() { return !rPlan?.boardId ? 1 : !rPlan.interviews.length ? 2 : 6; }
 function rHours(minutes) { return (minutes / 60).toFixed(1); }
 async function loadRShared() {
   try { rShared = (await api("/api/recruit/shared")).plans; } catch { rShared = rShared || []; }
@@ -2166,8 +2166,8 @@ function recruitView() {
   }
   const max = rMaxStep();
   const steps = R_STEPS.map(([name, sub], i) => `<button type="button" class="wstep ${rStep === i + 1 ? "active" : ""} ${i + 1 < rStep ? "done" : ""}" data-r-step="${i + 1}" ${i + 1 > max ? "disabled" : ""}><span class="wnum">${i + 1}</span><span><b>${name}</b><small>${sub}</small></span></button>`).join("");
-  const body = [rStep1, rStep2, rStep3, rStep4, rStep5][rStep - 1]();
-  const last = rStep === 5;
+  const body = [rStep1, rStep2, rStepTeam, rStep3, rStep4, rStep5][rStep - 1]();
+  const last = rStep === 6;
   return `<section><button class="back" type="button" data-r-list>← All interview plans</button><div class="section-head"><div><div class="eyebrow">Interview plan</div><h2>${esc(rPlan.name || "New interview plan")}</h2></div></div><nav class="wizard-steps" aria-label="Steps">${steps}</nav>${body}<div class="wizard-foot"><button type="button" class="btn" data-r-prev ${rStep === 1 ? "disabled" : ""}>← Back</button><span class="grow"></span><button type="button" class="btn" data-r-save>Save</button><button type="button" class="btn primary" data-r-next>${last ? "Save and finish" : "Next →"}</button></div></section>`;
 }
 function rStep1() {
@@ -2187,6 +2187,9 @@ function rStep2() {
   }).join("");
   const drivers = n > 5 ? `<div class="driver-box"><b>${n} interviews is a long process (${rHours(total)} hours of candidate time).</b><p class="hint">What is driving the extra interviews? Your answer decides how the later stages are named and what they cover.</p><div class="rchips">${R_DRIVERS.map(([k, l]) => `<label class="rchip pick"><input type="checkbox" data-r-driver="${k}" ${rPlan.drivers.includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>${rPlan.drivers.length ? "" : `<p class="warn">Pick at least one so Hive can shape the extra stages.</p>`}<div class="rfield"><label class="label" for="rDriversNote">Anything to add? (optional)</label><input class="text" id="rDriversNote" data-r-field="driversNote" maxlength="200" value="${esc(rPlan.driversNote)}" placeholder="e.g. reports to the CRO, so two executive conversations"></div></div>` : "";
   const stages = `<div class="detail"><h3>How many interviews?</h3><p class="hint">Every process starts with a recruiter screen, and the later stages are usually with leadership. Choosing a number re-plans the stages, timings and who assesses what. You can fine-tune everything afterwards.</p><div class="count-row">${counts}</div>${drivers}${rows ? `<div class="iv-head"><span></span><span>Interview</span><span>Format</span><span>Length</span></div>${rows}<p class="hint">Total candidate time: <b>${total} minutes</b> (${rHours(total)} hours).</p>` : `<div class="empty">Choose a number above to begin.</div>`}</div>`;
+  return stages;
+}
+function rStepTeam() {
   const people = rPlan.team.map(m => `<div class="tm-row"><input class="text" data-r-tm="${esc(m.id)}" data-r-tmp="name" maxlength="80" value="${esc(m.name)}" placeholder="Name" aria-label="Name"><input class="text" data-r-tm="${esc(m.id)}" data-r-tmp="role" maxlength="80" value="${esc(m.role)}" placeholder="Role, e.g. Hiring manager" aria-label="Role"><input class="text" data-r-tm="${esc(m.id)}" data-r-tmp="email" type="email" maxlength="160" value="${esc(m.email)}" placeholder="Email (to give them access)" aria-label="Email"><button type="button" class="linklike" data-r-tm-remove="${esc(m.id)}">Remove</button></div>`).join("");
   const team = `<div class="detail"><h3>Your interview team</h3><p class="hint">Add everyone who could interview, including backups for when someone is unavailable. The team can be larger than the number of interviews. An email address lets you share the plan with them in Hive later; it is optional now.</p>${people || `<p class="hint">No one added yet.</p>`}<div class="actions"><button type="button" class="btn" data-r-tm-add>＋ Add a team member</button></div></div>`;
   const chips = (iv, field, other) => rPlan.team.map(m => {
@@ -2196,7 +2199,7 @@ function rStep2() {
   const assign = rPlan.team.length ? rPlan.interviews.map((iv, i) => `<div class="assign-block"><div><span class="iv-num">${i + 1}</span> <b>${esc(iv.name)}</b> <small>${esc(iv.format)}, ${iv.minutes} min</small></div><div class="assign-line"><span class="kind-tag">Interviewer</span><div class="rchips">${chips(iv, "interviewers")}</div></div><div class="assign-line"><span class="kind-tag">Backup</span><div class="rchips">${chips(iv, "backups")}</div></div></div>`).join("") : `<p class="hint">Add your interview team above, then choose who runs each interview here.</p>`;
   const unassigned = rPlan.team.length ? rPlan.interviews.filter(iv => !(iv.interviewers || []).length).map(iv => iv.name) : [];
   const assignPanel = `<div class="detail"><h3>Who runs each interview?</h3><p class="hint">Choose an interviewer for each stage, plus any backups who could cover.</p>${assign}${unassigned.length ? `<p class="warn">⚠ No interviewer yet for: ${unassigned.map(esc).join(", ")}</p>` : ""}</div>`;
-  return stages + team + assignPanel;
+  return team + assignPanel;
 }
 function rStep3() {
   const list = rPlan.interviews;
@@ -2261,7 +2264,7 @@ function rStep5() {
   const agenda = R_AGENDA().map(([m, t, d]) => `<tr><td>${m} min</td><td><b>${esc(t)}</b></td><td>${esc(d)}</td></tr>`).join("");
   const withEmail = rPlan.team.filter(m => m.email).length;
   return `<div class="detail"><h3>Review your interview process</h3><p class="hint"><b>${esc(rPlan.role)}</b> · ${plural(rPlan.interviews.length, "interview")} · ${total} minutes of candidate time.</p>${issues.length ? `<div class="warn-box"><b>Worth a look</b><ul>${issues.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : `<p class="ok-note">✓ Coverage and timing look sound.</p>`}<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>#</th><th>Interview</th><th>Interviewer</th><th>Format</th><th>Length</th><th>Competencies</th><th>Qs</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions"><button type="button" class="btn" data-r-print="all">⇩ Print the full interview pack</button></div><p class="hint">The pack has an overview, then a question guide and a scorecard for every interview.</p></div>
-<div class="detail"><h3>Your interview team</h3>${team ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Email</th><th>Interviews</th></tr></thead><tbody>${team}</tbody></table></div>` : `<p class="hint">No team added yet. Add them in Process.</p>`}<p class="hint">People with an email address get read-only access to this plan in Hive (Recruit → Shared with me), with the briefing and their own interview guides. They must use your company email domain and be able to sign in to Hive. Change the team in Process.</p></div>
+<div class="detail"><h3>Your interview team</h3>${team ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Email</th><th>Interviews</th></tr></thead><tbody>${team}</tbody></table></div>` : `<p class="hint">No team added yet. Add them in the Team step.</p>`}<p class="hint">People with an email address get read-only access to this plan in Hive (Recruit → Shared with me), with the briefing and their own interview guides. They must use your company email domain and be able to sign in to Hive. Change the team in the Team step.</p></div>
 <div class="detail"><h3>Hiring team briefing call</h3><p class="hint">Hive packages the plan into a briefing for your hiring team, with a 30-minute call agenda you can run straight from the page.</p><div class="rfield"><label class="label" for="rWhen">When is the briefing call? (optional)</label><input class="text" id="rWhen" data-r-field="briefingWhen" maxlength="120" value="${esc(rPlan.briefingWhen)}" placeholder="e.g. Tuesday 14 October, 10:00 (30 min)"></div><div class="rfield"><label class="label" for="rBNotes">Notes for the hiring team (optional)</label><textarea class="text" id="rBNotes" data-r-field="briefingNotes" rows="3" maxlength="1500" placeholder="Why we are hiring, timeline, decision process, anything sensitive…">${esc(rPlan.briefingNotes)}</textarea></div><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Time</th><th>Agenda</th><th>Cover</th></tr></thead><tbody>${agenda}</tbody></table></div><div class="actions"><button type="button" class="btn primary" data-r-print="briefing">⇩ Print / save the briefing pack</button>${features.email && withEmail ? `<button type="button" class="btn" data-r-notify>✉ Email the interview team</button>` : ""}</div></div>`;
 }
 // ---- Printing ----
@@ -2332,7 +2335,7 @@ async function rGenerate(iv) {
 }
 function rReplanNow(n) {
   const cleared = rReplan(n);
-  showToast(`Re-planned for ${n} interviews.${cleared ? ` Questions were cleared for ${plural(cleared, "interview")} whose coverage changed; generate them again in step 4.` : ""}`);
+  showToast(`Re-planned for ${n} interviews.${cleared ? ` Questions were cleared for ${plural(cleared, "interview")} whose coverage changed; generate them again in step 5.` : ""}`);
 }
 document.addEventListener("click", async event => {
   const t = event.target;
@@ -2363,10 +2366,10 @@ document.addEventListener("click", async event => {
     if (rStep === 2 && !rPlan.interviews.length) { showToast("Choose how many interviews there will be."); return; }
     if (rStep === 2 && rPlan.interviews.every(i => !i.focus.length)) rAutoBalance();
     try {
-      if (rStep === 5) { await saveRPlan(true); showToast("Interview plan saved."); rPlan = null; rSaved = false; await loadRPlans(); }
+      if (rStep === 6) { await saveRPlan(true); showToast("Interview plan saved."); rPlan = null; rSaved = false; await loadRPlans(); }
       else { rStep += 1; await saveRPlan(true); }
       render(); window.scrollTo({ top: 0 });
-    } catch (error) { if (rStep > 1 && rStep <= 5) rStep -= 1; showToast(error.message); render(); }
+    } catch (error) { if (rStep > 1 && rStep <= 6) rStep -= 1; showToast(error.message); render(); }
     return;
   }
   const count = t.closest?.("[data-r-count]");
