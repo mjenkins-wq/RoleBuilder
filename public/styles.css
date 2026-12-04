@@ -190,3 +190,15 @@
 .icon-btn:hover::after,.icon-btn:focus-visible::after{opacity:1;transform:none}
 .selector .btn.primary{margin-left:auto}
 @media (max-width:700px){.selector .btn.primary{margin-left:0}}
+.confirm-banner{border-color:#e5b2a7;background:#fff8f6}.confirm-banner p{margin:0 0 10px}.confirm-banner .inline-form{margin-top:10px}.confirm-banner .actions{margin-bottom:4px}
+.area-bar{display:flex;align-items:center;gap:10px;margin:0 0 6px;font-size:12px;color:var(--muted)}
+.drag-handle{cursor:grab;font-size:18px;line-height:1;padding:2px 6px;border-radius:6px;user-select:none;color:#9c4c16}.drag-handle:hover{background:var(--peach)}
+.area-pick{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+.assessed{margin-left:auto;padding:1px 8px;border-radius:999px;background:#dcebc2;color:#27470f;font-weight:700;font-size:11px}
+.activity.selected{outline:2px solid var(--orange);outline-offset:1px;background:#fff8f1}
+.move-strip{position:sticky;top:0;z-index:5;margin:10px 0 14px;padding:10px 12px;border:1px dashed #c9aa91;border-radius:12px;background:#fffdfb}
+.move-strip .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.move-chip{border:2px solid var(--hxb,#c9aa91);background:var(--hxf,#fff);color:var(--hxc,#6b4a36);border-radius:999px;padding:6px 14px;font-weight:700;font-size:13px;opacity:.55;transition:.15s}
+.move-chip.ready{opacity:1}.move-chip.ready:hover,.move-chip.over{transform:translateY(-2px);box-shadow:0 4px 10px #55301a26;border-style:solid}
+.move-chip.over{outline:3px solid var(--orange)}
+.move-chip.unsorted{border-style:dashed}

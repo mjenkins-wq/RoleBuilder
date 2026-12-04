@@ -123,7 +123,7 @@ function normalizeBoard(input) {
   const looseInput = Array.isArray(input.loose) ? input.loose : [];
   if (looseInput.length > 250) throw new TypeError("Too many unsorted focus areas.");
   const managesInput = typeof input.managesPeople === "boolean" ? input.managesPeople : undefined;
-  const normalizedGroups = ensureLeadershipGroup(role, groups, isLeadershipRole(role, aiContext, managesInput));
+  const normalizedGroups = groups;
   const source = input.basedOn && typeof input.basedOn === "object" ? input.basedOn : null;
   const basedOn = source && source.id ? { id: String(source.id).slice(0, 64), role: String(source.role || "").slice(0, 160), author: String(source.author || "").slice(0, 80) } : null;
   const skillsInput = input.skills && typeof input.skills === "object" && Array.isArray(input.skills.items) ? input.skills : null;
@@ -371,6 +371,7 @@ function parseGeneratedFramework(raw, role, aiContext, manages) {
   });
   structured = tidyGroups(ensureStrategyGroup(role, structured));
   if (manages === false) structured = structured.filter(group => !PEOPLE_GROUP_TITLE.test(group.title));
+  else structured = ensureLeadershipGroup(role, structured, isLeadershipRole(role, aiContext, manages));
   const board = normalizeBoard({ id: uid(), role, aiContext, groups: structured, loose: [], managesPeople: manages });
   board.groups = tidyGroups(board.groups);
   return board;
@@ -719,9 +720,7 @@ export class RoleFrameworkStore extends DurableObject {
     }
     if (Array.isArray(record.state?.boards)) {
       const migratedBoards = record.state.boards.map(item => {
-        const manages = typeof item.managesPeople === "boolean" ? item.managesPeople : inferManagesPeople(item.role, item.aiContext);
-        const flagged = { ...item, managesPeople: manages };
-        const migrated = manages ? normalizeBoard(flagged) : flagged;
+        const migrated = item;
         if (migrated && Array.isArray(migrated.skills)) {
           const withoutSkills = { ...migrated };
           delete withoutSkills.skills;

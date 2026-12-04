@@ -110,8 +110,10 @@ function overview(b) {
 function detail(b) {
   const group = b.groups.find(g => g.id === activeGroupId);
   if (!group) { screen = "overview"; return overview(b); }
-  const areas = group.activities.map(a => `<article class="activity"><textarea class="text activity-title" data-area-title="${esc(a.id)}" rows="2" aria-label="Focus area name">${esc(a.title)}</textarea><div class="activity-tools"><select class="select" data-move-area="${esc(a.id)}" aria-label="Move focus area"><option value="${esc(group.id)}" selected>In this header</option>${b.groups.filter(g => g.id !== group.id).map(g => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("")}<option value="loose">Unsorted</option></select><button class="btn" data-save-area="${esc(a.id)}">Save</button><button class="btn danger" data-delete-area="${esc(a.id)}" aria-label="Delete focus area">Delete</button></div></article>`).join("");
-  return `<section class="detail"><div class="detail-head"><button class="back" data-back>← All role areas</button><input class="text" id="headerTitle" value="${esc(group.title)}" aria-label="Header name"><button class="btn" data-save-header>Save header</button></div><p class="hint">Focus areas describe the work that sits beneath this core area.</p><div class="activity-grid">${areas || `<div class="empty">No focus areas yet.</div>`}</div><form class="inline-form" id="addAreaForm"><input class="text" name="title" placeholder="Add a focus area" required maxlength="240"><button class="btn primary">Add focus area</button></form></section>`;
+  for (const id of [...selectedAreas]) if (!group.activities.some(x => x.id === id)) selectedAreas.delete(id);
+  if (pendingDelete?.type === "group" && pendingDelete.id !== group.id) pendingDelete = null;
+  const areas = group.activities.map(a => `<article class="activity${selectedAreas.has(a.id) ? " selected" : ""}"><div class="area-bar"><span class="drag-handle" draggable="true" data-drag-area="${esc(a.id)}" title="Drag onto a header below to move this focus area">⠿</span><label class="area-pick"><input type="checkbox" data-pick-area="${esc(a.id)}" ${selectedAreas.has(a.id) ? "checked" : ""}> Select to move</label>${hasAssessment(a) ? `<span class="assessed" title="You have a score or notes for this focus area">✓ assessed</span>` : ""}</div><textarea class="text activity-title" data-area-title="${esc(a.id)}" rows="2" aria-label="Focus area name">${esc(a.title)}</textarea><div class="activity-tools"><select class="select" data-move-area="${esc(a.id)}" aria-label="Move focus area"><option value="${esc(group.id)}" selected>In this header</option>${b.groups.filter(g => g.id !== group.id).map(g => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("")}<option value="loose">Unsorted</option></select><button class="btn" data-save-area="${esc(a.id)}">Save</button><button class="btn danger" data-delete-area="${esc(a.id)}" aria-label="Delete focus area">Delete</button></div></article>`).join("");
+  return `<section class="detail"><div class="detail-head"><button class="back" data-back>← All role areas</button><input class="text" id="headerTitle" value="${esc(group.title)}" aria-label="Header name"><button class="btn" data-save-header>Save header</button><button class="btn danger" type="button" data-delete-header>Delete header</button></div>${deleteBanner(b, group)}<p class="hint">Focus areas describe the work that sits beneath this core area.</p>${moveStrip(b, group)}<div class="activity-grid">${areas || `<div class="empty">No focus areas yet.</div>`}</div><form class="inline-form" id="addAreaForm"><input class="text" name="title" placeholder="Add a focus area" required maxlength="240"><button class="btn primary">Add focus area</button></form></section>`;
 }
 function tableView(b) {
   if (!b?.groups.length) return `<div class="empty">Add headers to see the framework table.</div>`;
@@ -365,7 +367,7 @@ async function bind() {
       showToast("Refined copy created. Your original board is unchanged."); render();
     } catch (error) { submit.disabled = false; submit.textContent = "Generate refined copy"; showToast(error.message); }
   });
-  document.querySelectorAll("[data-open-group]").forEach(el => el.addEventListener("click", () => { activeGroupId = el.dataset.openGroup; screen = "detail"; render(); }));
+  document.querySelectorAll("[data-open-group]").forEach(el => el.addEventListener("click", () => { activeGroupId = el.dataset.openGroup; pendingDelete = null; selectedAreas.clear(); screen = "detail"; render(); }));
   document.querySelector("[data-back]")?.addEventListener("click", () => { screen = "overview"; render(); });
   document.querySelectorAll("[data-add-header]").forEach(el => el.addEventListener("click", () => { newHeaderOpen = true; render(); document.querySelector('#newHeaderForm [name="title"]')?.focus(); }));
   if (newHeaderOpen && view === "framework" && screen === "overview") {
@@ -376,7 +378,7 @@ async function bind() {
   document.querySelector("[data-save-header]")?.addEventListener("click", async () => { const group = board().groups.find(g => g.id === activeGroupId); if (!group) return; group.title = document.querySelector("#headerTitle").value.trim() || group.title; await save(); render(); });
   document.querySelector("#addAreaForm")?.addEventListener("submit", async e => { e.preventDefault(); const title = String(new FormData(e.target).get("title") || "").trim(); if (!title) return; const group = board().groups.find(g => g.id === activeGroupId); group.activities.push({ id: makeId(), title, group: group.id, notes: {} }); await save(); render(); });
   document.querySelectorAll("[data-save-area]").forEach(el => el.addEventListener("click", async () => { const area = findArea(el.dataset.saveArea); const input = document.querySelector(`[data-area-title="${CSS.escape(el.dataset.saveArea)}"]`); if (area && input) area.title = input.value.trim() || area.title; await save(); render(); }));
-  document.querySelectorAll("[data-delete-area]").forEach(el => el.addEventListener("click", async () => { const id = el.dataset.deleteArea; const b = board(); for (const g of b.groups) g.activities = g.activities.filter(a => a.id !== id); b.loose = b.loose.filter(a => a.id !== id); await save(); render(); }));
+  document.querySelectorAll("[data-delete-area]").forEach(el => el.addEventListener("click", () => requestDeleteArea(el.dataset.deleteArea)));
   document.querySelectorAll("[data-move-area]").forEach(el => el.addEventListener("change", async () => { const area = findArea(el.dataset.moveArea); if (area) moveArea(area, el.value); await save(); render(); }));
   document.querySelectorAll("[data-score][data-area]").forEach(el => el.addEventListener("click", async () => { captureNotes(); const area = findArea(el.dataset.area); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.score }; await save(); render(); }));
   document.querySelectorAll("[data-save-reflection]").forEach(el => el.addEventListener("click", async () => { const area = findArea(el.dataset.saveReflection); if (!area) return; const card = el.closest(".assessment-card"); area.notes = { ...(area.notes || {}), today: card.querySelector('[data-note="today"]').value, done: card.querySelector('[data-note="done"]').value, gap: card.querySelector('[data-note="gap"]').value }; await save(); }));
@@ -1229,22 +1231,6 @@ document.addEventListener("click", async event => {
   }
 });
 
-// "Manager" in a title doesn't always mean a team of direct reports; let the user say which it is.
-document.addEventListener("click", async event => {
-  if (!event.target.closest?.("[data-toggle-people]")) return;
-  const b = board(); if (!b) return;
-  b.managesPeople = !b.managesPeople;
-  let note = "";
-  if (b.managesPeople) note = "Marked as managing people. A People Management & Leadership header has been added.";
-  else {
-    const worked = a => a.notes && (a.notes.score || a.notes.today || a.notes.done || a.notes.gap);
-    const people = b.groups.filter(g => g.title === "People Management & Leadership");
-    const empty = people.filter(g => !g.activities.some(worked));
-    b.groups = b.groups.filter(g => !empty.includes(g));
-    note = people.length > empty.length ? "Marked as not managing people. The People Management header has scores or notes, so it was kept; delete it if you don’t need it." : "Marked as not managing people. The People Management header was removed.";
-  }
-  await save(); normalize(); showToast(note); render();
-});
 
 // ---- Board toolbar: icon buttons with hover / focus tooltips ----
 const TOOL_ICONS = {
@@ -1259,8 +1245,119 @@ function toolButton(icon, tip, attrs = "", on = false) {
 }
 function boardTools(b) {
   const shared = myPublished[b.id];
-  return `<div class="board-tools" role="toolbar" aria-label="Board tools">${toolButton("header", "Add a header", "data-add-header")}${toolButton("refine", "Refine with AI: make a new, improved copy of this board", "data-refine-toggle")}${toolButton("people", b.managesPeople ? "Manages people: Yes. Click to change to No (no People Management header)" : "Manages people: No. Click to change to Yes (adds a People Management header)", "data-toggle-people", !!b.managesPeople)}${toolButton("share", shared ? "Shared publicly in " + shared.category + ". Click to update or stop sharing" : "Share this board publicly", "data-share-toggle", !!shared)}${toolButton("export", "Export this map (print or save as PDF)", 'data-export="map"')}</div>`;
+  return `<div class="board-tools" role="toolbar" aria-label="Board tools">${toolButton("header", "Add a header", "data-add-header")}${toolButton("refine", "Refine with AI: make a new, improved copy of this board", "data-refine-toggle")}${toolButton("share", shared ? "Shared publicly in " + shared.category + ". Click to update or stop sharing" : "Share this board publicly", "data-share-toggle", !!shared)}${toolButton("export", "Export this map (print or save as PDF)", 'data-export="map"')}</div>`;
 }
+
+// ---- Editing headers and focus areas: safe deletes and easy moves ----
+var selectedAreas = new Set(), pendingDelete = null, dragIds = [];
+const MOVE_HINT = "Tick focus areas, then click a header below to move them there. Or drag the ⠿ handle onto a header.";
+const hasAssessment = a => !!(a?.notes && (a.notes.score || String(a.notes.today || "").trim() || String(a.notes.done || "").trim() || String(a.notes.gap || "").trim()));
+function assessmentNote(a) {
+  const parts = [];
+  if (a.notes?.score) parts.push(`a score of ${a.notes.score}/5`);
+  const n = ["today", "done", "gap"].filter(k => String(a.notes?.[k] || "").trim()).length;
+  if (n) parts.push(`${n} written note${n === 1 ? "" : "s"}`);
+  return parts.join(" and ");
+}
+function deleteBanner(b, group) {
+  if (!pendingDelete) return "";
+  if (pendingDelete.type === "area") {
+    const a = findArea(pendingDelete.id);
+    if (!a) return "";
+    return `<div class="detail confirm-banner" role="alert"><p><b>Delete “${esc(a.title)}”?</b> Your self-assessment for it includes ${esc(assessmentNote(a))}. Deleting it removes that permanently.</p><div class="actions"><button type="button" class="btn danger" data-confirm-delete-area>Delete anyway</button><button type="button" class="btn" data-cancel-pending>Keep it</button></div><p class="hint">Not sure? Keep it and move it to another header instead.</p></div>`;
+  }
+  const n = group.activities.length, assessed = group.activities.filter(hasAssessment).length;
+  const targets = b.groups.filter(g => g.id !== group.id).map(g => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("") + `<option value="loose">Unsorted</option>`;
+  const lost = assessed ? ` ${assessed} of them already ${assessed === 1 ? "has" : "have"} self-assessment scores or notes, which would be lost.` : "";
+  return `<div class="detail confirm-banner" role="alert"><p><b>Delete the header “${esc(group.title)}”?</b> It contains ${n} focus area${n === 1 ? "" : "s"}.${lost}</p><div class="actions"><button type="button" class="btn danger" data-confirm-delete-group="all">Delete header and ${n === 1 ? "its focus area" : "all " + n + " focus areas"}</button><button type="button" class="btn" data-cancel-pending>Cancel</button></div><div class="inline-form"><label class="label" for="keepTarget">Or keep the focus areas, with their scores and notes, and move them to</label><select id="keepTarget" class="select">${targets}</select><button type="button" class="btn" data-confirm-delete-group="keep">Delete header, keep focus areas</button></div></div>`;
+}
+function moveStrip(b, group) {
+  const chips = b.groups.map((g, i) => g.id === group.id ? "" : `<button type="button" class="move-chip" data-move-to="${esc(g.id)}" data-style="${hexColors(i, b.groups.length)}">${esc(g.title)}</button>`).join("");
+  return `<div class="move-strip"><div class="hint" id="moveHint">${MOVE_HINT}</div><div class="chips">${chips}<button type="button" class="move-chip unsorted" data-move-to="loose">Unsorted</button></div></div>`;
+}
+function refreshMoveBar() {
+  const n = selectedAreas.size;
+  document.querySelectorAll(".move-chip").forEach(c => c.classList.toggle("ready", n > 0));
+  const hint = document.querySelector("#moveHint");
+  if (hint) hint.textContent = n ? `${n} selected. Click a header below to move ${n === 1 ? "it" : "them"} there.` : MOVE_HINT;
+}
+async function moveAreas(ids, to) {
+  const b = board(); let count = 0;
+  for (const id of ids) { const area = findArea(id); if (area) { moveArea(area, to); count++; } }
+  selectedAreas.clear();
+  if (!count) return;
+  const name = to === "loose" ? "Unsorted" : b.groups.find(g => g.id === to)?.title || "the header";
+  await save(); normalize();
+  showToast(`Moved ${count} focus area${count === 1 ? "" : "s"} to “${name}”. Scores and notes moved with ${count === 1 ? "it" : "them"}.`);
+  render();
+}
+async function deleteArea(id) {
+  const b = board();
+  for (const g of b.groups) g.activities = g.activities.filter(a => a.id !== id);
+  b.loose = b.loose.filter(a => a.id !== id);
+  selectedAreas.delete(id); pendingDelete = null;
+  await save(); render();
+}
+async function requestDeleteArea(id) {
+  const a = findArea(id);
+  if (a && hasAssessment(a)) { pendingDelete = { type: "area", id }; render(); document.querySelector(".confirm-banner")?.scrollIntoView({ block: "nearest" }); }
+  else await deleteArea(id);
+}
+async function removeGroup(id, mode, target) {
+  const b = board(), group = b.groups.find(g => g.id === id);
+  if (!group) return;
+  if (mode === "keep") for (const a of [...group.activities]) moveArea(a, target);
+  b.groups = b.groups.filter(g => g.id !== id);
+  selectedAreas.clear(); pendingDelete = null; activeGroupId = null; screen = "overview";
+  await save(); normalize();
+  showToast(mode === "keep" ? "Header deleted. Its focus areas were kept." : "Header deleted.");
+  render();
+}
+document.addEventListener("change", event => {
+  const box = event.target.closest?.("[data-pick-area]");
+  if (!box) return;
+  if (box.checked) selectedAreas.add(box.dataset.pickArea); else selectedAreas.delete(box.dataset.pickArea);
+  box.closest(".activity")?.classList.toggle("selected", box.checked);
+  refreshMoveBar();
+});
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const chip = t.closest?.("[data-move-to]");
+  if (chip) {
+    if (!selectedAreas.size) { showToast("Tick one or more focus areas first, or drag one onto a header."); return; }
+    await moveAreas([...selectedAreas], chip.dataset.moveTo); return;
+  }
+  if (t.closest?.("[data-delete-header]")) {
+    const group = board()?.groups.find(g => g.id === activeGroupId);
+    if (!group) return;
+    if (!group.activities.length) { await removeGroup(group.id, "all"); return; }
+    pendingDelete = { type: "group", id: group.id }; render();
+    document.querySelector(".confirm-banner")?.scrollIntoView({ block: "nearest" }); return;
+  }
+  if (t.closest?.("[data-confirm-delete-area]")) { if (pendingDelete?.type === "area") await deleteArea(pendingDelete.id); return; }
+  const confirmGroup = t.closest?.("[data-confirm-delete-group]");
+  if (confirmGroup && pendingDelete?.type === "group") { await removeGroup(pendingDelete.id, confirmGroup.dataset.confirmDeleteGroup, document.querySelector("#keepTarget")?.value || "loose"); return; }
+  if (t.closest?.("[data-cancel-pending]")) { pendingDelete = null; render(); }
+});
+document.addEventListener("dragstart", event => {
+  const handle = event.target.closest?.("[data-drag-area]");
+  if (!handle) return;
+  const id = handle.dataset.dragArea;
+  dragIds = selectedAreas.has(id) ? [...selectedAreas] : [id];
+  event.dataTransfer.setData("text/plain", id); event.dataTransfer.effectAllowed = "move";
+  document.querySelectorAll(".move-chip").forEach(c => c.classList.add("ready"));
+});
+document.addEventListener("dragend", () => { document.querySelectorAll(".move-chip").forEach(c => c.classList.remove("over")); refreshMoveBar(); });
+document.addEventListener("dragover", event => { const chip = event.target.closest?.(".move-chip"); if (!chip) return; event.preventDefault(); chip.classList.add("over"); });
+document.addEventListener("dragleave", event => { event.target.closest?.(".move-chip")?.classList.remove("over"); });
+document.addEventListener("drop", async event => {
+  const chip = event.target.closest?.(".move-chip");
+  if (!chip) return;
+  event.preventDefault();
+  const ids = dragIds.length ? dragIds : [event.dataTransfer.getData("text/plain")];
+  dragIds = [];
+  await moveAreas(ids, chip.dataset.moveTo);
+});
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
