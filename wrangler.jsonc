@@ -14,6 +14,6 @@
   ],
   "ai": { "binding": "AI" },
   "send_email": [{ "name": "EMAIL" }],
-  "vars": { "ANTHROPIC_MODEL": "anthropic/claude-sonnet-5.5", "EMAIL_FROM": "" },
+  "vars": { "ANTHROPIC_MODEL": "anthropic/claude-sonnet-5.5", "EMAIL_FROM": "hive@mjenkins.me.cloudflare.dev" },
   "observability": { "enabled": true }
 }
