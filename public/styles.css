@@ -182,3 +182,11 @@
 .admin-section{margin-bottom:24px}.admin-editor .label{display:grid;gap:4px;max-width:520px}.ae-row{margin:4px 0}.ae-row .text{flex:1;min-width:200px}
 .admin-editor .admin-group .inline-form .text{flex:1;font-weight:700}
 .admin-board .actions{margin:10px 0 4px}
+.board-tools{display:flex;gap:4px;padding:4px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.icon-btn{position:relative;display:grid;place-items:center;width:38px;height:38px;border:0;border-radius:9px;background:transparent;color:var(--muted);transition:.15s}
+.icon-btn:hover,.icon-btn:focus-visible{background:var(--peach);color:#9c4c16}
+.icon-btn.on{background:#fdd9a8;color:#6b3a00}
+.icon-btn::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);right:0;z-index:30;width:max-content;max-width:min(260px,70vw);padding:6px 10px;border-radius:8px;background:#32170f;color:#fff;font-size:12px;font-weight:500;line-height:1.35;text-align:left;white-space:normal;pointer-events:none;opacity:0;transform:translateY(-3px);transition:opacity .12s,transform .12s}
+.icon-btn:hover::after,.icon-btn:focus-visible::after{opacity:1;transform:none}
+.selector .btn.primary{margin-left:auto}
+@media (max-width:700px){.selector .btn.primary{margin-left:0}}
