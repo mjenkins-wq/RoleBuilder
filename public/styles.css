@@ -304,3 +304,12 @@
 .lic{display:block;white-space:nowrap;font-size:13px}
 .access-cell{min-width:110px}
 .notify-box{margin-left:auto}
+
+.iv-block{margin-bottom:4px}.iv-who{display:grid;grid-template-columns:1fr;gap:6px;margin:0 0 10px 40px}.kind-tag{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.driver-box{background:var(--peach);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0 14px}
+.rchip.pick{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.extras{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin:8px 0}.extra-row{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--surface)}.extra-row small{display:block;color:var(--muted);font-weight:400}
+.extra-add{display:flex;gap:8px;margin-top:8px}.extra-add .text{flex:1}
+.trait-row td:first-child{background:var(--peach)}
+.team-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:6px 0}.team-row>div:first-child{min-width:220px}.team-row small{display:block;color:var(--muted)}.team-row .rchips{margin:0}
+tr.mine td{background:var(--peach)}

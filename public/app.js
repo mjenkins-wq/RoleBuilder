@@ -1937,40 +1937,79 @@ document.addEventListener("click", async event => {
 
 
 // ---- Recruit: a guided wizard that turns a job board into an interview plan ----
-var rPlans = null, rPlan = null, rStep = 1, rSaved = false, rBusy = {};
-const R_STEPS = [["Role", "Choose the job board"], ["Process", "Interviews and timing"], ["Coverage", "Who assesses what"], ["Questions", "Plan each interview"], ["Review", "Check and export"]];
+var rPlans = null, rPlan = null, rStep = 1, rSaved = false, rBusy = {}, rShared = null, rReadOnly = false;
+const R_STEPS = [["Role", "Choose the job board"], ["Process", "Interviews and timing"], ["Coverage", "Who assesses what"], ["Questions", "Plan each interview"], ["Review", "Team and briefing"]];
 const R_FORMATS = ["Phone screen", "Video call", "On-site", "Panel", "Presentation or case", "Technical exercise"];
 const R_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120];
 const R_SKILLS = "__skills";
-const R_TYPES = [["behavioural", "Behavioural"], ["situational", "Situational"], ["technical", "Technical"]];
-const R_PROCESS = {
-  1: [["Structured interview", "Video call", 60]],
-  2: [["Recruiter screen", "Phone screen", 30], ["Hiring manager interview", "Video call", 60]],
-  3: [["Recruiter screen", "Phone screen", 30], ["Hiring manager interview", "Video call", 60], ["Panel interview", "Panel", 60]],
-  4: [["Recruiter screen", "Phone screen", 30], ["Hiring manager interview", "Video call", 60], ["Functional deep dive", "Video call", 60], ["Cross-functional and values interview", "Panel", 45]],
-  5: [["Recruiter screen", "Phone screen", 30], ["Hiring manager interview", "Video call", 60], ["Functional deep dive", "Video call", 60], ["Presentation or case", "Presentation or case", 60], ["Leadership conversation", "Video call", 45]]
+const R_TYPES = [["behavioural", "Behavioural"], ["situational", "Situational"], ["technical", "Technical"], ["motivational", "Motivation and values"]];
+const R_KINDS = {
+  recruiter: ["Recruiter screen", "Phone screen", 30], hiring: ["Hiring manager interview", "Video call", 60],
+  technical: ["Technical or functional deep dive", "Video call", 60], cross: ["Cross-functional stakeholder interview", "Panel", 45],
+  presentation: ["Presentation or case", "Presentation or case", 60], leadership: ["Leadership conversation", "Video call", 45],
+  exec: ["Executive interview: motivation and vision", "Video call", 45], general: ["Interview", "Video call", 45]
 };
+const R_KIND_LABEL = { recruiter: "Recruiter screen", hiring: "Hiring manager", technical: "Technical depth", cross: "Cross-functional", presentation: "Presentation or case", leadership: "Leadership", exec: "Executive", general: "General" };
+const R_DRIVERS = [["leadership", "More leadership and executive conversations"], ["technical", "More technical or functional depth"], ["cross", "Cross-functional stakeholders need to meet them"], ["presentation", "A presentation or case study"], ["seniority", "The seniority or risk of the role"]];
+// The first interview is always a recruiter screen; the last ones are with leaders when there are enough stages.
+function rBuildProcess(n, drivers) {
+  const d = new Set(drivers || []);
+  const out = [R_KINDS.recruiter].map(x => ({ kind: "recruiter", name: x[0], format: x[1], minutes: x[2] }));
+  const add = kind => { const x = R_KINDS[kind]; out.push({ kind, name: x[0], format: x[1], minutes: x[2] }); };
+  if (n >= 2) add("hiring");
+  const slots = Math.max(0, n - 2);
+  let leaders = slots >= 1 ? (slots >= 4 && d.has("leadership") ? 2 : 1) : 0;
+  if (leaders === 2 && slots >= 5 && d.has("leadership") && d.has("seniority")) leaders = 2;
+  const mids = slots - leaders;
+  const wanted = ["technical", "cross", "presentation"].filter(k => !d.size || d.has(k));
+  const order = wanted.length ? wanted : ["technical", "cross", "presentation"];
+  const counts = {};
+  for (let i = 0; i < mids; i++) {
+    const kind = order[i % order.length]; counts[kind] = (counts[kind] || 0) + 1;
+    add(kind);
+    if (counts[kind] > 1) out[out.length - 1].name += " " + counts[kind];
+  }
+  for (let i = 0; i < leaders; i++) add(i === leaders - 1 && leaders > 1 ? "exec" : "leadership");
+  return out.slice(0, n);
+}
 const rCount = minutes => Math.max(1, Math.min(10, Math.floor((minutes - 10) / 10)));
+const R_EXTRAS = [
+  ["x-screen", "Role fit and logistics", "Headline experience, location, availability, compensation expectations and interest in the role.", true],
+  ["x-motivation", "Motivation and drive", "What energises them, why this role and why now, and what they want from their next step.", true],
+  ["x-values", "Values and culture fit", "Whether their values and working style match how the team and company operate.", true],
+  ["x-leadership", "Leadership presence and influence", "How they inspire, influence and bring others with them, including senior stakeholders.", true],
+  ["x-strategic", "Strategic thinking and judgement", "Seeing the bigger picture, weighing trade-offs and deciding well under ambiguity.", true],
+  ["x-collab", "Collaboration style and personality", "How they work with others, communicate and handle disagreement.", true],
+  ["x-resilience", "Resilience and learning agility", "How they respond to setbacks, feedback and change, and how quickly they learn.", false]
+];
+const R_EXTRA_PLACE = { "x-screen": ["recruiter"], "x-motivation": ["recruiter", "leadership", "exec"], "x-values": ["hiring", "cross", "exec", "leadership"], "x-leadership": ["leadership", "exec"], "x-strategic": ["leadership", "exec"], "x-collab": ["hiring", "cross", "technical"], "x-resilience": ["hiring", "exec", "leadership"] };
+const rDefaultExtras = () => R_EXTRAS.map(([id, title, description, on]) => ({ id, title, description, on }));
+function rNormalizePlan() {
+  rPlan.extras = rPlan.extras?.length ? rPlan.extras : rDefaultExtras();
+  rPlan.drivers = rPlan.drivers || []; rPlan.team = rPlan.team || [];
+  for (const i of rPlan.interviews) { i.kind = i.kind || "general"; i.interviewer = i.interviewer || ""; }
+}
 function newRPlan() {
-  rPlan = { id: crypto.randomUUID(), name: "", role: "", context: "", boardId: "", headers: [], skills: [], interviews: [], step: 1 };
-  rStep = 1; rSaved = false;
+  rPlan = { id: crypto.randomUUID(), name: "", role: "", context: "", boardId: "", headers: [], skills: [], drivers: [], driversNote: "", extras: rDefaultExtras(), briefingWhen: "", briefingNotes: "", team: [], interviews: [], step: 1 };
+  rStep = 1; rSaved = false; rReadOnly = false;
 }
-function makeInterview(name, format, minutes) {
-  return { id: makeId(), name, format, minutes, count: rCount(minutes), focus: [], questions: [] };
+function makeInterview(kind, name, format, minutes) {
+  return { id: makeId(), kind, interviewer: "", name, format, minutes, count: rCount(minutes), focus: [], questions: [] };
 }
-function rSetInterviewCount(n) {
-  const list = rPlan.interviews;
-  while (list.length < n) { const d = (R_PROCESS[Math.min(n, 5)] || [])[list.length]; list.push(d ? makeInterview(...d) : makeInterview(`Interview ${list.length + 1}`, "Video call", 45)); }
-  if (list.length > n) list.length = n;
-}
-function rSuggestProcess(n) {
-  const preset = R_PROCESS[Math.min(n, 5)];
+// Re-plan the whole process for n interviews: names, timings, stage types and who assesses what.
+function rReplan(n) {
   const old = rPlan.interviews;
-  rPlan.interviews = Array.from({ length: n }, (_, i) => {
-    const d = preset[i] || [`Interview ${i + 1}`, "Video call", 45];
+  const before = new Map(old.map(i => [i.id, i.kind + "|" + i.focus.join(",")]));
+  rPlan.interviews = rBuildProcess(n, rPlan.drivers).map((d, i) => {
     const keep = old[i];
-    return keep ? { ...keep, name: d[0], format: d[1], minutes: d[2], count: rCount(d[2]) } : makeInterview(...d);
+    return { id: keep?.id || makeId(), kind: d.kind, interviewer: keep?.interviewer || "", name: d.name, format: d.format, minutes: d.minutes, count: rCount(d.minutes), focus: [], questions: keep?.questions || [] };
   });
+  rAutoBalance();
+  let cleared = 0;
+  for (const iv of rPlan.interviews) {
+    if (before.get(iv.id) !== iv.kind + "|" + iv.focus.join(",") && iv.questions.length) { cleared++; iv.questions = []; }
+  }
+  return cleared;
 }
 function rApplyBoard(boardId) {
   const b = state.boards.find(x => x.id === boardId);
@@ -1982,25 +2021,49 @@ function rApplyBoard(boardId) {
   if (!rPlan.name || rPlan.name.endsWith(" interview plan")) rPlan.name = `${b.role} interview plan`;
   if (changed) for (const i of rPlan.interviews) { i.focus = []; i.questions = []; }
 }
+function rPlaceExtra(x) {
+  const list = rPlan.interviews;
+  if (!list.length) return;
+  const kinds = R_EXTRA_PLACE[x.id] || [];
+  let idx = list.map((iv, k) => kinds.includes(iv.kind) ? k : -1).filter(k => k >= 0);
+  if (!idx.length) idx = [list.length - 1];
+  for (const k of idx) if (!list[k].focus.includes(x.id)) list[k].focus.push(x.id);
+}
 function rAutoBalance() {
   const list = rPlan.interviews;
   if (!list.length) return;
   list.forEach(i => { i.focus = []; });
+  const lead = list.map((iv, k) => ["leadership", "exec"].includes(iv.kind) ? k : -1).filter(k => k >= 0);
+  let pool = list.map((iv, k) => ["recruiter", "leadership", "exec"].includes(iv.kind) ? -1 : k).filter(k => k >= 0);
+  if (!pool.length) pool = list.map((iv, k) => iv.kind === "recruiter" ? -1 : k).filter(k => k >= 0);
+  if (!pool.length) pool = list.map((_, k) => k);
   const load = new Array(list.length).fill(0);
+  const strategic = /strateg|leader|people|plan|vision|stakeholder|executive|business|influence/i;
+  const rest = [];
+  let leadTaken = 0;
   for (const h of [...rPlan.headers].sort((a, b) => b.areas.length - a.areas.length)) {
+    if (lead.length && leadTaken < lead.length * 2 && strategic.test(h.title)) {
+      const k = lead.reduce((best, c) => load[c] < load[best] ? c : best, lead[0]);
+      list[k].focus.push(h.id); load[k] += Math.max(1, h.areas.length); leadTaken++;
+    } else rest.push(h);
+  }
+  for (const h of rest) {
     const weight = Math.max(1, h.areas.length);
-    let best = 0, bestScore = Infinity;
-    list.forEach((i, k) => { const s = (load[k] + weight) / i.minutes; if (s < bestScore) { bestScore = s; best = k; } });
+    let best = pool[0], bestScore = Infinity;
+    for (const k of pool) { const s = (load[k] + weight) / list[k].minutes; if (s < bestScore) { bestScore = s; best = k; } }
     list[best].focus.push(h.id); load[best] += weight;
   }
-  if (rPlan.skills.length) list.forEach(i => { if (i.minutes >= 45 || list.length === 1) i.focus.push(R_SKILLS); });
+  if (rPlan.skills.length) list.forEach(i => { if (i.kind !== "recruiter" && (i.minutes >= 45 || list.length === 1)) i.focus.push(R_SKILLS); });
+  for (const x of rPlan.extras.filter(e => e.on)) rPlaceExtra(x);
 }
 function rCompetencies(iv) {
   const out = [];
   for (const id of iv.focus) {
     if (id === R_SKILLS) { if (rPlan.skills.length) out.push({ title: "Top skills", focusAreas: rPlan.skills }); continue; }
     const h = rPlan.headers.find(x => x.id === id);
-    if (h) out.push({ title: h.title, focusAreas: h.areas });
+    if (h) { out.push({ title: h.title, focusAreas: h.areas }); continue; }
+    const x = rPlan.extras.find(e => e.id === id && e.on);
+    if (x) out.push({ title: x.title, focusAreas: [x.description || x.title], trait: true });
   }
   return out;
 }
@@ -2008,35 +2071,59 @@ function rUncovered() {
   const covered = new Set(rPlan.interviews.flatMap(i => i.focus));
   const missing = rPlan.headers.filter(h => !covered.has(h.id)).map(h => h.title);
   if (rPlan.skills.length && !covered.has(R_SKILLS)) missing.push("Top skills");
+  for (const x of rPlan.extras.filter(e => e.on)) if (!covered.has(x.id)) missing.push(x.title);
   return missing;
 }
 function rMaxStep() { return !rPlan?.boardId ? 1 : !rPlan.interviews.length ? 2 : 5; }
+function rHours(minutes) { return (minutes / 60).toFixed(1); }
+async function loadRShared() {
+  try { rShared = (await api("/api/recruit/shared")).plans; } catch { rShared = rShared || []; }
+}
 async function loadRPlans() {
+  rReadOnly = false;
+  await loadRShared();
   if (!features.recruit) return;
   try { rPlans = (await api("/api/recruit/plans")).plans; } catch (error) { showToast(error.message); rPlans = rPlans || []; }
 }
 async function openRPlan(id, step) {
   try {
-    rPlan = (await api("/api/recruit/plan/" + encodeURIComponent(id))).plan; rSaved = true;
+    rPlan = (await api("/api/recruit/plan/" + encodeURIComponent(id))).plan; rSaved = true; rReadOnly = false; rNormalizePlan();
     const n = parseInt(step, 10);
     rStep = Math.min(rMaxStep(), Math.max(1, Number.isInteger(n) ? n : rPlan.step || 1));
   } catch (error) { showToast(error.message); rPlan = null; }
 }
+async function openSharedPlan(owner, id) {
+  try { rPlan = (await api(`/api/recruit/shared/${encodeURIComponent(owner)}/${encodeURIComponent(id)}`)).plan; rReadOnly = true; rSaved = false; rNormalizePlan(); }
+  catch (error) { showToast(error.message); rPlan = null; await loadRShared(); }
+}
 async function saveRPlan(quiet) {
   rPlan.step = rStep;
   const r = await api("/api/recruit/save", { method: "POST", body: JSON.stringify({ plan: rPlan }) });
-  rPlan = r.plan; rSaved = true; rPlans = null;
+  rPlan = { ...r.plan, ownerName: undefined }; rSaved = true; rPlans = null; rNormalizePlan();
   if (!quiet) showToast("Interview plan saved.");
 }
 function recruitHeader() {
-  return `<header class="top hub-top"><div><div class="eyebrow">Recruit</div><h1 class="title">Plan a structured interview process</h1><p class="sub">Turn a job board into an interview framework. Choose how many interviews, how long each lasts, which competencies each one covers, and get key questions and a scorecard for every interview.</p></div></header>`;
+  return `<header class="top hub-top"><div><div class="eyebrow">Recruit</div><h1 class="title">Plan a structured interview process</h1><p class="sub">Turn a job board into an interview framework: the stages, who assesses what, key questions and scorecards, and a briefing pack for your hiring team.</p></div></header>`;
+}
+function rSharedCards() {
+  if (!rShared?.length) return "";
+  return `<section><div class="section-head"><div><h2>Shared with me</h2><p class="hint">Interview plans where you are on the hiring team. Read-only.</p></div></div><div class="group-grid">${rShared.map(p => `<article class="group-card"><div class="eyebrow">${esc(p.role)}</div><h3>${esc(p.name)}</h3><p class="hint">Shared by ${esc(p.owner)} · ${plural(p.interviews, "interview")}${p.briefingWhen ? `<br>Briefing call: ${esc(p.briefingWhen)}` : ""}</p><div class="actions"><button type="button" class="btn primary" data-r-shared-open="${esc(p.id)}" data-r-owner="${esc(p.ownerSubject)}">Open briefing</button></div></article>`).join("")}</div></section>`;
+}
+function rSharedView() {
+  const me = String(profile?.email || "").toLowerCase();
+  const entry = rPlan.team.find(t => t.email === me);
+  const mine = rPlan.interviews.filter(i => entry?.interviewIds?.length && entry.interviewIds.includes(i.id));
+  const total = rPlan.interviews.reduce((n, i) => n + i.minutes, 0);
+  const rows = rPlan.interviews.map((iv, i) => `<tr class="${mine.includes(iv) ? "mine" : ""}"><td>${i + 1}</td><td><b>${esc(iv.name)}</b>${mine.includes(iv) ? " <small>(you)</small>" : ""}</td><td>${esc(iv.interviewer || "—")}</td><td>${esc(iv.format)}, ${iv.minutes} min</td><td>${rCompetencies(iv).map(c => esc(c.title)).join(", ") || "—"}</td></tr>`).join("");
+  return `<section><button class="back" type="button" data-r-list>← Back to Recruit</button><div class="section-head"><div><div class="eyebrow">Hiring team briefing · shared by ${esc(rPlan.ownerName || "a colleague")}</div><h2>${esc(rPlan.name)}</h2><p class="hint">${esc(rPlan.role)} · ${plural(rPlan.interviews.length, "interview")} · ${total} minutes of candidate time${rPlan.briefingWhen ? ` · Briefing call: <b>${esc(rPlan.briefingWhen)}</b>` : ""}</p></div></div><div class="detail">${rPlan.briefingNotes ? `<h3>Notes for the hiring team</h3><p>${esc(rPlan.briefingNotes).replace(/\n/g, "<br>")}</p>` : ""}<h3>The process</h3><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>#</th><th>Interview</th><th>Interviewer</th><th>Format</th><th>Competencies assessed</th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions"><button type="button" class="btn primary" data-r-print="briefing">⇩ Print the briefing</button>${mine.length ? `<button type="button" class="btn" data-r-print="mine">⇩ Print my guides and scorecards</button>` : ""}<button type="button" class="btn" data-r-print="all">⇩ Print the full interview pack</button></div><p class="hint">This is a read-only copy. Use the printed guide and scorecard to record evidence and ratings.</p></div></section>`;
 }
 function recruitView() {
-  if (!features.recruit) return lockedPage("Recruit", "Recruit turns a job board into a guided interview process: stages, timings, competency coverage, questions and scorecards.");
+  if (rPlan && rReadOnly) return rSharedView();
+  if (!features.recruit) return rSharedCards() + lockedPage("Recruit", "Recruit turns a job board into a guided interview process: stages, timings, competency coverage, questions, scorecards and a hiring team briefing.");
   if (!rPlan) {
     if (!rPlans) return `<div class="empty">Loading your interview plans…</div>`;
-    const cards = rPlans.map(p => `<article class="group-card"><div class="eyebrow">${esc(p.role || "Interview plan")}</div><h3>${esc(p.name)}</h3><p class="hint">${plural(p.interviews, "interview")} · ${p.minutes} min in total · ${plural(p.questions, "question")}<br>Updated ${esc(timeAgo(p.updatedAt))}</p><div class="actions"><button type="button" class="btn primary" data-r-open="${esc(p.id)}">Open</button><button type="button" class="btn danger" data-r-delete="${esc(p.id)}">Delete</button></div></article>`).join("");
-    return `<section><div class="section-head"><div><h2>Your interview plans</h2></div><div class="actions"><button type="button" class="btn primary" data-r-new>＋ New interview plan</button></div></div>${cards ? `<div class="group-grid">${cards}</div>` : `<div class="empty">No interview plans yet. Start one from a job board you have built in My Hive.</div>`}</section>`;
+    const cards = rPlans.map(p => `<article class="group-card"><div class="eyebrow">${esc(p.role || "Interview plan")}</div><h3>${esc(p.name)}</h3><p class="hint">${plural(p.interviews, "interview")} · ${p.minutes} min in total · ${plural(p.questions, "question")}${p.team ? ` · ${plural(p.team, "team member")}` : ""}<br>Updated ${esc(timeAgo(p.updatedAt))}</p><div class="actions"><button type="button" class="btn primary" data-r-open="${esc(p.id)}">Open</button><button type="button" class="btn danger" data-r-delete="${esc(p.id)}">Delete</button></div></article>`).join("");
+    return `<section><div class="section-head"><div><h2>Your interview plans</h2></div><div class="actions"><button type="button" class="btn primary" data-r-new>＋ New interview plan</button></div></div>${cards ? `<div class="group-grid">${cards}</div>` : `<div class="empty">No interview plans yet. Start one from a job board you have built in My Hive.</div>`}</section>${rSharedCards()}`;
   }
   const max = rMaxStep();
   const steps = R_STEPS.map(([name, sub], i) => `<button type="button" class="wstep ${rStep === i + 1 ? "active" : ""} ${i + 1 < rStep ? "done" : ""}" data-r-step="${i + 1}" ${i + 1 > max ? "disabled" : ""}><span class="wnum">${i + 1}</span><span><b>${name}</b><small>${sub}</small></span></button>`).join("");
@@ -2051,25 +2138,29 @@ function rStep1() {
   return `<div class="detail"><h3>Which role are you hiring for?</h3><p class="hint">Hive uses the board's headers, focus areas and top skills as the competencies to interview against. Build or generate the board in My Hive first, then pick it here.</p>${boards.length ? `<label class="label" for="rBoard">Job board</label><select class="text" id="rBoard" data-r-board><option value="">— Choose a board —</option>${options}</select>` : `<div class="empty">You don't have any boards yet. Create one in My Hive first.</div>`}${chips ? `<p class="hint">Competency areas that will be covered:</p><div class="rchips">${chips}${rPlan.skills.length ? `<span class="rchip">Top skills <small>${rPlan.skills.length}</small></span>` : ""}</div>` : ""}<label class="label" for="rName">Name this plan</label><input class="text" id="rName" data-r-field="name" maxlength="100" value="${esc(rPlan.name)}" placeholder="e.g. Senior Partner Manager, Q3 hire"><label class="label" for="rContext">Anything else that matters? (optional)</label><textarea class="text" id="rContext" data-r-field="context" rows="3" maxlength="3000" placeholder="Level, location, team context, must-haves, what the last hire lacked…">${esc(rPlan.context)}</textarea></div>`;
 }
 function rStep2() {
-  const total = rPlan.interviews.reduce((n, i) => n + i.minutes, 0);
-  const counts = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" class="chip-btn ${rPlan.interviews.length === n ? "active" : ""}" data-r-count="${n}">${n}</button>`).join("");
+  const n = rPlan.interviews.length;
+  const total = rPlan.interviews.reduce((s, i) => s + i.minutes, 0);
+  const counts = [2, 3, 4, 5, 6, 7, 8].map(c => `<button type="button" class="chip-btn ${n === c ? "active" : ""}" data-r-count="${c}">${c}</button>`).join("");
   const rows = rPlan.interviews.map((iv, idx) => {
     const formats = R_FORMATS.includes(iv.format) ? R_FORMATS : [...R_FORMATS, iv.format];
     const mins = R_MINUTES.includes(iv.minutes) ? R_MINUTES : [...R_MINUTES, iv.minutes].sort((a, b) => a - b);
-    return `<div class="iv-row"><span class="iv-num">${idx + 1}</span><input class="text" data-r-iv="${esc(iv.id)}" data-r-prop="name" maxlength="80" value="${esc(iv.name)}" aria-label="Interview ${idx + 1} name"><select class="text" data-r-iv="${esc(iv.id)}" data-r-prop="format" aria-label="Format">${formats.map(f => `<option ${f === iv.format ? "selected" : ""}>${esc(f)}</option>`).join("")}</select><select class="text" data-r-iv="${esc(iv.id)}" data-r-prop="minutes" aria-label="Minutes">${mins.map(m => `<option value="${m}" ${m === iv.minutes ? "selected" : ""}>${m} min</option>`).join("")}</select></div>`;
+    return `<div class="iv-block"><div class="iv-row"><span class="iv-num">${idx + 1}</span><input class="text" data-r-iv="${esc(iv.id)}" data-r-prop="name" maxlength="80" value="${esc(iv.name)}" aria-label="Interview ${idx + 1} name"><select class="text" data-r-iv="${esc(iv.id)}" data-r-prop="format" aria-label="Format">${formats.map(f => `<option ${f === iv.format ? "selected" : ""}>${esc(f)}</option>`).join("")}</select><select class="text" data-r-iv="${esc(iv.id)}" data-r-prop="minutes" aria-label="Minutes">${mins.map(m => `<option value="${m}" ${m === iv.minutes ? "selected" : ""}>${m} min</option>`).join("")}</select></div><div class="iv-who"><span class="kind-tag">${esc(R_KIND_LABEL[iv.kind] || "Interview")}${idx === 0 ? " · always first" : ""}</span><input class="text" data-r-iv="${esc(iv.id)}" data-r-prop="interviewer" maxlength="100" value="${esc(iv.interviewer)}" placeholder="Interviewer(s), e.g. Dana Lee (hiring manager)" aria-label="Interviewer"></div></div>`;
   }).join("");
-  return `<div class="detail"><h3>How many interviews?</h3><p class="hint">Most hiring processes run three to five stages. Fewer, well-planned interviews beat many overlapping ones.</p><div class="count-row">${counts}<button type="button" class="btn" data-r-suggest ${rPlan.interviews.length ? "" : "disabled"}>Suggest names and timings</button></div>${rows ? `<div class="iv-head"><span></span><span>Interview</span><span>Format</span><span>Length</span></div>${rows}<p class="hint">Total candidate time: <b>${total} minutes</b> (${(total / 60).toFixed(1)} hours).</p>` : `<div class="empty">Choose a number above to begin.</div>`}</div>`;
+  const drivers = n >= 5 ? `<div class="driver-box"><b>${n} interviews is a long process (${rHours(total)} hours of candidate time).</b><p class="hint">What is driving the extra interviews? Your answer decides how the later stages are named and what they cover.</p><div class="rchips">${R_DRIVERS.map(([k, l]) => `<label class="rchip pick"><input type="checkbox" data-r-driver="${k}" ${rPlan.drivers.includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>${rPlan.drivers.length ? "" : `<p class="warn">Pick at least one so Hive can shape the extra stages.</p>`}<label class="label" for="rDriversNote">Anything to add? (optional)</label><input class="text" id="rDriversNote" data-r-field="driversNote" maxlength="200" value="${esc(rPlan.driversNote)}" placeholder="e.g. reports to the CRO, so two executive conversations"></div>` : "";
+  return `<div class="detail"><h3>How many interviews?</h3><p class="hint">Every process starts with a recruiter screen, and the later stages are usually with leadership. Choosing a number re-plans the stages, timings and who assesses what. You can fine-tune everything afterwards.</p><div class="count-row">${counts}</div>${drivers}${rows ? `<div class="iv-head"><span></span><span>Interview</span><span>Format</span><span>Length</span></div>${rows}<p class="hint">Total candidate time: <b>${total} minutes</b> (${rHours(total)} hours).</p>` : `<div class="empty">Choose a number above to begin.</div>`}</div>`;
 }
 function rStep3() {
   const list = rPlan.interviews;
-  const rows = [...rPlan.headers.map(h => ({ id: h.id, title: h.title, n: h.areas.length })), ...(rPlan.skills.length ? [{ id: R_SKILLS, title: "Top skills", n: rPlan.skills.length }] : [])];
+  const on = rPlan.extras.filter(e => e.on);
+  const rows = [...rPlan.headers.map(h => ({ id: h.id, title: h.title, n: h.areas.length })), ...(rPlan.skills.length ? [{ id: R_SKILLS, title: "Top skills", n: rPlan.skills.length }] : []), ...on.map(x => ({ id: x.id, title: x.title, trait: true }))];
   const head = list.map((iv, i) => `<th title="${esc(iv.name)}">${i + 1}<small>${esc(iv.name)}</small></th>`).join("");
-  const body = rows.map(r => `<tr><td><b>${esc(r.title)}</b> <small>${r.n} area${r.n === 1 ? "" : "s"}</small></td>${list.map(iv => `<td class="cov"><input type="checkbox" data-r-focus="${esc(iv.id)}" data-r-h="${esc(r.id)}" ${iv.focus.includes(r.id) ? "checked" : ""} aria-label="${esc(r.title)} in ${esc(iv.name)}"></td>`).join("")}</tr>`).join("");
+  const body = rows.map(r => `<tr class="${r.trait ? "trait-row" : ""}"><td><b>${esc(r.title)}</b> <small>${r.trait ? "personality and motivation" : `${r.n} area${r.n === 1 ? "" : "s"}`}</small></td>${list.map(iv => `<td class="cov"><input type="checkbox" data-r-focus="${esc(iv.id)}" data-r-h="${esc(r.id)}" ${iv.focus.includes(r.id) ? "checked" : ""} aria-label="${esc(r.title)} in ${esc(iv.name)}"></td>`).join("")}</tr>`).join("");
   const missing = rUncovered();
   const empty = list.filter(i => !i.focus.length).map(i => i.name);
-  const warn = missing.length ? `<p class="warn">⚠ Not covered by any interview: ${missing.map(esc).join(", ")}</p>` : `<p class="ok-note">✓ Every competency area is covered.</p>`;
+  const warn = missing.length ? `<p class="warn">⚠ Not covered by any interview: ${missing.map(esc).join(", ")}</p>` : `<p class="ok-note">✓ Everything is covered.</p>`;
   const warn2 = empty.length ? `<p class="warn">⚠ No competencies yet for: ${empty.map(esc).join(", ")}</p>` : "";
-  return `<div class="detail"><h3>Who assesses what?</h3><p class="hint">Tick the competency areas each interview should assess. Avoid asking everyone about everything: spreading areas gives each interview room to go deep. Top skills (soft skills) usually suit the longer conversations.</p><div class="actions"><button type="button" class="btn" data-r-balance>Balance automatically</button></div><div class="tmatrix-wrap"><table class="team-table cov-table"><thead><tr><th>Competency area</th>${head}</tr></thead><tbody>${body}</tbody></table></div>${warn}${warn2}</div>`;
+  const extras = rPlan.extras.map(x => `<label class="extra-row"><input type="checkbox" data-r-extra="${esc(x.id)}" ${x.on ? "checked" : ""}><span><b>${esc(x.title)}</b><small>${esc(x.description)}</small></span></label>`).join("");
+  return `<div class="detail"><h3>Beyond the board: personality and motivation</h3><p class="hint">The board covers experience and results. These add what makes someone the right fit. Leadership stages lean on them, and the recruiter screen checks motivation and fit.</p><div class="extras">${extras}</div><div class="extra-add"><input class="text" id="rExtraNew" maxlength="80" placeholder="Add your own, e.g. Customer empathy"><button type="button" class="btn" data-r-extra-add>Add</button></div></div><div class="detail"><h3>Who assesses what?</h3><p class="hint">Tick what each interview should assess. Spreading areas gives every interview room to go deep, with the later leadership stages weighted to higher-level competencies and motivation.</p><div class="actions"><button type="button" class="btn" data-r-balance>Balance automatically</button></div><div class="tmatrix-wrap"><table class="team-table cov-table"><thead><tr><th>Area</th>${head}</tr></thead><tbody>${body}</tbody></table></div>${warn}${warn2}</div>`;
 }
 function rQuestionCard(iv, q, idx) {
   const comps = rCompetencies(iv).map(c => c.title);
@@ -2081,10 +2172,10 @@ function rStep4() {
   const cards = rPlan.interviews.map((iv, idx) => {
     const busy = rBusy[iv.id];
     const comps = rCompetencies(iv);
-    return `<section class="detail iv-card"><div class="section-head"><div><div class="eyebrow">Interview ${idx + 1} · ${esc(iv.format)} · ${iv.minutes} min</div><h3>${esc(iv.name)}</h3><p class="hint">${comps.length ? "Covers: " + comps.map(c => esc(c.title)).join(", ") : "No competencies chosen yet. Go back to Coverage."}</p></div><div class="actions"><label class="label" for="cnt-${esc(iv.id)}">Questions</label><input class="text count-input" id="cnt-${esc(iv.id)}" type="number" min="1" max="12" value="${iv.count}" data-r-iv="${esc(iv.id)}" data-r-prop="count"><button type="button" class="btn primary" data-r-generate="${esc(iv.id)}" ${busy || !comps.length ? "disabled" : ""}>${busy ? "Writing questions…" : iv.questions.length ? "Regenerate" : "✨ Generate questions"}</button></div></div>${iv.questions.map((q, i) => rQuestionCard(iv, q, i)).join("") || `<p class="hint">No questions yet. Generate a set, or add your own.</p>`}<div class="actions"><button type="button" class="btn" data-q-add="${esc(iv.id)}" ${comps.length ? "" : "disabled"}>＋ Add my own question</button>${iv.questions.length ? `<span class="hint">About ${Math.round(iv.questions.length * 8 + 10)} min needed for ${iv.questions.length} question${iv.questions.length === 1 ? "" : "s"} (8 min each plus 10 for introductions and the candidate's questions).</span>` : ""}</div></section>`;
+    return `<section class="detail iv-card"><div class="section-head"><div><div class="eyebrow">Interview ${idx + 1} · ${esc(R_KIND_LABEL[iv.kind] || "Interview")} · ${esc(iv.format)} · ${iv.minutes} min</div><h3>${esc(iv.name)}</h3><p class="hint">${comps.length ? "Covers: " + comps.map(c => esc(c.title)).join(", ") : "No competencies chosen yet. Go back to Coverage."}</p></div><div class="actions"><label class="label" for="cnt-${esc(iv.id)}">Questions</label><input class="text count-input" id="cnt-${esc(iv.id)}" type="number" min="1" max="12" value="${iv.count}" data-r-iv="${esc(iv.id)}" data-r-prop="count"><button type="button" class="btn primary" data-r-generate="${esc(iv.id)}" ${busy || !comps.length ? "disabled" : ""}>${busy ? "Writing questions…" : iv.questions.length ? "Regenerate" : "✨ Generate questions"}</button></div></div>${iv.questions.map((q, i) => rQuestionCard(iv, q, i)).join("") || `<p class="hint">No questions yet. Generate a set, or add your own.</p>`}<div class="actions"><button type="button" class="btn" data-q-add="${esc(iv.id)}" ${comps.length ? "" : "disabled"}>＋ Add my own question</button>${iv.questions.length ? `<span class="hint">About ${Math.round(iv.questions.length * 8 + 10)} min needed for ${iv.questions.length} question${iv.questions.length === 1 ? "" : "s"} (8 min each plus 10 for introductions and the candidate's questions).</span>` : ""}</div></section>`;
   }).join("");
   const any = rPlan.interviews.some(i => !i.questions.length && rCompetencies(i).length);
-  return `<div class="detail"><h3>Plan the questions</h3><p class="hint">AI drafts questions tied to each interview's competencies, with follow-ups, what good looks like, and red flags. Edit anything. Questions never ask about protected characteristics.</p>${any ? `<div class="actions"><button type="button" class="btn primary" data-r-generate-all ${Object.keys(rBusy).length ? "disabled" : ""}>✨ Generate every interview's questions</button></div>` : ""}</div>${cards}`;
+  return `<div class="detail"><h3>Plan the questions</h3><p class="hint">AI drafts questions tied to each interview's competencies, with follow-ups, what good looks like, and red flags. Leadership stages get higher-level questions about judgement, influence, motivation and values. Edit anything. Questions never ask about protected characteristics.</p>${any ? `<div class="actions"><button type="button" class="btn primary" data-r-generate-all ${Object.keys(rBusy).length ? "disabled" : ""}>✨ Generate every interview's questions</button></div>` : ""}</div>${cards}`;
 }
 function rReviewIssues() {
   const out = [];
@@ -2094,23 +2185,53 @@ function rReviewIssues() {
     if (!iv.questions.length) out.push(`“${iv.name}” has no questions yet.`);
     else if (iv.questions.length * 8 + 10 > iv.minutes + 5) out.push(`“${iv.name}” has ${iv.questions.length} questions, which is more than fits in ${iv.minutes} minutes.`);
   }
+  if (rPlan.interviews.length >= 5 && !rPlan.drivers.length) out.push("This is a five-plus interview process, but the reason isn't recorded. Add it in Process so the briefing can explain it.");
   return out;
 }
+const R_AGENDA = () => {
+  const n = rPlan.interviews.length;
+  const why = rPlan.drivers.length ? ` Why ${n} interviews: ${rPlan.drivers.map(k => (R_DRIVERS.find(d => d[0] === k) || [0, k])[1].toLowerCase()).join("; ")}.` : "";
+  return [
+    [5, "Why we are hiring", "The role, what success looks like in the first year, the timeline and the candidate profile."],
+    [5, "The process", `${n} stages, who runs each one and the candidate experience.${why}`],
+    [8, "What we are assessing", "Walk through the competencies, who owns which, and the personality and motivation traits the later stages test."],
+    [7, "How to interview and score", "Same questions for every candidate, evidence-based notes, score before you talk to each other, and bias to avoid."],
+    [3, "Debrief and decision", "When scorecards are due, when we meet, and who makes the call."],
+    [2, "Questions and actions", "Confirm calendars and anything still open."]
+  ];
+};
 function rStep5() {
   const total = rPlan.interviews.reduce((n, i) => n + i.minutes, 0);
-  const rows = rPlan.interviews.map((iv, i) => `<tr><td>${i + 1}</td><td><b>${esc(iv.name)}</b></td><td>${esc(iv.format)}</td><td>${iv.minutes} min</td><td>${rCompetencies(iv).map(c => esc(c.title)).join(", ") || "—"}</td><td>${iv.questions.length}</td><td><button type="button" class="linklike" data-r-print="${esc(iv.id)}">Print guide</button></td></tr>`).join("");
+  const rows = rPlan.interviews.map((iv, i) => `<tr><td>${i + 1}</td><td><b>${esc(iv.name)}</b></td><td>${esc(iv.interviewer || "—")}</td><td>${esc(iv.format)}</td><td>${iv.minutes} min</td><td>${rCompetencies(iv).map(c => esc(c.title)).join(", ") || "—"}</td><td>${iv.questions.length}</td><td><button type="button" class="linklike" data-r-print="${esc(iv.id)}">Print guide</button></td></tr>`).join("");
   const issues = rReviewIssues();
-  return `<div class="detail"><h3>Review your interview process</h3><p class="hint"><b>${esc(rPlan.role)}</b> · ${plural(rPlan.interviews.length, "interview")} · ${total} minutes of candidate time.</p>${issues.length ? `<div class="warn-box"><b>Worth a look</b><ul>${issues.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : `<p class="ok-note">✓ Coverage and timing look sound.</p>`}<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>#</th><th>Interview</th><th>Format</th><th>Length</th><th>Competencies</th><th>Qs</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions"><button type="button" class="btn primary" data-r-print="all">⇩ Print / save the full interview pack</button></div><p class="hint">The pack has an overview of the process, then for each interview a question guide and a scorecard for the interviewer. Use the same core questions for every candidate and score against the competencies, not overall impressions.</p></div>`;
+  const team = rPlan.team.map(m => `<div class="team-row"><div><b>${esc(m.name || m.email)}</b><small>${esc(m.email)}</small></div><div class="rchips">${rPlan.interviews.map((iv, i) => `<label class="rchip pick" title="${esc(iv.name)}"><input type="checkbox" data-r-team-iv="${esc(m.email)}" data-r-iv-id="${esc(iv.id)}" ${m.interviewIds.includes(iv.id) ? "checked" : ""}> ${i + 1}</label>`).join("")}</div><button type="button" class="linklike" data-r-team-remove="${esc(m.email)}">Remove</button></div>`).join("");
+  const agenda = R_AGENDA().map(([m, t, d]) => `<tr><td>${m} min</td><td><b>${esc(t)}</b></td><td>${esc(d)}</td></tr>`).join("");
+  return `<div class="detail"><h3>Review your interview process</h3><p class="hint"><b>${esc(rPlan.role)}</b> · ${plural(rPlan.interviews.length, "interview")} · ${total} minutes of candidate time.</p>${issues.length ? `<div class="warn-box"><b>Worth a look</b><ul>${issues.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : `<p class="ok-note">✓ Coverage and timing look sound.</p>`}<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>#</th><th>Interview</th><th>Interviewer</th><th>Format</th><th>Length</th><th>Competencies</th><th>Qs</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions"><button type="button" class="btn" data-r-print="all">⇩ Print the full interview pack</button></div><p class="hint">The pack has an overview, then a question guide and a scorecard for every interview.</p></div>
+<div class="detail"><h3>Your hiring team</h3><p class="hint">Add everyone who will interview or help decide. They get read-only access to this plan in Hive (Recruit → Shared with me) with the briefing and their own interview guides. Tick the interviews each person runs, or leave blank to share the whole process. They must use your company email domain and be able to sign in to Hive.</p>${team || `<p class="hint">No one added yet.</p>`}<label class="label" for="rTeamAdd">Add people (one per line: email, name)</label><textarea class="text" id="rTeamAdd" rows="3" placeholder="dana.lee@company.com, Dana Lee&#10;sam.ortiz@company.com, Sam Ortiz"></textarea><div class="actions"><button type="button" class="btn" data-r-team-add>Add to the hiring team</button></div></div>
+<div class="detail"><h3>Hiring team briefing call</h3><p class="hint">Hive packages the plan into a briefing for your hiring team, with a 30-minute call agenda you can run straight from the page.</p><label class="label" for="rWhen">When is the briefing call? (optional)</label><input class="text" id="rWhen" data-r-field="briefingWhen" maxlength="120" value="${esc(rPlan.briefingWhen)}" placeholder="e.g. Tuesday 14 October, 10:00 (30 min)"><label class="label" for="rBNotes">Notes for the hiring team (optional)</label><textarea class="text" id="rBNotes" data-r-field="briefingNotes" rows="3" maxlength="1500" placeholder="Why we are hiring, timeline, decision process, anything sensitive…">${esc(rPlan.briefingNotes)}</textarea><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Time</th><th>Agenda</th><th>Cover</th></tr></thead><tbody>${agenda}</tbody></table></div><div class="actions"><button type="button" class="btn primary" data-r-print="briefing">⇩ Print / save the briefing pack</button>${features.email && rPlan.team.length ? `<button type="button" class="btn" data-r-notify>✉ Email the hiring team</button>` : ""}</div></div>`;
 }
 // ---- Printing ----
 function rPrintHead(label, title) {
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
   return `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div></div><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(title)}</h1><p>${esc(rPlan.role)} · ${esc(date)}</p></header>`;
 }
+function rBriefingSection() {
+  const list = rPlan.interviews;
+  const total = list.reduce((n, i) => n + i.minutes, 0);
+  const agenda = R_AGENDA().map(([m, t, d]) => `<tr><td>${m} min</td><td><b>${esc(t)}</b></td><td>${esc(d)}</td></tr>`).join("");
+  const proc = list.map((iv, i) => `<tr><td>${i + 1}</td><td><b>${esc(iv.name)}</b><br><small>${esc(R_KIND_LABEL[iv.kind] || "")}</small></td><td>${esc(iv.interviewer || "To be confirmed")}</td><td>${esc(iv.format)}, ${iv.minutes} min</td><td>${rCompetencies(iv).map(c => esc(c.title)).join(", ")}</td></tr>`).join("");
+  const comps = rPlan.headers.map(h => `<h4>${esc(h.title)}</h4><ul>${h.areas.map(a => `<li>${esc(a)}</li>`).join("")}</ul>`).join("");
+  const traits = rPlan.extras.filter(e => e.on && e.id !== "x-screen").map(e => `<li><b>${esc(e.title)}.</b> ${esc(e.description)}</li>`).join("");
+  const grid = [...rPlan.headers.map(h => [h.id, h.title]), ...(rPlan.skills.length ? [[R_SKILLS, "Top skills"]] : []), ...rPlan.extras.filter(e => e.on).map(e => [e.id, e.title])];
+  const cov = `<table class="pr-table"><thead><tr><th>Area</th>${list.map((iv, i) => `<th>${i + 1}</th>`).join("")}</tr></thead><tbody>${grid.map(([id, title]) => `<tr><td>${esc(title)}</td>${list.map(iv => `<td>${iv.focus.includes(id) ? "●" : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const why = rPlan.drivers.length ? `<p><b>Why ${list.length} interviews:</b> ${rPlan.drivers.map(k => esc((R_DRIVERS.find(d => d[0] === k) || [0, k])[1].toLowerCase())).join("; ")}.${rPlan.driversNote ? " " + esc(rPlan.driversNote) : ""}</p>` : "";
+  const team = rPlan.team.length ? `<h3>Hiring team</h3><table class="pr-table"><thead><tr><th>Name</th><th>Email</th><th>Interviews</th></tr></thead><tbody>${rPlan.team.map(m => `<tr><td>${esc(m.name || "")}</td><td>${esc(m.email)}</td><td>${m.interviewIds.length ? m.interviewIds.map(id => { const i = list.findIndex(x => x.id === id); return i < 0 ? "" : i + 1; }).filter(Boolean).join(", ") : "All"}</td></tr>`).join("")}</tbody></table>` : "";
+  return `<section class="pr-sec pr-first">${rPrintHead("Hiring team briefing", `${rPlan.role}: briefing for the hiring team`)}${rPlan.briefingWhen ? `<p><b>Briefing call:</b> ${esc(rPlan.briefingWhen)}</p>` : ""}<h2>Briefing call agenda (30 minutes)</h2><table class="pr-table"><thead><tr><th>Time</th><th>Topic</th><th>Cover</th></tr></thead><tbody>${agenda}</tbody></table><h2>About the role</h2><p>${esc(rPlan.context || "Add context in the plan to describe the role, level and team here.")}</p>${rPlan.briefingNotes ? `<p>${esc(rPlan.briefingNotes).replace(/\n/g, "<br>")}</p>` : ""}<h2>The process</h2><p class="pr-sub">${plural(list.length, "interview")} · ${total} minutes (${rHours(total)} hours) of candidate time. Every process starts with a recruiter screen and the later stages are with leadership.</p>${why}<table class="pr-table"><thead><tr><th>#</th><th>Interview</th><th>Interviewer</th><th>Format</th><th>Assesses</th></tr></thead><tbody>${proc}</tbody></table>${team}</section><section class="pr-sec"><h2>What we are looking for</h2><p>These competencies come from the role's job board: the areas of the job, as they would appear on a job description and in a performance review.</p>${comps}${rPlan.skills.length ? `<h4>Top skills</h4><ul>${rPlan.skills.map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}${traits ? `<h3>Beyond experience: personality and motivation</h3><p>Leadership interviews lean on these, so candidates are assessed on fit and motivation as well as results.</p><ul>${traits}</ul>` : ""}<h3>Who assesses what</h3>${cov}</section><section class="pr-sec"><h2>How to interview and score</h2><ul><li>Ask every candidate the same core questions, in the same order.</li><li>Take notes on evidence (what the candidate said or did), not impressions.</li><li>Score each competency on the 1 to 5 scale before discussing with others: 1 Does not meet, 2 Partly meets, 3 Meets, 4 Exceeds, 5 Outstanding.</li><li>Recruiter screen: confirm fit, motivation and logistics. Do not test deep skills.</li><li>Leadership stages: go higher-level. Explore judgement, influence, motivation and values, and do not repeat what earlier interviews covered.</li><li>Do not ask about age, family, health, religion, nationality or other protected characteristics.</li></ul><h3>After each interview</h3><ul><li>Submit your scorecard within 24 hours, before you discuss the candidate.</li><li>Hold the debrief once every scorecard is in. Discuss evidence, then decide.</li><li>Agree who owns the final decision and when the candidate hears back.</li></ul><h3>Notes from the briefing call</h3><div class="pr-lines"><div></div><div></div><div></div><div></div><div></div></div></section>`;
+}
 function rOverviewSection() {
   const list = rPlan.interviews;
   const rows = list.map((iv, i) => `<tr><td>${i + 1}</td><td><b>${esc(iv.name)}</b></td><td>${esc(iv.format)}</td><td>${iv.minutes} min</td><td>${rCompetencies(iv).map(c => esc(c.title)).join(", ")}</td></tr>`).join("");
-  const grid = [...rPlan.headers.map(h => [h.id, h.title]), ...(rPlan.skills.length ? [[R_SKILLS, "Top skills"]] : [])];
+  const grid = [...rPlan.headers.map(h => [h.id, h.title]), ...(rPlan.skills.length ? [[R_SKILLS, "Top skills"]] : []), ...rPlan.extras.filter(e => e.on).map(e => [e.id, e.title])];
   const cov = `<table class="pr-table"><thead><tr><th>Competency area</th>${list.map((iv, i) => `<th>${i + 1}</th>`).join("")}</tr></thead><tbody>${grid.map(([id, title]) => `<tr><td>${esc(title)}</td>${list.map(iv => `<td>${iv.focus.includes(id) ? "●" : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   return `<section class="pr-sec pr-first">${rPrintHead("Interview process", rPlan.name)}<h2>Process overview</h2><p class="pr-sub">${plural(list.length, "interview")} · ${list.reduce((n, i) => n + i.minutes, 0)} minutes of candidate time</p><table class="pr-table"><thead><tr><th>#</th><th>Interview</th><th>Format</th><th>Length</th><th>Competencies assessed</th></tr></thead><tbody>${rows}</tbody></table><h3>Who assesses what</h3>${cov}<h3>Principles</h3><ul><li>Ask every candidate the same core questions, in the same order.</li><li>Take notes on evidence (what the candidate actually said or did) and score after the interview.</li><li>Score each competency independently against the 1 to 5 scale before discussing with others.</li><li>Do not ask about age, family, health, religion, nationality or other protected characteristics.</li></ul>${rPlan.context ? `<h3>Hiring context</h3><p>${esc(rPlan.context)}</p>` : ""}</section>`;
 }
@@ -2120,14 +2241,23 @@ function rGuideSection(iv, idx, first) {
   const questions = iv.questions.map((q, i) => `<div class="pr-q"><div class="pr-q-head"><b>Q${i + 1}</b> <span class="pr-tag">${esc(q.competency)}</span> <span class="pr-tag light">${esc(q.type)}</span></div><p class="pr-q-text">${esc(q.text)}</p>${q.followUps.length ? `<p><b>Probe:</b></p><ul>${q.followUps.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}<div class="pr-two">${q.good.length ? `<div><p><b>Good looks like</b></p><ul>${q.good.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}${q.redFlags.length ? `<div><p><b>Red flags</b></p><ul>${q.redFlags.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}</div><div class="pr-lines"><div></div><div></div></div></div>`).join("") || `<p>No questions have been written for this interview yet.</p>`;
   const names = [...new Set([...comps.map(c => c.title)])];
   const scoreRows = names.map(n => `<tr><td>${esc(n)}</td><td class="pr-box">☐ 1</td><td class="pr-box">☐ 2</td><td class="pr-box">☐ 3</td><td class="pr-box">☐ 4</td><td class="pr-box">☐ 5</td><td class="pr-notes"></td></tr>`).join("");
-  return `<section class="pr-sec ${first ? "pr-first" : ""}">${first ? rPrintHead("Interview guide", iv.name) : ""}<div class="pr-eyebrow">Interview ${idx + 1} of ${rPlan.interviews.length}</div><h2>${esc(iv.name)}</h2><p class="pr-sub">${esc(iv.format)} · ${iv.minutes} minutes · ${esc(rPlan.role)}</p><p><b>Competencies:</b> ${comps.map(c => esc(c.title)).join(", ")}</p><p><b>Suggested timing:</b> 5 min introduction · ${qTime} min questions (${iv.questions.length}) · 5 min for the candidate's questions and close.</p><h3>Questions</h3>${questions}</section><section class="pr-sec"><div class="pr-eyebrow">Scorecard</div><h2>${esc(iv.name)}</h2><p class="pr-sub">Interviewer ______________________ &nbsp; Candidate ______________________ &nbsp; Date ____________</p><p class="pr-scale"><b>Scale:</b> 1 Does not meet · 2 Partly meets · 3 Meets · 4 Exceeds · 5 Outstanding</p><table class="pr-table"><thead><tr><th>Competency</th><th colspan="5">Rating</th><th>Evidence and notes</th></tr></thead><tbody>${scoreRows}</tbody></table><h3>Overall recommendation</h3><p class="pr-box">☐ Strong hire &nbsp;&nbsp; ☐ Hire &nbsp;&nbsp; ☐ No hire &nbsp;&nbsp; ☐ Strong no hire</p><h3>Summary and concerns</h3><div class="pr-lines"><div></div><div></div><div></div><div></div></div></section>`;
+  return `<section class="pr-sec ${first ? "pr-first" : ""}">${first ? rPrintHead("Interview guide", iv.name) : ""}<div class="pr-eyebrow">Interview ${idx + 1} of ${rPlan.interviews.length}</div><h2>${esc(iv.name)}</h2><p class="pr-sub">${esc(iv.format)} · ${iv.minutes} minutes · ${esc(rPlan.role)}${iv.interviewer ? " · " + esc(iv.interviewer) : ""}</p><p><b>Competencies:</b> ${comps.map(c => esc(c.title)).join(", ")}</p><p><b>Suggested timing:</b> 5 min introduction · ${qTime} min questions (${iv.questions.length}) · 5 min for the candidate's questions and close.</p><h3>Questions</h3>${questions}</section><section class="pr-sec"><div class="pr-eyebrow">Scorecard</div><h2>${esc(iv.name)}</h2><p class="pr-sub">Interviewer ______________________ &nbsp; Candidate ______________________ &nbsp; Date ____________</p><p class="pr-scale"><b>Scale:</b> 1 Does not meet · 2 Partly meets · 3 Meets · 4 Exceeds · 5 Outstanding</p><table class="pr-table"><thead><tr><th>Competency</th><th colspan="5">Rating</th><th>Evidence and notes</th></tr></thead><tbody>${scoreRows}</tbody></table><h3>Overall recommendation</h3><p class="pr-box">☐ Strong hire &nbsp;&nbsp; ☐ Hire &nbsp;&nbsp; ☐ No hire &nbsp;&nbsp; ☐ Strong no hire</p><h3>Summary and concerns</h3><div class="pr-lines"><div></div><div></div><div></div><div></div></div></section>`;
 }
 function rPrint(which) {
-  const html = which === "all" ? rOverviewSection() + rPlan.interviews.map((iv, i) => rGuideSection(iv, i, false)).join("") : (() => { const i = rPlan.interviews.findIndex(x => x.id === which); return i < 0 ? "" : rGuideSection(rPlan.interviews[i], i, true); })();
+  const all = () => rPlan.interviews.map((iv, i) => rGuideSection(iv, i, false)).join("");
+  let html = "";
+  if (which === "all") html = rOverviewSection() + all();
+  else if (which === "briefing") html = rBriefingSection();
+  else if (which === "mine") {
+    const me = String(profile?.email || "").toLowerCase();
+    const ids = rPlan.team.find(t => t.email === me)?.interviewIds || [];
+    html = rPlan.interviews.map((iv, i) => ids.length && !ids.includes(iv.id) ? "" : rGuideSection(iv, i, false)).join("");
+    html = `<section class="pr-sec pr-first">${rPrintHead("My interview guides", rPlan.name)}<p>Your interview guides and scorecards follow.</p></section>` + html;
+  } else { const i = rPlan.interviews.findIndex(x => x.id === which); html = i < 0 ? "" : rGuideSection(rPlan.interviews[i], i, true); }
   if (!html) return;
   document.getElementById("printRoot")?.remove();
   const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
-  const oldTitle = document.title; document.title = `${rPlan.name} - interview ${which === "all" ? "pack" : "guide"}`;
+  const oldTitle = document.title; document.title = `${rPlan.name} - ${which === "briefing" ? "hiring team briefing" : which === "all" ? "interview pack" : "interview guide"}`;
   document.body.classList.add("printing");
   const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
   window.addEventListener("afterprint", done);
@@ -2139,17 +2269,23 @@ async function rGenerate(iv) {
   if (!competencies.length) { showToast("Choose the competencies for this interview first."); return false; }
   rBusy[iv.id] = true; render();
   try {
-    const r = await api("/api/recruit/generate", { method: "POST", body: JSON.stringify({ role: rPlan.role, context: rPlan.context, stage: { name: iv.name, format: iv.format, minutes: iv.minutes }, competencies, count: iv.count }) });
+    const r = await api("/api/recruit/generate", { method: "POST", body: JSON.stringify({ role: rPlan.role, context: rPlan.context, stage: { name: iv.name, kind: iv.kind, format: iv.format, minutes: iv.minutes }, competencies: competencies.map(c => ({ title: c.title, focusAreas: c.focusAreas })), count: iv.count }) });
     iv.questions = r.questions.map(q => ({ id: makeId(), competency: q.competency, type: q.type, text: q.text, followUps: q.followUps || [], good: q.good || [], redFlags: q.redFlags || [] }));
     return true;
   } catch (error) { showToast(error.message); return false; }
   finally { delete rBusy[iv.id]; render(); }
+}
+function rReplanNow(n) {
+  const cleared = rReplan(n);
+  showToast(`Re-planned for ${n} interviews.${cleared ? ` Questions were cleared for ${plural(cleared, "interview")} whose coverage changed; generate them again in step 4.` : ""}`);
 }
 document.addEventListener("click", async event => {
   const t = event.target;
   if (t.closest?.("[data-r-new]")) { newRPlan(); render(); window.scrollTo({ top: 0 }); return; }
   const open = t.closest?.("[data-r-open]");
   if (open) { await openRPlan(open.dataset.rOpen); render(); window.scrollTo({ top: 0 }); return; }
+  const sharedOpen = t.closest?.("[data-r-shared-open]");
+  if (sharedOpen) { await openSharedPlan(sharedOpen.dataset.rOwner, sharedOpen.dataset.rSharedOpen); render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-r-list]")) { rPlan = null; rSaved = false; await loadRPlans(); render(); return; }
   const del = t.closest?.("[data-r-delete]");
   if (del) {
@@ -2158,6 +2294,9 @@ document.addEventListener("click", async event => {
     return;
   }
   if (!rPlan || view !== "recruit") return;
+  const pr = t.closest?.("[data-r-print]");
+  if (pr) { rPrint(pr.dataset.rPrint); return; }
+  if (rReadOnly) return;
   const stepBtn = t.closest?.("[data-r-step]");
   if (stepBtn) { rStep = Number(stepBtn.dataset.rStep); render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-r-prev]")) { rStep = Math.max(1, rStep - 1); render(); window.scrollTo({ top: 0 }); return; }
@@ -2165,6 +2304,7 @@ document.addEventListener("click", async event => {
   if (t.closest?.("[data-r-next]")) {
     if (rStep === 1 && !rPlan.boardId) { showToast("Choose a job board to continue."); return; }
     if (rStep === 1 && !rPlan.name.trim()) rPlan.name = `${rPlan.role} interview plan`;
+    if (rStep === 1 && !rPlan.interviews.length) rReplan(4);
     if (rStep === 2 && !rPlan.interviews.length) { showToast("Choose how many interviews there will be."); return; }
     if (rStep === 2 && rPlan.interviews.every(i => !i.focus.length)) rAutoBalance();
     try {
@@ -2175,9 +2315,17 @@ document.addEventListener("click", async event => {
     return;
   }
   const count = t.closest?.("[data-r-count]");
-  if (count) { rSetInterviewCount(Number(count.dataset.rCount)); render(); return; }
-  if (t.closest?.("[data-r-suggest]")) { rSuggestProcess(rPlan.interviews.length); render(); return; }
+  if (count) { rReplanNow(Number(count.dataset.rCount)); render(); return; }
   if (t.closest?.("[data-r-balance]")) { rAutoBalance(); render(); return; }
+  const addExtra = t.closest?.("[data-r-extra-add]");
+  if (addExtra) {
+    const input = document.getElementById("rExtraNew");
+    const title = String(input?.value || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!title) { showToast("Type a name first."); return; }
+    if (rPlan.extras.length >= 14) { showToast("That's the most you can add."); return; }
+    const x = { id: "x-" + makeId(), title, description: title, on: true };
+    rPlan.extras.push(x); rPlaceExtra(x); render(); return;
+  }
   const gen = t.closest?.("[data-r-generate]");
   if (gen) { const iv = rPlan.interviews.find(x => x.id === gen.dataset.rGenerate); if (iv) { await rGenerate(iv); try { await saveRPlan(true); } catch { /* saved on next step */ } } return; }
   if (t.closest?.("[data-r-generate-all]")) {
@@ -2189,14 +2337,55 @@ document.addEventListener("click", async event => {
   if (add) { const iv = rPlan.interviews.find(x => x.id === add.dataset.qAdd); if (iv && iv.questions.length < 12) { iv.questions.push({ id: makeId(), competency: rCompetencies(iv)[0]?.title || "", type: "behavioural", text: "New question", followUps: [], good: [], redFlags: [] }); render(); } return; }
   const rem = t.closest?.("[data-q-remove]");
   if (rem) { const iv = rPlan.interviews.find(x => x.id === rem.dataset.qIv); if (iv) { iv.questions = iv.questions.filter(q => q.id !== rem.dataset.qId); render(); } return; }
-  const pr = t.closest?.("[data-r-print]");
-  if (pr) rPrint(pr.dataset.rPrint);
+  const teamAdd = t.closest?.("[data-r-team-add]");
+  if (teamAdd) {
+    const text = String(document.getElementById("rTeamAdd")?.value || "");
+    const found = [];
+    for (const line of text.split(/\n/)) {
+      const m = line.match(/[^\s,;<>]+@[^\s,;<>]+/);
+      if (!m) continue;
+      const email = m[0].toLowerCase();
+      if (rPlan.team.some(x => x.email === email) || found.some(x => x.email === email)) continue;
+      found.push({ email, name: line.replace(m[0], " ").replace(/[<>,;]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80), interviewIds: [] });
+    }
+    if (!found.length) { showToast("Type one email address per line."); return; }
+    const before = rPlan.team;
+    rPlan.team = [...rPlan.team, ...found].slice(0, 12);
+    try { await saveRPlan(true); showToast(`${plural(found.length, "person")} added to the hiring team.`.replace("persons", "people")); }
+    catch (error) { rPlan.team = before; showToast(error.message); }
+    render(); return;
+  }
+  const teamRemove = t.closest?.("[data-r-team-remove]");
+  if (teamRemove) { rPlan.team = rPlan.team.filter(m => m.email !== teamRemove.dataset.rTeamRemove); try { await saveRPlan(true); } catch (error) { showToast(error.message); } render(); return; }
+  if (t.closest?.("[data-r-notify]")) {
+    try {
+      await saveRPlan(true);
+      const r = await api("/api/recruit/notify-team", { method: "POST", body: JSON.stringify({ planId: rPlan.id, emails: rPlan.team.map(m => m.email) }) });
+      showToast(r.failed.length ? `Emailed ${r.sent.length}. ${r.failed[0].email}: ${r.failed[0].reason}` : `Emailed ${r.sent.length} ${r.sent.length === 1 ? "person" : "people"} on the hiring team.`);
+    } catch (error) { showToast(error.message); }
+    render();
+  }
 });
-document.addEventListener("change", event => {
+document.addEventListener("change", async event => {
   const el = event.target;
-  if (!rPlan || view !== "recruit") return;
+  if (!rPlan || view !== "recruit" || rReadOnly) return;
   if (el.dataset?.rBoard !== undefined) { if (el.value) rApplyBoard(el.value); render(); return; }
   if (el.dataset?.rField) { rPlan[el.dataset.rField] = el.value; if (el.dataset.rField === "name") document.querySelector(".section-head h2").textContent = el.value || "New interview plan"; return; }
+  if (el.dataset?.rDriver) {
+    const k = el.dataset.rDriver;
+    rPlan.drivers = el.checked ? [...new Set([...rPlan.drivers, k])] : rPlan.drivers.filter(x => x !== k);
+    rReplanNow(rPlan.interviews.length); render(); return;
+  }
+  if (el.dataset?.rExtra) {
+    const x = rPlan.extras.find(e => e.id === el.dataset.rExtra);
+    if (x) { x.on = el.checked; if (el.checked) rPlaceExtra(x); else rPlan.interviews.forEach(i => { i.focus = i.focus.filter(f => f !== x.id); }); }
+    render(); return;
+  }
+  if (el.dataset?.rTeamIv !== undefined) {
+    const m = rPlan.team.find(x => x.email === el.dataset.rTeamIv);
+    if (m) { const id = el.dataset.rIvId; m.interviewIds = el.checked ? [...new Set([...m.interviewIds, id])] : m.interviewIds.filter(x => x !== id); }
+    return;
+  }
   if (el.dataset?.rIv && el.dataset.rProp) {
     const iv = rPlan.interviews.find(x => x.id === el.dataset.rIv);
     if (!iv) return;
@@ -2221,7 +2410,6 @@ document.addEventListener("change", event => {
     q[prop] = ["followUps", "good", "redFlags"].includes(prop) ? el.value.split("\n").map(s => s.trim()).filter(Boolean) : el.value;
   }
 });
-
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
   const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; features = result.features || {}; assignments = result.assignments || []; myTeams = result.myTeams || []; normalize(); await applyLocation(); render();
