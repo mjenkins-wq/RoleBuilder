@@ -2010,7 +2010,7 @@ export class RoleFrameworkStore extends DurableObject {
   async features(email, isAdminUser) {
     const lic = (await this.ctx.storage.get(`license:${email}`)) || {};
     const co = await this.companyOf(email);
-    return { team: !!(isAdminUser || lic.team || co?.team), recruit: !!(isAdminUser || lic.recruit || co?.recruit), cfReport: !!(isAdminUser || co?.cfReport) };
+    return { team: !!(isAdminUser || lic.team || co?.team), recruit: !!(isAdminUser || lic.recruit || co?.recruit), cfReport: true };
   }
 
   async adminListLicences() {
