@@ -1588,11 +1588,12 @@ function lockedPage(name, text) {
   return `<section class="detail locked"><h2>🔒 ${esc(name)} isn’t enabled for your account</h2><p>${esc(text)}</p><p class="hint">It’s an optional extra, licensed per person. Ask your Hive administrator to switch it on for your email address.</p></section>`;
 }
 function teamView() {
-  if (!features.team) return lockedPage("My Team", "My Team lets a manager set up a team, assign role boards to each person, and compare everyone’s self-assessments in one view.");
+  const mine = memberBoardsPanel();
+  if (!features.team) return mine + lockedPage("My Team", "My Team lets a manager set up a team, assign role boards to each person, and compare everyone’s self-assessments in one view.");
   if (!teamsData) return `<div class="empty">Loading your teams…</div>`;
   if (!teamOpen) {
     const cards = teamsData.map(t => `<article class="group-card"><h3>${esc(t.name)}</h3><p class="hint">👥 ${plural(t.members, "person").replace("persons", "people")} · 🧩 ${plural(t.boards, "board")}</p><div class="actions"><button type="button" class="btn primary" data-team-open="${esc(t.id)}">Open team</button></div></article>`).join("");
-    return `<section><div class="section-head"><div><h2>Your teams</h2></div></div>${cards ? `<div class="group-grid">${cards}</div>` : `<div class="empty">You haven’t set up a team yet. Name one below to begin.</div>`}<form class="detail inline-form" id="teamCreateForm"><label class="label" for="teamName">Team name</label><input class="text" id="teamName" name="name" required minlength="2" maxlength="60" placeholder="e.g. EMEA Partnerships"><button class="btn primary" type="submit">Create team</button></form></section>`;
+    return mine + `<section><div class="section-head"><div><h2>Your teams</h2></div></div>${cards ? `<div class="group-grid">${cards}</div>` : `<div class="empty">You haven’t set up a team yet. Name one below to begin.</div>`}<form class="detail inline-form" id="teamCreateForm"><label class="label" for="teamName">Team name</label><input class="text" id="teamName" name="name" required minlength="2" maxlength="60" placeholder="e.g. EMEA Partnerships"><button class="btn primary" type="submit">Create team</button></form></section>`;
   }
   const t = teamOpen;
   const tabs = `<nav class="tabs" aria-label="Team sections">${TEAM_TABS.map(([k, l]) => `<button type="button" class="tab ${teamTab === k ? "active" : ""}" data-team-tab="${k}">${l}</button>`).join("")}</nav>`;
@@ -1728,7 +1729,7 @@ document.addEventListener("click", async event => {
     try {
       const result = await api("/api/team/accept", { method: "POST", body: JSON.stringify({ teamId: accept.dataset.assignAccept, share: document.querySelector("#assignShare")?.checked !== false }) });
       state = result.state; myTeams = result.myTeams; assignments = result.assignments; normalize();
-      view = "framework"; screen = "overview"; replaceNextNavigation = false; showToast("Your board is ready."); render(); window.scrollTo({ top: 0 });
+      view = "assessment"; assessmentStepIndex = 0; screen = "overview"; replaceNextNavigation = false; showToast("Your board is ready. Start with the self-assessment."); render(); window.scrollTo({ top: 0 });
     } catch (error) { accept.disabled = false; showToast(error.message); }
     return;
   }
@@ -1889,6 +1890,25 @@ document.addEventListener("change", event => {
   if (el.dataset?.importRow !== undefined) { importPanel.rows[Number(el.dataset.importRow)].checked = el.checked; render(); }
   else if (el.dataset?.importSource !== undefined) { importPanel.sourceId = el.value; refreshImportRows(b); render(); }
   else if (el.dataset?.importOverwrite !== undefined) { importPanel.overwrite = el.checked; refreshImportRows(b); render(); }
+});
+
+// ---- Team members: their assigned boards, with the full self-assessment, review and reports ----
+function memberBoardsPanel() {
+  const boards = state.boards.filter(x => x.assignedTeam);
+  if (!boards.length) return "";
+  const cards = boards.map(x => {
+    const items = importItems(x), scored = items.filter(p => /^[1-5]$/.test(String(p.item.notes?.score || ""))).length;
+    const mt = myTeams.find(m => m.teamId === x.assignedTeam.teamId);
+    return `<article class="group-card joined"><div class="eyebrow">Team assessment · ${esc(x.assignedTeam.teamName || "")}</div><h3>${esc(x.role)}</h3><p class="hint">Assigned by ${esc(mt?.manager || x.assignedTeam.managerUsername || "your manager")} · ${scored} of ${items.length} focus areas scored${mt?.share === false ? " · not sharing scores" : ""}</p><div class="actions"><button type="button" class="btn primary" data-team-go="assessment" data-team-board="${esc(x.id)}">${scored ? "Continue self-assessment" : "Start self-assessment"}</button><button type="button" class="btn" data-team-go="review" data-team-board="${esc(x.id)}">Review &amp; reports</button><button type="button" class="btn" data-team-go="framework" data-team-board="${esc(x.id)}">Framework map</button></div></article>`;
+  }).join("");
+  return `<section><div class="section-head"><div><h2>Your team assessments</h2><p>Complete the full self-assessment, then review your results and export reports, just like a personal board.</p></div></div><div class="group-grid">${cards}</div></section>`;
+}
+document.addEventListener("click", async event => {
+  const go = event.target.closest?.("[data-team-go]");
+  if (!go) return;
+  state.selectedBoardId = go.dataset.teamBoard; view = go.dataset.teamGo; screen = "overview"; assessmentStepIndex = 0; importPanel = null; newFormOpen = false;
+  try { await save(); } catch { /* still open it for this session */ }
+  render(); window.scrollTo({ top: 0 });
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----

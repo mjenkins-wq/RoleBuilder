@@ -1696,9 +1696,10 @@ export class RoleFrameworkStore extends DurableObject {
       if (windowed.count >= 60) { failed.push({ email: m.email, reason: "You've reached the limit of 60 emails per hour." }); continue; }
       await storage.put(limitKey, { startedAt: windowed.startedAt, count: windowed.count + 1 });
       const tpl = m.templateId ? await storage.get(`tboard:${id}:${m.templateId}`) : null;
-      const who = profile?.username || managerEmail;
+      const who = [profile?.firstNames, profile?.surname].filter(Boolean).join(" ") || profile?.username || managerEmail;
       const greeting = m.name ? `Hi ${m.name.split(" ")[0]},` : "Hi,";
       const lines = [
+        "HIVE · Understand the role. Assess yourself. Grow.", "",
         greeting, "",
         `${who} has invited you to join the team "${team.name}" on Hive, a tool for mapping what our roles involve and assessing ourselves against them.`, "",
         ...(tpl ? [`A board has already been created for you: "${tpl.role}". When you sign in you'll go straight to it.`, ""] : []),
@@ -1707,9 +1708,24 @@ export class RoleFrameworkStore extends DurableObject {
         "You choose whether your manager sees your scores. They can only ever see the 1 to 5 scores, never your notes.", "",
         `Questions? Just reply to this email to reach ${who}.`
       ];
-      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#32170f;max-width:560px"><p>${escHtml(greeting)}</p><p>${escHtml(who)} has invited you to join the team <b>${escHtml(team.name)}</b> on Hive, a tool for mapping what our roles involve and assessing ourselves against them.</p>${tpl ? `<p>A board has already been created for you: <b>${escHtml(tpl.role)}</b>. When you sign in you'll go straight to it.</p>` : ""}<p><a href="${escHtml(origin)}" style="background:#f6821f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Open Hive</a></p><ol><li>Sign in with your work email</li><li>Create your short profile (name, country, username and a picture)</li><li>${tpl ? "Review your board and rate yourself 1 to 5 on each focus area" : "Open the board your manager assigns you and rate yourself 1 to 5 on each focus area"}</li></ol><p>You choose whether your manager sees your scores. They can only ever see the 1 to 5 scores, never your notes.</p><p>Questions? Just reply to this email to reach ${escHtml(who)}.</p></div>`;
+      const hexes = '<span style="color:#f6821f;font-size:34px;line-height:1">&#11042;</span><span style="color:#fbad41;font-size:34px;line-height:1">&#11042;</span><span style="color:#fdd9a8;font-size:34px;line-height:1">&#11042;</span>';
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#32170f;max-width:580px;margin:0 auto;border:1px solid #e6d8cc;border-radius:14px;overflow:hidden;background:#ffffff">
+<div style="background:#fff0e6;padding:18px 24px;border-bottom:4px solid #f6821f"><div>${hexes}<span style="font-size:28px;font-weight:bold;vertical-align:8px;margin-left:8px;color:#32170f">Hive</span></div><div style="color:#77665d;font-size:13px;margin-top:2px">Understand the role. Assess yourself. Grow.</div></div>
+<div style="padding:24px">
+<p style="margin-top:0">${escHtml(greeting)}</p>
+<p><b>${escHtml(who)}</b> has invited you to join the team <b>${escHtml(team.name)}</b> on Hive.</p>
+<p style="color:#5b4a41">Hive helps people map what their role involves, assess themselves honestly against it, and plan how to grow. Your team uses it to build a shared picture of the skills and strengths across the team.</p>
+${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;margin:16px 0"><div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#77665d">Your board</div><div style="font-size:17px;font-weight:bold">${escHtml(tpl.role)}</div><div style="font-size:13px;color:#77665d">Ready for you. You will go straight to it when you sign in.</div></div>` : ""}
+<p style="margin:22px 0"><a href="${escHtml(origin)}" style="background:#f6821f;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">Open Hive</a></p>
+<p style="margin-bottom:4px"><b>Getting started</b></p>
+<ol style="margin-top:4px;padding-left:20px"><li>Sign in with your work email</li><li>Create your short profile (name, country, username and a picture)</li><li>${tpl ? "Review your board and rate yourself 1 to 5 on each focus area" : "Open the board your manager assigns you and rate yourself 1 to 5 on each focus area"}</li></ol>
+<p style="color:#5b4a41">You choose whether your manager sees your scores. They can only ever see the 1 to 5 scores, never your notes.</p>
+<p>Questions? Just reply to this email to reach ${escHtml(who)}.</p>
+</div>
+<div style="background:#faf6f1;padding:12px 24px;font-size:12px;color:#77665d">${hexes.replace(/34px/g, "14px")} Hive · Understand the role. Assess yourself. Grow.</div>
+</div>`;
       try {
-        await this.env.EMAIL.send({ to: m.email, from, replyTo: managerEmail, subject: `${who} invited you to join ${team.name} on Hive`, text: lines.join("\n"), html });
+        await this.env.EMAIL.send({ to: m.email, from, replyTo: { email: managerEmail, name: who }, subject: `${who} invited you to join ${team.name} on Hive`, text: lines.join("\n"), html });
         m.emailedAt = new Date().toISOString();
         await storage.put(`tmember:${id}:${m.email}`, m);
         sent.push(m.email);
