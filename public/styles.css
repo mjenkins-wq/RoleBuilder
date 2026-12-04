@@ -313,3 +313,9 @@
 .trait-row td:first-child{background:var(--peach)}
 .team-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:6px 0}.team-row>div:first-child{min-width:220px}.team-row small{display:block;color:var(--muted)}.team-row .rchips{margin:0}
 tr.mine td{background:var(--peach)}
+
+.rfield{margin-top:20px}.rfield:first-child{margin-top:12px}.rfield .label{display:block;margin:0 0 6px;font-weight:700}.rfield .text{width:100%;box-sizing:border-box}
+.hc-wrap{overflow-x:auto;margin:14px 0 6px;padding-bottom:6px}.hc.ro .hx{cursor:default}.hc.ro .hx:hover{transform:none}
+.tm-row{display:grid;grid-template-columns:1fr 1fr 1.3fr auto;gap:8px;align-items:center;margin:8px 0}
+@media(max-width:700px){.tm-row{grid-template-columns:1fr}}
+.assign-block{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0;background:var(--surface)}.assign-line{display:flex;gap:12px;align-items:flex-start;margin-top:6px;flex-wrap:wrap}.assign-line .kind-tag{min-width:88px;padding-top:6px}.assign-line .rchips{margin:0}.rchip.pick.on{background:var(--peach)}
