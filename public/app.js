@@ -388,11 +388,6 @@ let profile = null, countries = [];
 let publicData = null, publicSort = "popular", publicMine = false, publicQuery = "", publicCategory = "", publicOpen = null, myPublished = {}, shareOpen = false, searchTimer;
 const SUGGESTED_CATEGORIES = ["Engineering", "Product", "Design", "Marketing", "Sales", "Partnerships", "Customer Success", "Operations", "People & HR", "Finance", "Legal", "Security", "IT", "Data & Analytics", "Executive & Admin"];
 let lastGenerationNote = "", lastGenerationBoardId = null;
-try {
-  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; normalize(); await applyLocation(); render();
-} catch (error) {
-  root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
-}
 
 // ---- Export: builds a print-ready report, then opens the browser print dialog (choose "Save as PDF") ----
 const LEVELS = ["", "New", "Learning", "Practiced", "Proficient", "Expert"];
@@ -1265,4 +1260,11 @@ function toolButton(icon, tip, attrs = "", on = false) {
 function boardTools(b) {
   const shared = myPublished[b.id];
   return `<div class="board-tools" role="toolbar" aria-label="Board tools">${toolButton("header", "Add a header", "data-add-header")}${toolButton("refine", "Refine with AI: make a new, improved copy of this board", "data-refine-toggle")}${toolButton("people", b.managesPeople ? "Manages people: Yes. Click to change to No (no People Management header)" : "Manages people: No. Click to change to Yes (adds a People Management header)", "data-toggle-people", !!b.managesPeople)}${toolButton("share", shared ? "Shared publicly in " + shared.category + ". Click to update or stop sharing" : "Share this board publicly", "data-share-toggle", !!shared)}${toolButton("export", "Export this map (print or save as PDF)", 'data-export="map"')}</div>`;
+}
+
+// ---- Start-up: runs last, so every declaration above is initialised before the first render ----
+try {
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; normalize(); await applyLocation(); render();
+} catch (error) {
+  root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }
