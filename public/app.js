@@ -40,6 +40,7 @@ function showToast(message) {
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
   const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["assessment", "Self-assessment"], ["review", "Review"]];
+  if (features?.cfReport) items.push(["cloudflare", "Cloudflare review"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
 const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" focusable="false"><polygon points="6.8,20.0 13.4,8.6 26.6,8.6 33.2,20.0 26.6,31.4 13.4,31.4" fill="#f6821f"/><polygon points="27.8,32.1 34.4,20.7 47.6,20.7 54.2,32.1 47.6,43.5 34.4,43.5" fill="#fbad41"/><polygon points="6.8,44.2 13.4,32.8 26.6,32.8 33.2,44.2 26.6,55.6 13.4,55.6" fill="#fdd9a8"/><polygon points="14.8,20.0 17.4,15.5 22.6,15.5 25.2,20.0 22.6,24.5 17.4,24.5" fill="#fff" fill-opacity=".9"/></svg>`;
@@ -196,8 +197,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "groups", "feed", "team", "recruit", "company", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", team: "My Team", recruit: "Recruit", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "public", "groups", "feed", "team", "recruit", "company", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", public: "Public boards", team: "My Team", recruit: "Recruit", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -283,9 +284,9 @@ function render() {
     return;
   }
   const b = board();
-  if (["framework", "table", "skills", "assessment", "review"].includes(view)) lastPersonalView = view;
-  const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  if (["framework", "table", "skills", "assessment", "review", "cloudflare"].includes(view)) lastPersonalView = view;
+  const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare"].includes(view);
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -2526,7 +2527,7 @@ function companyView() {
 function adminCompaniesPanel() {
   const list = adminData.companies;
   if (!list) return `<div class="empty">Loading companies…</div>`;
-  const form = (c, idx) => `<form class="co-form" data-co-admin-form data-co-id="${esc(c?.id || "")}"><div class="rfield"><label class="label">Company name</label><input class="text" name="name" required maxlength="60" value="${esc(c?.name || "")}" placeholder="Acme Inc."></div><div class="rfield"><label class="label">Email domains (comma separated)</label><input class="text" name="domains" required value="${esc((c?.domains || []).join(", "))}" placeholder="acme.com"></div><div class="rfield"><label class="label">Company administrators (emails, comma separated)</label><input class="text" name="admins" value="${esc((c?.admins || []).join(", "))}" placeholder="hr.lead@acme.com"></div><div class="actions"><label><input type="checkbox" name="team" ${c?.team ? "checked" : ""}> My Team for everyone at the company</label><label><input type="checkbox" name="recruit" ${c?.recruit ? "checked" : ""}> Recruit for everyone at the company</label></div><div class="actions"><button class="btn primary" type="submit">${c ? "Save details" : "Create company"}</button></div></form>`;
+  const form = (c, idx) => `<form class="co-form" data-co-admin-form data-co-id="${esc(c?.id || "")}"><div class="rfield"><label class="label">Company name</label><input class="text" name="name" required maxlength="60" value="${esc(c?.name || "")}" placeholder="Acme Inc."></div><div class="rfield"><label class="label">Email domains (comma separated)</label><input class="text" name="domains" required value="${esc((c?.domains || []).join(", "))}" placeholder="acme.com"></div><div class="rfield"><label class="label">Company administrators (emails, comma separated)</label><input class="text" name="admins" value="${esc((c?.admins || []).join(", "))}" placeholder="hr.lead@acme.com"></div><div class="actions"><label><input type="checkbox" name="team" ${c?.team ? "checked" : ""}> My Team for everyone at the company</label><label><input type="checkbox" name="recruit" ${c?.recruit ? "checked" : ""}> Recruit for everyone at the company</label><label><input type="checkbox" name="cfReport" ${c?.cfReport ? "checked" : ""}> Cloudflare self-assessment summary</label></div><div class="actions"><button class="btn primary" type="submit">${c ? "Save details" : "Create company"}</button></div></form>`;
   const cards = list.map(c => `<details class="detail co-card" ${adminCoOpen === c.id ? "open" : ""}><summary>${c.logoAt ? `<img class="co-logo-sm" src="${esc(coLogoUrl(c))}" alt="">` : ""}<b>${esc(c.name)}</b> <small>${c.domains.map(esc).join(", ")} · ${plural(c.members, "person").replace("persons", "people")} · ${c.team ? "My Team" : ""}${c.team && c.recruit ? " + " : ""}${c.recruit ? "Recruit" : ""}${!c.team && !c.recruit ? "no extras" : ""}</small></summary>${form(c)}${companyEditor(c)}<div class="actions"><button type="button" class="btn danger" data-co-delete="${esc(c.id)}">Delete company</button></div></details>`).join("");
   return `<section><p class="hint">Each company is its own branded Hive: its own logo and colours, with My Team and Recruit switched on for everyone on its email domain. Company people still use the global Hive community. Personal email domains such as gmail.com can't be companies.</p><div class="detail"><h3>Add a company</h3>${form(null)}</div>${cards || `<div class="empty">No companies yet.</div>`}</section>`;
 }
@@ -2606,11 +2607,124 @@ document.addEventListener("submit", async event => {
   if (!form) return;
   event.preventDefault();
   const f = new FormData(form);
-  const body = { id: form.dataset.coId || undefined, name: f.get("name"), domains: f.get("domains"), admins: f.get("admins"), team: f.has("team"), recruit: f.has("recruit") };
+  const body = { id: form.dataset.coId || undefined, name: f.get("name"), domains: f.get("domains"), admins: f.get("admins"), team: f.has("team"), recruit: f.has("recruit"), cfReport: f.has("cfReport") };
   try {
     const r = await api("/api/admin/company/save", { method: "POST", body: JSON.stringify(body) });
     adminCoOpen = r.company.id; showToast(body.id ? "Company saved." : "Company created."); await adminRefresh("companies");
   } catch (error) { showToast(error.message); }
+});
+
+// ---- Cloudflare review: drafts answers for the Cloudflare self-assessment questionnaire ----
+var CF_NAMES = ["Communicate clearly, directly and transparently", "Do the right thing", "Get your work across the finish line", "Lead with empathy and assume good intentions", "Be curious to learn and grow", "Embrace diversity to make Cloudflare better"];
+var CF_RATING_LABEL = { strength: "Strength", solid: "On track", develop: "Develop", none: "No evidence yet" };
+var CF_QUESTIONS = [
+  ["q1", "1. Overall impact", "Describe this individual's overall impact for the year, including their key contributions."],
+  ["q2", "2. Key strengths", "What are the key strengths of this individual? Please provide specific examples and use the Cloudflare Capabilities as your reference."],
+  ["q3", "3. Development", "Where do they have opportunities to develop? Please provide specific examples and use the Cloudflare Capabilities as your reference."],
+  ["q4", "4. Anything else", "Open-ended: Anything else you would like to share?"]
+];
+var cfRec = null, cfBoardId = null, cfLoading = false, cfBusy = false, cfTrack = "P", cfLevel = "3";
+function cfCapClass(name) { const i = CF_NAMES.indexOf(name); return i < 0 ? "" : `cap${i + 1}`; }
+function cfCapChip(name) { return name ? `<span class="cap-chip ${cfCapClass(name)}">${esc(name)}</span>` : ""; }
+async function cfLoad(boardId) {
+  if (cfLoading) return;
+  cfLoading = true;
+  try {
+    const r = await api(`/api/cf-report?boardId=${encodeURIComponent(boardId)}`);
+    cfRec = r.record || null; cfBoardId = boardId;
+    if (cfRec) { cfTrack = cfRec.track; cfLevel = cfRec.level; }
+  } catch (error) { cfBoardId = boardId; cfRec = null; showToast(error.message); }
+  cfLoading = false;
+  if (view === "cloudflare") render();
+}
+function cfReadiness(b) {
+  const areas = allAreas(b).concat(b.skills?.items || []);
+  const scored = areas.filter(a => isRated(a)).length;
+  const outcomes = areas.filter(a => String(a.notes?.done || "").trim()).length;
+  return { total: areas.length, scored, outcomes };
+}
+function cfResults(r) {
+  const rep = r.report;
+  const cap = rep.capabilities.map(c => `<tr><td>${cfCapChip(c.name)}</td><td><span class="cf-rate ${esc(c.rating)}">${esc(CF_RATING_LABEL[c.rating] || c.rating)}</span></td><td>${esc(c.note)}${c.evidence?.length ? `<br><small>Evidence: ${c.evidence.map(esc).join("; ")}</small>` : ""}</td></tr>`).join("");
+  const answerCard = ([key, label, question]) => {
+    const q = rep[key];
+    const extra = key === "q1" && q.contributions?.length ? `<h4>Key contributions</h4><ul>${q.contributions.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`
+      : key === "q2" && q.strengths?.length ? `<h4>Strengths to mention</h4><ul class="cf-items">${q.strengths.map(s => `<li>${cfCapChip(s.capability)} <b>${esc(s.headline)}</b>${s.evidence ? `<br><small>${esc(s.evidence)}</small>` : ""}</li>`).join("")}</ul>`
+      : key === "q3" && q.areas?.length ? `<h4>Development areas</h4><ul class="cf-items">${q.areas.map(s => `<li>${cfCapChip(s.capability)} <b>${esc(s.headline)}</b>${s.nextLevel ? `<br><small><b>Next level:</b> ${esc(s.nextLevel)}</small>` : ""}${s.action ? `<br><small><b>Action:</b> ${esc(s.action)}</small>` : ""}</li>`).join("")}</ul>` : "";
+    return `<section class="detail cf-q"><div class="cf-qhead"><div><span class="eyebrow">${esc(label)}</span><p class="cf-question">${esc(question)}</p></div><button class="btn small" type="button" data-cf-copy="${key}">Copy answer</button></div><textarea class="text cf-answer" rows="9" maxlength="2500" data-cf-answer="${key}" aria-label="${esc(label)} draft answer">${esc(q.answer)}</textarea><p class="hint"><span data-cf-count="${key}">${q.answer.split(/\s+/).filter(Boolean).length}</span> words. Edit freely; changes save automatically. Replace anything in [square brackets] with your real detail.</p>${extra}</section>`;
+  };
+  return `<section class="detail"><h3>How your role maps to the level</h3><p>${esc(rep.levelMap)}</p></section>
+  <section class="detail"><h3>Cloudflare Capabilities snapshot</h3><div class="table-wrap"><table class="cf-table"><thead><tr><th>Capability</th><th>Your evidence</th><th>How it compares with your level</th></tr></thead><tbody>${cap}</tbody></table></div></section>
+  ${CF_QUESTIONS.map(answerCard).join("")}
+  ${rep.gaps?.length ? `<section class="detail"><h3>Before you submit: strengthen your evidence</h3><ul>${rep.gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul></section>` : ""}
+  <div class="actions"><button class="btn primary" type="button" data-cf-print>Print / save as PDF</button><button class="btn" type="button" data-cf-generate>${cfBusy ? "Writing…" : "Regenerate drafts"}</button></div>
+  <p class="hint">Regenerating replaces any edits you've made to the drafts.</p>`;
+}
+function cloudflareView(b) {
+  if (!features.cfReport) return lockedPage("Cloudflare review", "The Cloudflare self-assessment summary isn't switched on for your account.");
+  if (cfBoardId !== b.id && !cfLoading) cfLoad(b.id);
+  const rd = cfReadiness(b);
+  const levels = ["1", "2", "3", "4", "5", "6", "VP"].map(l => `<option value="${l}" ${cfLevel === l ? "selected" : ""}>${l === "VP" ? "VP" : "Level " + l}</option>`).join("");
+  const note = rd.scored < Math.min(5, rd.total) || rd.outcomes < 2 ? `<p class="hint cf-warn">You've scored ${rd.scored} of ${rd.total} areas and noted outcomes for ${rd.outcomes}. The drafts are only as good as the evidence you give them, so fill in the Self-assessment first.</p>` : `<p class="hint">Scored ${rd.scored} of ${rd.total} areas; outcomes noted for ${rd.outcomes}.</p>`;
+  return `<section class="detail cf-intro"><h2>Cloudflare self-assessment summary</h2><p>Hive reads your self-assessment for <b>${esc(b.role)}</b>, maps it to the Cloudflare Capabilities for your track and level, and drafts answers to the four questions in the Cloudflare questionnaire, using only what you've written. Review and edit every draft before you paste it in.</p>${note}
+  <div class="cf-controls"><div class="rfield"><label class="label" for="cfTrack">Your track</label><select class="select" id="cfTrack"><option value="P" ${cfTrack === "P" ? "selected" : ""}>Professional (individual contributor)</option><option value="M" ${cfTrack === "M" ? "selected" : ""}>Manager</option></select></div><div class="rfield"><label class="label" for="cfLevel">Your level</label><select class="select" id="cfLevel">${levels}</select></div><button class="btn primary" type="button" data-cf-generate ${cfBusy ? "disabled" : ""}>${cfBusy ? "Writing your drafts…" : cfRec ? "Regenerate drafts" : "Draft my answers"}</button></div>${cfBusy ? `<p class="hint">This can take up to a minute.</p>` : ""}</section>
+  ${cfRec ? cfResults(cfRec) : (cfLoading ? `<div class="empty">Loading…</div>` : "")}`;
+}
+async function cfSaveEdits() {
+  if (!cfRec) return;
+  try { cfRec = (await api("/api/cf-report/save", { method: "POST", body: JSON.stringify({ boardId: cfBoardId, track: cfRec.track, level: cfRec.level, report: cfRec.report }) })).record; }
+  catch (error) { showToast(error.message); }
+}
+function cfPrint() {
+  const b = board();
+  if (!b || !cfRec) return;
+  const rep = cfRec.report;
+  const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const head = `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div>${company ? `<div class="pr-co">${company.logoAt ? `<img src="${esc(coLogoUrl(company))}" alt="">` : ""}<b>${esc(company.name)}</b></div>` : ""}</div><div class="pr-eyebrow">Cloudflare self-assessment summary</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)} · ${cfRec.track === "M" ? "Manager track" : "Professional track"}, ${cfRec.level === "VP" ? "VP" : "Level " + esc(cfRec.level)}</p></header>`;
+  const paras = t => String(t || "").split(/\n+/).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join("");
+  const cap = rep.capabilities.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(CF_RATING_LABEL[c.rating] || c.rating)}</td><td>${esc(c.note)}</td></tr>`).join("");
+  const qs = CF_QUESTIONS.map(([key, label, question]) => `<h3 class="pr-group">${esc(label)}</h3><p class="pr-note"><b>${esc(question)}</b></p>${paras(rep[key].answer)}`).join("");
+  const html = `<section class="pr-sec pr-first">${head}<h3 class="pr-group">How your role maps to the level</h3>${paras(rep.levelMap)}<h3 class="pr-group">Cloudflare Capabilities snapshot</h3><table class="pr-table"><thead><tr><th>Capability</th><th>Rating</th><th>Comparison with your level</th></tr></thead><tbody>${cap}</tbody></table></section><section class="pr-sec">${qs}${rep.gaps?.length ? `<h3 class="pr-group">Before you submit</h3><ul>${rep.gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}</section>`;
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = `${b.role} - Cloudflare self-assessment summary`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  showToast("In the print window, choose “Save as PDF”.");
+  setTimeout(() => window.print(), 300);
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const gen = t.closest?.("[data-cf-generate]");
+  if (gen) {
+    if (cfBusy) return;
+    const b = board(); if (!b) return;
+    cfBusy = true; render();
+    try { cfRec = (await api("/api/cf-report/generate", { method: "POST", body: JSON.stringify({ boardId: b.id, track: cfTrack, level: cfLevel }) })).record; cfBoardId = b.id; showToast("Drafts ready. Review and edit them."); }
+    catch (error) { showToast(error.message); }
+    cfBusy = false; render(); return;
+  }
+  const copy = t.closest?.("[data-cf-copy]");
+  if (copy && cfRec) {
+    const text = cfRec.report[copy.dataset.cfCopy]?.answer || "";
+    try { await navigator.clipboard.writeText(text); showToast("Copied. Paste it into the Cloudflare form."); }
+    catch { showToast("Copy didn't work here. Select the text and copy it manually."); }
+    return;
+  }
+  if (t.closest?.("[data-cf-print]")) cfPrint();
+});
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (el.id === "cfTrack") cfTrack = el.value === "M" ? "M" : "P";
+  else if (el.id === "cfLevel") cfLevel = el.value;
+  else if (el.dataset?.cfAnswer && cfRec) { cfRec.report[el.dataset.cfAnswer].answer = el.value; cfSaveEdits(); }
+});
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (!el.dataset?.cfAnswer) return;
+  const c = document.querySelector(`[data-cf-count="${el.dataset.cfAnswer}"]`);
+  if (c) c.textContent = el.value.split(/\s+/).filter(Boolean).length;
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
