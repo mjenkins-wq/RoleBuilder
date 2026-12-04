@@ -1,11 +1,15 @@
 const root = document.querySelector("#app");
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const makeId = () => crypto.randomUUID();
-const api = async (path, options = {}) => {
+const apiRaw = async (path, options = {}) => {
   const response = await fetch(path, { credentials: "same-origin", ...options, headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) } });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
   return data;
+};
+const api = async (path, options) => {
+  const token = hpStart(path);
+  try { return await apiRaw(path, options); } finally { hpStop(token); }
 };
 let state, viewer, view = "framework", screen = "overview", activeGroupId = null, assessmentStepIndex = 0, adminBoards = null, newFormOpen = false, refineFormOpen = false, renameBoardOpen = false, deleteBoardConfirmOpen = false, newHeaderOpen = false, searchTerm = "", toastTimer;
 
@@ -2726,6 +2730,51 @@ document.addEventListener("input", event => {
   const c = document.querySelector(`[data-cf-count="${el.dataset.cfAnswer}"]`);
   if (c) c.textContent = el.value.split(/\s+/).filter(Boolean).length;
 });
+
+// ---- Hive progress: a friendly progress bar for the slow AI jobs ----
+var HP_KINDS = [
+  [/^\/api\/generate-board/, "board", "Building your honeycomb", ["Surveying the meadow for your role…", "Gathering nectar from job descriptions…", "Sorting competencies into cells…", "Colouring each hexagon…", "Checking nothing overlaps in the comb…", "Adding the finishing wax…"]],
+  [/^\/api\/generate-skills/, "skills", "Finding your top skills", ["Listening to the buzz around your role…", "Picking out the soft skills that cut across everything…", "Calibrating for your seniority…", "Polishing the ten best…"]],
+  [/^\/api\/cf-report\/generate/, "cf", "Drafting your Cloudflare answers", ["Reading your self-assessment cell by cell…", "Matching your evidence to the Cloudflare Capabilities…", "Mapping your role to the right level…", "Drafting question 1: your overall impact…", "Drafting question 2: your key strengths…", "Drafting question 3: where you can grow…", "Drafting question 4: the things worth shouting about…", "Checking every claim comes from your own notes…", "Smoothing out the wax…"]],
+  [/^\/api\/recruit\/generate/, "recruit", "Writing interview questions", ["Briefing the hive on the role…", "Matching questions to competencies…", "Adding a few follow-up probes…", "Balancing the interview so no cell is left empty…"]]
+];
+var HP_JOKES = ["Why do bees have sticky hair? They use honeycombs.", "Working like a busy bee. Please do not disturb the queen.", "Bee-lieve in yourself. We do.", "Our best ideas are un-bee-lievable.", "This won't take long. It's just a bee-t.", "Honey, we're almost there…", "What do you call a bee that can't make up its mind? A maybe.", "Don't worry, no bees were stung in the making of this answer.", "Pollinating ideas…", "Waggle dancing the details to the rest of the hive…", "Keeping the hive at a steady 35 °C…", "A single bee makes about a twelfth of a teaspoon of honey in its life. We're quicker."];
+var hpActive = null;
+function hpStart(path) {
+  const hit = HP_KINDS.find(k => k[0].test(String(path)));
+  if (!hit) return null;
+  hpStop(hpActive);
+  const box = document.createElement("div");
+  box.className = "hp"; box.setAttribute("role", "status"); box.setAttribute("aria-live", "polite");
+  box.innerHTML = `<div class="hp-card"><div class="hp-hex" aria-hidden="true">${hiveLogo()}</div><div class="hp-body"><b class="hp-title">${esc(hit[2])}</b><p class="hp-msg"></p><div class="hp-track"><div class="hp-bar"></div></div><small class="hp-joke"></small></div></div>`;
+  document.body.append(box);
+  const msg = box.querySelector(".hp-msg"), bar = box.querySelector(".hp-bar"), joke = box.querySelector(".hp-joke");
+  const token = { box, pct: 4, step: 0, tick: 0, timer: null };
+  const setBar = () => { bar.style.width = token.pct.toFixed(1) + "%"; };
+  const next = () => {
+    msg.textContent = hit[3][Math.min(token.step, hit[3].length - 1)];
+    token.step++;
+    if (token.step % 2 === 0 || token.step === 1) joke.textContent = HP_JOKES[Math.floor(Math.random() * HP_JOKES.length)];
+  };
+  next(); setBar();
+  token.timer = setInterval(() => {
+    token.tick++;
+    token.pct += (92 - token.pct) * 0.035;
+    setBar();
+    if (token.tick % 6 === 0) next();
+  }, 600);
+  hpActive = token;
+  return token;
+}
+function hpStop(token) {
+  if (!token) return;
+  clearInterval(token.timer);
+  const bar = token.box.querySelector(".hp-bar");
+  if (bar) bar.style.width = "100%";
+  token.box.querySelector(".hp-msg").textContent = "Done. Fresh from the hive!";
+  if (hpActive === token) hpActive = null;
+  setTimeout(() => token.box.remove(), 700);
+}
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {

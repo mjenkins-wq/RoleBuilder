@@ -343,3 +343,16 @@ tr.mine td{background:var(--peach)}
 .cap-chip.cap4 { background: #2b8a3e; } .cap-chip.cap5 { background: #1c7ed6; } .cap-chip.cap6 { background: #7048e8; }
 .cf-rate { font-weight: 700; font-size: 13px; white-space: nowrap; }
 .cf-rate.strength { color: #2b8a3e; } .cf-rate.solid { color: #1c7ed6; } .cf-rate.develop { color: #d9480f; } .cf-rate.none { color: #868e96; }
+
+.hp { position: fixed; inset: auto 0 24px 0; display: flex; justify-content: center; z-index: 1000; pointer-events: none; padding: 0 12px; }
+.hp-card { pointer-events: auto; display: flex; gap: 14px; align-items: center; background: #fff; border: 2px solid var(--orange); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.2); padding: 14px 18px; width: min(520px, 100%); }
+.hp-hex { width: 44px; flex: 0 0 44px; animation: hp-spin 3s linear infinite; }
+.hp-hex svg { width: 100%; height: auto; display: block; }
+.hp-body { flex: 1; min-width: 0; }
+.hp-title { display: block; color: var(--ink); }
+.hp-msg { margin: 2px 0 8px; font-size: 14px; min-height: 20px; }
+.hp-track { height: 10px; border-radius: 999px; background: var(--peach); overflow: hidden; }
+.hp-bar { height: 100%; width: 4%; border-radius: 999px; background: linear-gradient(90deg, #fbad41, var(--orange)); transition: width .55s ease; }
+.hp-joke { display: block; margin-top: 8px; color: #6b5b4f; font-style: italic; min-height: 16px; }
+@keyframes hp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hp-hex { animation: none; } .hp-bar { transition: none; } }
