@@ -50,7 +50,7 @@ function header() {
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
-  return `<form class="detail inline-form" id="newRoleForm"><input class="text" name="role" placeholder="Job title" required maxlength="160"><div class="try-row"><span class="hint">Try:</span>${["Executive Assistant", "Product Manager", "Sales Director", "Partner Marketing Manager", "Customer Success Manager"].map(t => `<button type="button" class="pub-chip" data-try-role="${esc(t)}">${esc(t)}</button>`).join("")}</div><select class="select" name="source"><option value="ai" selected>Generate with AI</option><option value="blank">Start with a blank framework</option>${templates}</select><label class="label ai-context-label" for="newRoleContext">Optional role details</label><textarea class="text role-context" id="newRoleContext" name="context" rows="3" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or anything else that makes this role unique."></textarea><button class="btn primary" type="submit">Generate board</button><button type="button" class="btn" data-cancel-new>Cancel</button><p class="hint">AI generation is selected by default. The job title and optional role details are sent to Cloudflare Workers AI; existing boards, scores, and reflections are not. Review and edit the generated draft.</p></form>`;
+  return `<form class="detail inline-form" id="newRoleForm"><input class="text" name="role" placeholder="Job title" required maxlength="160"><div class="try-row"><span class="hint">Try:</span>${["Executive Assistant", "Product Manager", "Sales Director", "Partner Marketing Manager", "Customer Success Manager"].map(t => `<button type="button" class="pub-chip" data-try-role="${esc(t)}">${esc(t)}</button>`).join("")}</div><select class="select" name="source"><option value="ai" selected>Generate with AI</option><option value="blank">Start with a blank framework</option>${templates}</select><label class="label" for="newRoleManages">Does this role manage people?</label><select class="select" id="newRoleManages" name="manages"><option value="auto" selected>Work it out from the title</option><option value="yes">Yes: it has a team of direct reports</option><option value="no">No: it manages partners, accounts or projects, not people</option></select><label class="label ai-context-label" for="newRoleContext">Optional role details</label><textarea class="text role-context" id="newRoleContext" name="context" rows="3" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or anything else that makes this role unique."></textarea><button class="btn primary" type="submit">Generate board</button><button type="button" class="btn" data-cancel-new>Cancel</button><p class="hint">AI generation is selected by default. The job title and optional role details are sent to Cloudflare Workers AI; existing boards, scores, and reflections are not. Review and edit the generated draft.</p></form>`;
 }
 function refineRoleForm(b) {
   const refinedName = `${b.role} (refined)`.slice(0, 160);
@@ -105,7 +105,7 @@ window.addEventListener("resize", () => {
 function overview(b) {
   if (!b) return `<div class="empty">No role board yet. Choose <b>New role board</b> to create one.</div>`;
   if (screen === "detail") return detail(b);
-  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-export="map">⇩ Export</button><button class="btn" data-share-toggle>${myPublished[b.id] ? "🌐 Shared · " + esc(myPublished[b.id].category) : "🌐 Share publicly"}</button><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${b.basedOn ? `<p class="gen-note">Adapted from ${esc(b.basedOn.role)} by ${esc(b.basedOn.author)}</p>` : ""}${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${shareOpen ? shareForm(b) : ""}${honeycombMarkup(b)}</section>`;
+  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div><div class="actions"><button class="btn" data-export="map">⇩ Export</button><button class="btn" data-share-toggle>${myPublished[b.id] ? "🌐 Shared · " + esc(myPublished[b.id].category) : "🌐 Share publicly"}</button><button class="btn" data-toggle-people title="Whether this role manages a team of direct reports. When No, the People Management header is not added to the board.">👥 Manages people: ${b.managesPeople ? "Yes" : "No"}</button><button class="btn" data-refine-toggle>↻ Refine with AI</button><button class="btn" data-add-header>＋ Add header</button></div></div>${b.basedOn ? `<p class="gen-note">Adapted from ${esc(b.basedOn.role)} by ${esc(b.basedOn.author)}</p>` : ""}${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${shareOpen ? shareForm(b) : ""}${honeycombMarkup(b)}</section>`;
 }
 function detail(b) {
   const group = b.groups.find(g => g.id === activeGroupId);
@@ -257,9 +257,9 @@ function moveArea(area, to) {
   area.group = to === "loose" ? null : to;
   if (area.group) b.groups.find(g => g.id === area.group)?.activities.push(area); else b.loose.push(area);
 }
-async function generateAndSaveBoard(role, context, boardName = role) {
+async function generateAndSaveBoard(role, context, boardName = role, manages = "auto") {
   const aiContext = String(context || "").trim();
-  const result = await api("/api/generate-board", { method: "POST", body: JSON.stringify({ role, context: aiContext }) });
+  const result = await api("/api/generate-board", { method: "POST", body: JSON.stringify({ role, context: aiContext, manages }) });
   const generated = result.board;
   const by = result.generatedBy;
   const failed = Array.isArray(result.attempts) ? result.attempts : [];
@@ -269,6 +269,7 @@ async function generateAndSaveBoard(role, context, boardName = role) {
     groups: generated.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(area => ({ id: makeId(), title: area.title, group: groupId, notes: {} })) }; }),
     loose: []
   };
+  if (typeof result.managesPeople === "boolean") next.managesPeople = result.managesPeople;
   lastGenerationBoardId = next.id;
   const candidate = { ...state, boards: [...state.boards, next], selectedBoardId: next.id };
   const saved = await api("/api/state", { method: "PUT", body: JSON.stringify(candidate) });
@@ -343,7 +344,7 @@ async function bind() {
     if (source === "ai") {
       submit.disabled = true; submit.textContent = "Generating…";
       try {
-        await generateAndSaveBoard(role, String(form.get("context") || ""), role);
+        await generateAndSaveBoard(role, String(form.get("context") || ""), role, String(form.get("manages") || "auto"));
         newFormOpen = false; screen = "overview"; view = "framework";
         showToast("Draft created. Review and edit the framework."); render();
       } catch (error) { submit.disabled = false; submit.textContent = "Generate board"; showToast(error.message); }
@@ -359,7 +360,7 @@ async function bind() {
     const role = board().role; if (!boardName || !role) return;
     const submit = e.target.querySelector('[type="submit"]'); submit.disabled = true; submit.textContent = "Regenerating…";
     try {
-      await generateAndSaveBoard(role, context, boardName);
+      await generateAndSaveBoard(role, context, boardName, board().managesPeople === true ? "yes" : board().managesPeople === false ? "no" : "auto");
       refineFormOpen = false; screen = "overview"; view = "framework";
       showToast("Refined copy created. Your original board is unchanged."); render();
     } catch (error) { submit.disabled = false; submit.textContent = "Generate refined copy"; showToast(error.message); }
@@ -1231,4 +1232,21 @@ document.addEventListener("click", async event => {
     const { ownerSubject, boardId, board } = adminEdit;
     if (await adminDo("/api/admin/board/save", { ownerSubject, boardId, board }, "Board saved.")) { adminEdit = null; await adminRefresh("boards"); }
   }
+});
+
+// "Manager" in a title doesn't always mean a team of direct reports; let the user say which it is.
+document.addEventListener("click", async event => {
+  if (!event.target.closest?.("[data-toggle-people]")) return;
+  const b = board(); if (!b) return;
+  b.managesPeople = !b.managesPeople;
+  let note = "";
+  if (b.managesPeople) note = "Marked as managing people. A People Management & Leadership header has been added.";
+  else {
+    const worked = a => a.notes && (a.notes.score || a.notes.today || a.notes.done || a.notes.gap);
+    const people = b.groups.filter(g => g.title === "People Management & Leadership");
+    const empty = people.filter(g => !g.activities.some(worked));
+    b.groups = b.groups.filter(g => !empty.includes(g));
+    note = people.length > empty.length ? "Marked as not managing people. The People Management header has scores or notes, so it was kept; delete it if you don’t need it." : "Marked as not managing people. The People Management header was removed.";
+  }
+  await save(); normalize(); showToast(note); render();
 });
