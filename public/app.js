@@ -1612,15 +1612,15 @@ function teamPeoplePanel(t) {
     const total = tpl ? tplTotal(tpl) : 0;
     const status = m.status === "joined" ? (m.accepted ? `<span class="pill ok">Started</span>` : `<span class="pill">Signed in</span>`) : `<span class="pill wait">Invited</span>`;
     const progress = !tpl ? "—" : !m.accepted ? "Not started" : !m.share ? "Not sharing scores" : `${m.scored} of ${total} scored`;
-    return `<tr><td>${m.username ? personLine(m.username, m.avatarAt) : ""}<div>${esc(m.name || m.email)}</div>${m.name ? `<small>${esc(m.email)}</small>` : ""}</td><td>${status}</td><td><select class="text" data-assign-member="${esc(m.email)}" aria-label="Board for ${esc(m.email)}">${tplOptions(t, m.templateId, "— No board yet —")}</select></td><td>${esc(progress)}</td><td><button type="button" class="linklike" data-member-remove="${esc(m.email)}">Remove</button></td></tr>`;
+    return `<tr><td>${m.username ? personLine(m.username, m.avatarAt) : ""}<div>${esc(m.name || m.email)}</div>${m.name ? `<small>${esc(m.email)}</small>` : ""}</td><td>${status}${m.emailedAt ? `<br><small>Emailed ${esc(new Date(m.emailedAt).toLocaleDateString())}</small>` : ""}</td><td><select class="text" data-assign-member="${esc(m.email)}" aria-label="Board for ${esc(m.email)}">${tplOptions(t, m.templateId, "— No board yet —")}</select></td><td>${esc(progress)}</td><td>${features.email && !m.accepted ? `<button type="button" class="linklike" data-send-one="${esc(m.email)}">${m.emailedAt ? "Resend" : "Email"} invite</button> · ` : ""}<button type="button" class="linklike" data-member-remove="${esc(m.email)}">Remove</button></td></tr>`;
   }).join("");
   const invite = lastInvite && lastInvite.teamId === t.team.id ? (() => {
     const mail = inviteMail(lastInvite.added, lastInvite.tpl, t.team.name);
     const skipped = lastInvite.skipped.length ? `<p class="hint">Not added: ${lastInvite.skipped.map(s => esc(s.email) + " (" + esc(s.reason) + ")").join("; ")}</p>` : "";
-    return `<div class="detail invite-result"><h3>Invitation ready for ${plural(lastInvite.added.length, "person").replace("persons", "people")}</h3><p class="hint">Hive can’t send email for you. Send this from your own mailbox. Colleagues also need to be allowed through your company’s Cloudflare Access policy to open the app.</p><label class="label">Subject</label><div class="invite-box">${esc(mail.subject)}</div><label class="label">Message</label><pre class="invite-box">${esc(mail.body)}</pre><div class="actions"><a class="btn primary" href="${esc(mail.href)}">Open in my email app</a><button type="button" class="btn" data-copy-invite>Copy message</button><button type="button" class="btn" data-invite-dismiss>Done</button></div>${skipped}</div>`;
+    return `<div class="detail invite-result"><h3>Invitation ready for ${plural(lastInvite.added.length, "person").replace("persons", "people")}</h3><p class="hint">${features.email ? "Hive can email this for you, or you can send it yourself from your own mailbox." : "Email sending isn’t switched on yet, so send this from your own mailbox."} Colleagues also need to be allowed through your company’s Cloudflare Access policy to open the app.</p><label class="label">Subject</label><div class="invite-box">${esc(mail.subject)}</div><label class="label">Message</label><pre class="invite-box">${esc(mail.body)}</pre><div class="actions">${features.email ? `<button type="button" class="btn primary" data-send-invites>Send invitations now</button>` : ""}<a class="btn ${features.email ? "" : "primary"}" href="${esc(mail.href)}">Open in my email app</a><button type="button" class="btn" data-copy-invite>Copy message</button><button type="button" class="btn" data-invite-dismiss>Done</button></div>${skipped}</div>`;
   })() : "";
   const form = `<form class="detail" id="inviteForm"><h3>Add people</h3><p class="hint">One person per line: email address, then an optional name. Only colleagues with your company email domain can be added.</p><textarea class="text" name="people" rows="4" required placeholder="alex.kim@company.com, Alex Kim&#10;sam.lee@company.com, Sam Lee"></textarea><label class="label" for="inviteTpl">Assign this board to them</label><select class="text" id="inviteTpl" name="templateId">${tplOptions(t, t.templates[0]?.id, "— Assign later —")}</select><div class="actions"><button class="btn primary" type="submit">Add and prepare invitation</button></div>${t.templates.length ? "" : `<p class="hint">Tip: add a board on the “Team boards” tab first so people land straight on it.</p>`}</form>`;
-  return `${invite}${form}<h3 class="group-heading">Your team (${t.members.length})</h3>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Status</th><th>Board</th><th>Progress</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one yet. Add colleagues above.</div>`}`;
+  return `${invite}${form}<div class="section-head"><h3 class="group-heading">Your team (${t.members.length})</h3>${features.email && t.members.some(m => !m.accepted) ? `<button type="button" class="btn" data-send-all>Email everyone who hasn’t started</button>` : ""}</div>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Status</th><th>Board</th><th>Progress</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one yet. Add colleagues above.</div>`}`;
 }
 function teamBoardsPanel(t) {
   const mine = state.boards.filter(b => !b.assignedTeam);
@@ -1770,6 +1770,27 @@ document.addEventListener("change", async event => {
     const has = k => row.find(x => x.dataset.lic === k)?.checked;
     await adminDo("/api/admin/licence", { email, team: !!has("team"), recruit: !!has("recruit") }, "Licence updated.");
   }
+});
+
+async function sendInvites(emails, button) {
+  if (!teamOpen || !emails.length) return;
+  if (button) { button.disabled = true; button.dataset.label = button.textContent; button.textContent = "Sending…"; }
+  try {
+    const r = await api("/api/team/invites/send", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, emails }) });
+    if (r.sent.length) showToast(r.sent.length === 1 ? "Invitation sent." : r.sent.length + " invitations sent.");
+    if (r.failed.length) setTimeout(() => showToast("Not sent to " + r.failed[0].email + ": " + r.failed[0].reason), r.sent.length ? 2600 : 0);
+    if (r.sent.length && lastInvite) lastInvite = null;
+    await openTeam(teamOpen.team.id); render();
+  } catch (error) { showToast(error.message); if (button) { button.disabled = false; button.textContent = button.dataset.label; } }
+}
+document.addEventListener("click", event => {
+  const t = event.target;
+  const all = t.closest?.("[data-send-invites]");
+  if (all && lastInvite) { sendInvites(lastInvite.added, all); return; }
+  const one = t.closest?.("[data-send-one]");
+  if (one) { sendInvites([one.dataset.sendOne], one); return; }
+  const everyone = t.closest?.("[data-send-all]");
+  if (everyone && teamOpen) sendInvites(teamOpen.members.filter(m => !m.accepted).map(m => m.email), everyone);
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----

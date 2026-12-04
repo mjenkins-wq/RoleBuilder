@@ -456,7 +456,7 @@ export default {
         try { await store.recordVisit(subject, email); } catch (error) { console.error("Visit tracking failed", String(error?.message || "").slice(0, 120)); }
         let teamInfo = { assignments: [], myTeams: [] };
         try { teamInfo = await store.teamContext(subject, email, state); } catch (error) { console.error("Team context failed", String(error?.message || "").slice(0, 120)); }
-        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES, features: await store.features(email, admin), assignments: teamInfo.assignments, myTeams: teamInfo.myTeams });
+        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES, features: { ...(await store.features(email, admin)), email: !!(env.EMAIL && String(env.EMAIL_FROM || "").includes("@")) }, assignments: teamInfo.assignments, myTeams: teamInfo.myTeams });
       }
       if (url.pathname === "/api/state" && request.method === "PUT") {
         const text = await request.text();
@@ -709,6 +709,7 @@ export default {
             case "/api/team/board/add": return json({ added: await store.teamAddBoard(subject, tid, p?.board) });
             case "/api/team/board/remove": return json({ removed: await store.teamRemoveBoard(subject, tid, String(p?.boardId || "")) });
             case "/api/team/invite": return json(await store.teamInvite(subject, email, tid, p?.people, String(p?.templateId || "")));
+            case "/api/team/invites/send": return json(await store.teamSendInvites(subject, email, tid, Array.isArray(p?.emails) ? p.emails.slice(0, 60).map(String) : [], url.origin));
             case "/api/team/assign": return json({ assigned: await store.teamAssign(subject, tid, String(p?.email || ""), String(p?.templateId || "")) });
             case "/api/team/member/remove": return json({ removed: await store.teamRemoveMember(subject, tid, String(p?.email || "")) });
           }
@@ -767,6 +768,16 @@ export default {
 const emailLower = value => String(value || "").trim().toLowerCase();
 const EMAIL_RE = /^[^\s@,;<>()]{1,64}@[^\s@,;<>()]{1,120}\.[a-z]{2,}$/i;
 const TEAM_MEMBER_CAP = 40;
+const escHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function emailReason(error) {
+  const code = error?.code;
+  if (code === "E_RECIPIENT_PLAN_RESTRICTED") return "Your Cloudflare plan only sends to verified addresses. The Workers Paid plan removes that limit.";
+  if (["E_SENDER_DOMAIN_NOT_AVAILABLE", "E_SENDER_DOMAIN_NOT_CONFIGURED", "E_EMAIL_SENDING_NOT_READY", "E_SENDER_NOT_VERIFIED"].includes(code)) return "The sending address or domain isn't set up for Email Sending yet.";
+  if (code === "E_RECIPIENT_SUPPRESSED") return "That address has bounced before and is suppressed.";
+  if (code === "E_RATE_LIMIT_EXCEEDED" || code === "E_DAILY_LIMIT_EXCEEDED") return "Cloudflare's sending limit was reached. Try again later.";
+  if (code === "E_DELIVERY_FAILED") return "The recipient's mail server refused the message.";
+  return String(error?.message || "The email could not be sent.").slice(0, 140);
+}
 const SEED_GROUPS = [
   { id: "sales-revenue", name: "Sales & Revenue", blurb: "Quota, pipeline, deal craft and selling well.", keywords: ["sales", "account executive", "account manager", "bdr", "sdr", "business development", "revenue", "quota", "seller", "solutions engineer", "sales engineer"] },
   { id: "partnerships-channel", name: "Partnerships & Channel", blurb: "Partner managers, alliances and channel: building joint business.", keywords: ["partner", "partners", "partnership", "partnerships", "channel", "alliance", "alliances", "reseller", "distributor", "ecosystem"] },
@@ -1587,7 +1598,7 @@ export class RoleFrameworkStore extends DurableObject {
         const found = await storage.get(`tscore:${id}:${m.email}`);
         if (found && found.templateId === m.templateId) sc = found;
       }
-      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
+      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), emailedAt: m.emailedAt || null, scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
       if (sc) scores[m.email] = sc.scores;
     }
     members.sort((a, b) => a.email.localeCompare(b.email));
@@ -1667,6 +1678,46 @@ export class RoleFrameworkStore extends DurableObject {
       count++; added.push(email);
     }
     return { added, skipped };
+  }
+
+  async teamSendInvites(subject, managerEmail, id, emails, origin) {
+    if (!this.env.EMAIL || !String(this.env.EMAIL_FROM || "").includes("@")) throw new TypeError("Email sending isn't set up yet. Use “Open in my email app” for now.");
+    const team = await this.#ownedTeam(subject, id), storage = this.ctx.storage;
+    const profile = await this.getProfile(subject);
+    const wanted = new Set(emails.map(emailLower).filter(Boolean));
+    const members = [...(await storage.list({ prefix: `tmember:${id}:`  })).values()].filter(m => wanted.has(m.email));
+    if (!members.length) throw new TypeError("There is no one to email.");
+    const sent = [], failed = [], from = { email: String(this.env.EMAIL_FROM).trim(), name: "Hive" };
+    const limitKey = `emaillimit:${subject}`;
+    for (const m of members.slice(0, 40)) {
+      const now = Date.now(), rec = await storage.get(limitKey);
+      const windowed = rec && now - rec.startedAt < 3600000 ? rec : { startedAt: now, count: 0 };
+      if (windowed.count >= 60) { failed.push({ email: m.email, reason: "You've reached the limit of 60 emails per hour." }); continue; }
+      await storage.put(limitKey, { startedAt: windowed.startedAt, count: windowed.count + 1 });
+      const tpl = m.templateId ? await storage.get(`tboard:${id}:${m.templateId}`) : null;
+      const who = profile?.username || managerEmail;
+      const greeting = m.name ? `Hi ${m.name.split(" ")[0]},` : "Hi,";
+      const lines = [
+        greeting, "",
+        `${who} has invited you to join the team "${team.name}" on Hive, a tool for mapping what our roles involve and assessing ourselves against them.`, "",
+        ...(tpl ? [`A board has already been created for you: "${tpl.role}". When you sign in you'll go straight to it.`, ""] : []),
+        "How to get started:", `1. Open ${origin}`, "2. Sign in with your work email", "3. Create your short profile (name, country, username and a picture)",
+        tpl ? "4. Review your board and rate yourself 1 to 5 on each focus area" : "4. Open the board your manager assigns you and rate yourself 1 to 5 on each focus area", "",
+        "You choose whether your manager sees your scores. They can only ever see the 1 to 5 scores, never your notes.", "",
+        `Questions? Just reply to this email to reach ${who}.`
+      ];
+      const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#32170f;max-width:560px"><p>${escHtml(greeting)}</p><p>${escHtml(who)} has invited you to join the team <b>${escHtml(team.name)}</b> on Hive, a tool for mapping what our roles involve and assessing ourselves against them.</p>${tpl ? `<p>A board has already been created for you: <b>${escHtml(tpl.role)}</b>. When you sign in you'll go straight to it.</p>` : ""}<p><a href="${escHtml(origin)}" style="background:#f6821f;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Open Hive</a></p><ol><li>Sign in with your work email</li><li>Create your short profile (name, country, username and a picture)</li><li>${tpl ? "Review your board and rate yourself 1 to 5 on each focus area" : "Open the board your manager assigns you and rate yourself 1 to 5 on each focus area"}</li></ol><p>You choose whether your manager sees your scores. They can only ever see the 1 to 5 scores, never your notes.</p><p>Questions? Just reply to this email to reach ${escHtml(who)}.</p></div>`;
+      try {
+        await this.env.EMAIL.send({ to: m.email, from, replyTo: managerEmail, subject: `${who} invited you to join ${team.name} on Hive`, text: lines.join("\n"), html });
+        m.emailedAt = new Date().toISOString();
+        await storage.put(`tmember:${id}:${m.email}`, m);
+        sent.push(m.email);
+      } catch (error) {
+        console.error("Invitation email failed", error?.code || "", String(error?.message || "").slice(0, 160));
+        failed.push({ email: m.email, reason: emailReason(error) });
+      }
+    }
+    return { sent, failed };
   }
 
   async teamAssign(subject, id, email, templateId) {

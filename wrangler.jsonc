@@ -13,6 +13,7 @@
     { "tag": "v1", "new_sqlite_classes": ["RoleFrameworkStore"] }
   ],
   "ai": { "binding": "AI" },
-  "vars": { "ANTHROPIC_MODEL": "anthropic/claude-sonnet-5.5" },
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": { "ANTHROPIC_MODEL": "anthropic/claude-sonnet-5.5", "EMAIL_FROM": "" },
   "observability": { "enabled": true }
 }
