@@ -718,7 +718,7 @@ export default {
       if (url.pathname === "/api/admin/licences" && request.method === "GET" && admin) return json({ licences: await store.adminListLicences() });
       if (url.pathname === "/api/admin/licence" && request.method === "POST" && admin) {
         const p = JSON.parse(await request.text());
-        return json({ saved: await store.adminSetLicence(email, String(p?.email || ""), !!p?.team, !!p?.recruit) });
+        return json(await store.adminSetLicence(email, String(p?.email || ""), !!p?.team, !!p?.recruit, !!p?.notify, url.origin));
       }
       if (url.pathname.startsWith("/api/recruit/")) {
         const feat = await store.features(email, admin);
@@ -800,6 +800,28 @@ export default {
 const emailLower = value => String(value || "").trim().toLowerCase();
 const EMAIL_RE = /^[^\s@,;<>()]{1,64}@[^\s@,;<>()]{1,120}\.[a-z]{2,}$/i;
 const TEAM_MEMBER_CAP = 40;
+const ACCESS_INFO = {
+  team: {
+    title: "My Team",
+    intro: "Build a team in Hive and see where it is strong and where it has gaps.",
+    bullets: [
+      "Create a team and add your people by email.",
+      "Give each person a role board. When they sign in, they go straight to it.",
+      "See everyone's self-assessments side by side: team strengths, biggest gaps, areas nobody covers, and big differences between people.",
+      "People choose whether to share their scores with you. You only ever see the 1 to 5 scores, never their notes."
+    ]
+  },
+  recruit: {
+    title: "Recruit",
+    intro: "Turn a job board into a structured interview process.",
+    bullets: [
+      "Choose how many interviews there are and how long each one lasts.",
+      "Spread the role's competencies across the interviews so nothing is missed or repeated.",
+      "Get AI-drafted questions for each interview, with follow-up probes, what a good answer looks like and red flags.",
+      "Print interview guides and scorecards for everyone on the panel."
+    ]
+  }
+};
 const escHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function emailReason(error) {
   const code = error?.code;
@@ -1367,7 +1389,8 @@ export class RoleFrameworkStore extends DurableObject {
         sessions: activity?.sessions || 0,
         boards: (account?.state?.boards || []).length,
         shared: publicBoards.filter(r => r.ownerSubject === subject).length,
-        suspended: suspended ? { at: suspended.at } : null
+        suspended: suspended ? { at: suspended.at } : null,
+        licence: await (async () => { const l = (await this.ctx.storage.get(`license:${emailLower(profile?.email || account?.email || activity?.email || "")}`)) || {}; return { team: !!l.team, recruit: !!l.recruit }; })()
       });
     }
     return users.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
@@ -1693,12 +1716,46 @@ export class RoleFrameworkStore extends DurableObject {
     return [...rows.values()].sort((a, b) => (b.team + b.recruit) - (a.team + a.recruit) || a.email.localeCompare(b.email));
   }
 
-  async adminSetLicence(by, email, team, recruit) {
+  async adminSetLicence(by, email, team, recruit, notify, origin) {
     const clean = emailLower(email);
     if (!EMAIL_RE.test(clean)) throw new TypeError("Enter a valid email address.");
+    const previous = (await this.ctx.storage.get(`license:${clean}`)) || {};
     if (!team && !recruit) await this.ctx.storage.delete(`license:${clean}`);
     else await this.ctx.storage.put(`license:${clean}`, { team: !!team, recruit: !!recruit, by, at: new Date().toISOString() });
-    return true;
+    const gained = [team && !previous.team ? "team" : null, recruit && !previous.recruit ? "recruit" : null].filter(Boolean);
+    let emailed = null, emailMessage = "";
+    if (notify && gained.length) {
+      if (!this.env.EMAIL || !String(this.env.EMAIL_FROM || "").includes("@")) { emailed = false; emailMessage = "Email sending isn't set up, so no message was sent."; }
+      else {
+        try { await this.#sendAccessEmail(clean, gained, emailLower(by), origin); emailed = true; }
+        catch (error) { console.error("Access email failed", error?.code || "", String(error?.message || "").slice(0, 160)); emailed = false; emailMessage = emailReason(error); }
+      }
+    }
+    return { saved: true, gained, emailed, emailMessage };
+  }
+
+  async #profileByEmail(email) {
+    for (const p of (await this.ctx.storage.list({ prefix: "profile:" })).values()) if (emailLower(p.email) === email) return p;
+    return null;
+  }
+
+  async #sendAccessEmail(to, gained, adminEmail, origin) {
+    const [person, admin] = [await this.#profileByEmail(to), await this.#profileByEmail(adminEmail)];
+    const adminName = [admin?.firstNames, admin?.surname].filter(Boolean).join(" ") || "Your Hive administrator";
+    const greeting = person?.firstNames ? `Hi ${person.firstNames.split(" ")[0]},` : "Hi,";
+    const names = gained.map(k => ACCESS_INFO[k].title);
+    const subject = `You now have ${names.join(" and ")} in Hive`;
+    const text = [
+      "HIVE · Understand the role. Assess yourself. Grow.", "", greeting, "",
+      `${adminName} has upgraded your Hive profile. You now have: ${names.join(" and ")}.`, "",
+      ...gained.flatMap(k => [ACCESS_INFO[k].title.toUpperCase(), ACCESS_INFO[k].intro, ...ACCESS_INFO[k].bullets.map(b => "- " + b), ""]),
+      `Open Hive: ${origin}`, "Refresh the page if it's already open. The new areas appear in the top bar next to Community.", "",
+      `Questions? Reply to this email to reach ${adminName}.`
+    ].join("\n");
+    const blocks = gained.map(k => `<div style="background:#fff0e6;border-radius:10px;padding:14px 18px;margin:14px 0"><div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#77665d">New access</div><div style="font-size:19px;font-weight:bold;margin:2px 0 6px">${escHtml(ACCESS_INFO[k].title)}</div><p style="margin:0 0 6px">${escHtml(ACCESS_INFO[k].intro)}</p><ul style="margin:6px 0 0;padding-left:20px">${ACCESS_INFO[k].bullets.map(b => `<li style="margin-bottom:4px">${escHtml(b)}</li>`).join("")}</ul></div>`).join("");
+    const hexes = '<span style="color:#f6821f;font-size:34px;line-height:1">&#11042;</span><span style="color:#fbad41;font-size:34px;line-height:1">&#11042;</span><span style="color:#fdd9a8;font-size:34px;line-height:1">&#11042;</span>';
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#32170f;max-width:580px;margin:0 auto;border:1px solid #e6d8cc;border-radius:14px;overflow:hidden;background:#ffffff"><div style="background:#fff0e6;padding:18px 24px;border-bottom:4px solid #f6821f"><div>${hexes}<span style="font-size:28px;font-weight:bold;vertical-align:8px;margin-left:8px;color:#32170f">Hive</span></div><div style="color:#77665d;font-size:13px;margin-top:2px">Understand the role. Assess yourself. Grow.</div></div><div style="padding:24px"><p style="margin-top:0">${escHtml(greeting)}</p><p><b>${escHtml(adminName)}</b> has upgraded your Hive profile. You now have <b>${escHtml(names.join(" and "))}</b>.</p>${blocks}<p style="margin:22px 0"><a href="${escHtml(origin)}" style="background:#f6821f;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">Open Hive</a></p><p style="color:#5b4a41">If Hive is already open, refresh the page. The new areas appear in the top bar next to Community.</p><p>Questions? Just reply to this email to reach ${escHtml(adminName)}.</p></div><div style="background:#faf6f1;padding:12px 24px;font-size:12px;color:#77665d">Hive · Understand the role. Assess yourself. Grow.</div></div>`;
+    await this.env.EMAIL.send({ to, from: { email: String(this.env.EMAIL_FROM).trim(), name: "Hive" }, replyTo: { email: adminEmail, name: adminName }, subject, text, html });
   }
 
   // ---- Teams ----

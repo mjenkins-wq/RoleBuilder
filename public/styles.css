@@ -300,3 +300,7 @@
 .pr-box{font-size:13px}
 .pr-notes{min-width:160px;height:40px}
 }
+
+.lic{display:block;white-space:nowrap;font-size:13px}
+.access-cell{min-width:110px}
+.notify-box{margin-left:auto}

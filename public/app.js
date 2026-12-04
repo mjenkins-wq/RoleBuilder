@@ -1165,13 +1165,13 @@ function adminUsersPanel() {
     const editing = adminUserEdit === u.subject;
     const name = u.hasProfile ? `${esc(u.firstNames)} ${esc(u.surname)}` : `<span class="hint">No profile yet</span>`;
     const status = u.suspended ? `<span class="pill bad">Paused</span>` : `<span class="pill ok">Active</span>`;
-    const main = `<tr><td>${u.hasProfile ? avatarMarkup(u.username, u.avatarAt, "sm") : ""} <b>${esc(u.username || "—")}</b><br><small>${esc(u.email)}</small></td><td>${name}<br><small>${esc(u.country)}</small></td><td>${esc(adminAgo(u.lastSeen))}<br><small>${u.sessions} login${u.sessions === 1 ? "" : "s"}</small></td><td>${u.boards} board${u.boards === 1 ? "" : "s"}<br><small>${u.shared} shared</small></td><td>${status}</td><td class="admin-actions">${u.hasProfile ? `<button type="button" class="btn" data-user-edit="${esc(u.subject)}">${editing ? "Close" : "Edit"}</button>` : ""}<button type="button" class="btn" data-user-suspend="${esc(u.subject)}" data-suspend-to="${u.suspended ? "0" : "1"}">${u.suspended ? "Restore access" : "Pause access"}</button></td></tr>`;
+    const main = `<tr><td>${u.hasProfile ? avatarMarkup(u.username, u.avatarAt, "sm") : ""} <b>${esc(u.username || "—")}</b><br><small>${esc(u.email)}</small></td><td>${name}<br><small>${esc(u.country)}</small></td><td>${esc(adminAgo(u.lastSeen))}<br><small>${u.sessions} login${u.sessions === 1 ? "" : "s"}</small></td><td>${u.boards} board${u.boards === 1 ? "" : "s"}<br><small>${u.shared} shared</small></td><td>${status}</td><td class="access-cell">${u.email ? `<label class="lic"><input type="checkbox" data-lic="team" data-lic-email="${esc(u.email.toLowerCase())}" ${u.licence?.team ? "checked" : ""}> My Team</label><label class="lic"><input type="checkbox" data-lic="recruit" data-lic-email="${esc(u.email.toLowerCase())}" ${u.licence?.recruit ? "checked" : ""}> Recruit</label>` : "—"}</td><td class="admin-actions">${u.hasProfile ? `<button type="button" class="btn" data-user-edit="${esc(u.subject)}">${editing ? "Close" : "Edit"}</button>` : ""}<button type="button" class="btn" data-user-suspend="${esc(u.subject)}" data-suspend-to="${u.suspended ? "0" : "1"}">${u.suspended ? "Restore access" : "Pause access"}</button></td></tr>`;
     if (!editing) return main;
     const options = (adminData.countries || []).map(c => `<option ${c === u.country ? "selected" : ""}>${esc(c)}</option>`).join("");
-    const form = `<tr class="admin-edit-row"><td colspan="6"><form class="admin-user-form" data-subject="${esc(u.subject)}"><label class="label">Username<input class="text" name="username" maxlength="20" value="${esc(u.username)}"></label><label class="label">Surname<input class="text" name="surname" maxlength="80" value="${esc(u.surname)}"></label><label class="label">First name(s)<input class="text" name="firstNames" maxlength="80" value="${esc(u.firstNames)}"></label><label class="label">Country<select class="select" name="country">${options}</select></label><div class="actions"><button class="btn primary" type="submit">Save profile</button>${u.avatarAt ? `<button type="button" class="btn danger" data-admin-avatar="${esc(u.username)}">Remove picture</button>` : ""}<button type="button" class="btn danger" data-user-delete="${esc(u.subject)}">Delete this person’s data</button></div><p class="hint">Changing a username updates it on everything they have shared. Deleting removes their boards, profile, picture, shared boards, comments and votes. They can sign in again and start fresh unless you pause their access.</p></form></td></tr>`;
+    const form = `<tr class="admin-edit-row"><td colspan="7"><form class="admin-user-form" data-subject="${esc(u.subject)}"><label class="label">Username<input class="text" name="username" maxlength="20" value="${esc(u.username)}"></label><label class="label">Surname<input class="text" name="surname" maxlength="80" value="${esc(u.surname)}"></label><label class="label">First name(s)<input class="text" name="firstNames" maxlength="80" value="${esc(u.firstNames)}"></label><label class="label">Country<select class="select" name="country">${options}</select></label><div class="actions"><button class="btn primary" type="submit">Save profile</button>${u.avatarAt ? `<button type="button" class="btn danger" data-admin-avatar="${esc(u.username)}">Remove picture</button>` : ""}<button type="button" class="btn danger" data-user-delete="${esc(u.subject)}">Delete this person’s data</button></div><p class="hint">Changing a username updates it on everything they have shared. Deleting removes their boards, profile, picture, shared boards, comments and votes. They can sign in again and start fresh unless you pause their access.</p></form></td></tr>`;
     return main + form;
   }).join("");
-  return `<section class="admin-section"><div class="inline-form"><input class="text search" id="adminUserFilter" type="search" placeholder="Search by name, username, email or country" value="${esc(adminFilter)}"><span class="hint">${shown.length} of ${users.length} people</span></div><div class="table-wrap"><table class="admin-table"><thead><tr><th>Person</th><th>Name</th><th>Last seen</th><th>Boards</th><th>Status</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="hint">No one matches.</td></tr>`}</tbody></table></div><p class="hint">Pausing blocks someone from using Hive until you restore them. Administrators can’t be paused.</p></section>`;
+  return `<section class="admin-section"><div class="inline-form"><input class="text search" id="adminUserFilter" type="search" placeholder="Search by name, username, email or country" value="${esc(adminFilter)}"><span class="hint">${shown.length} of ${users.length} people</span><label class="check notify-box"><input type="checkbox" id="licNotify" ${adminNotify ? "checked" : ""}> Email people when I give them new access</label></div><div class="table-wrap"><table class="admin-table"><thead><tr><th>Person</th><th>Name</th><th>Last seen</th><th>Boards</th><th>Status</th><th>Access</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="hint">No one matches.</td></tr>`}</tbody></table></div><p class="hint">Pausing blocks someone from using Hive until you restore them. Administrators can’t be paused.</p></section>`;
 }
 function adminEditor(e) {
   const b = e.board;
@@ -1577,6 +1577,18 @@ document.addEventListener("submit", async event => {
 });
 
 
+var adminNotify = true;
+async function adminSetAccess(body) {
+  try {
+    const r = await api("/api/admin/licence", { method: "POST", body: JSON.stringify({ ...body, notify: adminNotify }) });
+    const who = String(body.email);
+    if (r.emailed === true) showToast("Access updated. Email sent to " + who + ".");
+    else if (r.emailed === false) showToast("Access updated, but the email wasn’t sent: " + r.emailMessage);
+    else showToast("Access updated.");
+    return true;
+  } catch (error) { showToast(error.message); return false; }
+}
+
 // ---- My Team: managers build teams, assign boards and compare self-assessments ----
 var features = {}, assignments = [], myTeams = [], teamsData = null, teamOpen = null, teamTab = "people", teamTpl = "", lastInvite = null;
 const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"]];
@@ -1700,7 +1712,7 @@ function adminLicencesPanel() {
   const rows = adminData.licences;
   if (!rows) return `<div class="empty">Loading licences…</div>`;
   const body = rows.map(r => `<tr><td>${esc(r.username || "—")}</td><td>${esc(r.email)}${r.notSignedIn ? " <small>(not signed in yet)</small>" : ""}</td><td><label><input type="checkbox" data-lic="team" data-lic-email="${esc(r.email)}" ${r.team ? "checked" : ""}> My Team</label></td><td><label><input type="checkbox" data-lic="recruit" data-lic-email="${esc(r.email)}" ${r.recruit ? "checked" : ""}> Recruit</label></td></tr>`).join("");
-  return `<section><p class="hint">My Team and Recruit are licensed extras. Administrators always have both. Tick the boxes to provision people; changes apply immediately.</p><form class="detail inline-form" id="licGrantForm"><label class="label" for="licEmail">Grant by email</label><input class="text" id="licEmail" name="email" type="email" required placeholder="name@company.com"><label><input type="checkbox" name="team" checked> My Team</label><label><input type="checkbox" name="recruit"> Recruit</label><button class="btn primary" type="submit">Grant</button></form><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Email</th><th>My Team</th><th>Recruit</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+  return `<section><p class="hint">My Team and Recruit are licensed extras. Administrators always have both. Tick the boxes to provision people; changes apply immediately.</p><label class="check notify-box"><input type="checkbox" id="licNotify" ${adminNotify ? "checked" : ""}> Email people when I give them new access</label><form class="detail inline-form" id="licGrantForm"><label class="label" for="licEmail">Grant by email</label><input class="text" id="licEmail" name="email" type="email" required placeholder="name@company.com"><label><input type="checkbox" name="team" checked> My Team</label><label><input type="checkbox" name="recruit"> Recruit</label><button class="btn primary" type="submit">Grant</button></form><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Email</th><th>My Team</th><th>Recruit</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
 }
 document.addEventListener("click", async event => {
   const t = event.target;
@@ -1768,11 +1780,12 @@ document.addEventListener("submit", async event => {
   } else if (form.id === "licGrantForm") {
     event.preventDefault();
     const f = new FormData(form);
-    if (await adminDo("/api/admin/licence", { email: f.get("email"), team: f.has("team"), recruit: f.has("recruit") }, "Licence saved.")) await adminRefresh("licences");
+    if (await adminSetAccess({ email: f.get("email"), team: f.has("team"), recruit: f.has("recruit") })) await adminRefresh("licences");
   }
 });
 document.addEventListener("change", async event => {
   const el = event.target;
+  if (el.id === "licNotify") { adminNotify = el.checked; return; }
   if (el.dataset?.assignMember !== undefined && teamOpen) {
     try { await api("/api/team/assign", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, email: el.dataset.assignMember, templateId: el.value }) }); await openTeam(teamOpen.team.id); showToast("Board assigned. They’ll be taken to it next time they open Hive."); render(); } catch (error) { showToast(error.message); }
   } else if (el.id === "teamViewTpl") { teamTpl = el.value; render(); }
@@ -1782,7 +1795,8 @@ document.addEventListener("change", async event => {
     const email = el.dataset.licEmail;
     const row = [...document.querySelectorAll("[data-lic-email]")].filter(x => x.dataset.licEmail === email);
     const has = k => row.find(x => x.dataset.lic === k)?.checked;
-    await adminDo("/api/admin/licence", { email, team: !!has("team"), recruit: !!has("recruit") }, "Licence updated.");
+    const result = await adminSetAccess({ email, team: !!has("team"), recruit: !!has("recruit") });
+    if (result) { const u = (adminData.users || []).find(x => String(x.email).toLowerCase() === email); if (u) u.licence = { team: !!has("team"), recruit: !!has("recruit") }; const l = (adminData.licences || []).find(x => x.email === email); if (l) { l.team = !!has("team"); l.recruit = !!has("recruit"); } }
   }
 });
 
