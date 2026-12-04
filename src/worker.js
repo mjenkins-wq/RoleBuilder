@@ -978,6 +978,7 @@ export class RoleFrameworkStore extends DurableObject {
     const user = await this.ctx.storage.get(`user:${subject}`);
     const b = user?.state?.boards?.find(x => x.id === boardId);
     if (!b) throw new TypeError("Save your board first, then share it.");
+    if (b.assignedTeam) throw new TypeError("Team assessment boards can't be shared publicly. Share a personal board instead.");
     const name = cleanCategory(category);
     if (name.length < 2) throw new TypeError("Choose or type a category.");
     const groups = [

@@ -253,3 +253,11 @@
 .assign-card{max-width:760px;margin:24px auto;display:grid;gap:12px}
 .assigned-banner{border-left:5px solid #3aa17e;display:grid;gap:6px}
 .locked{max-width:640px;margin:24px auto}
+
+.workspace-switch{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--surface);margin:0 0 10px}
+.workspace-switch button{border:0;background:none;font:inherit;font-weight:700;padding:8px 16px;cursor:pointer;color:var(--muted)}
+.workspace-switch button.active{background:var(--ink);color:#fff}
+.import-panel{display:grid;gap:10px;margin-top:8px}
+.import-list{display:grid;gap:6px;max-height:340px;overflow:auto}
+.import-row{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.import-row.blocked{opacity:.55}

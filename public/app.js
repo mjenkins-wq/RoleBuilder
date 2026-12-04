@@ -21,6 +21,9 @@ function normalize() {
   if (!state.boards.some(b => b.id === state.selectedBoardId)) state.selectedBoardId = state.boards[0]?.id || null;
 }
 const board = () => state.boards.find(b => b.id === state.selectedBoardId) || state.boards[0];
+// Personal boards and boards assigned by a manager are kept apart. Which side you are on follows the selected board.
+const workspaceOf = () => (board()?.assignedTeam ? "team" : "personal");
+const inWorkspace = b => !!b?.assignedTeam === (workspaceOf() === "team");
 const allAreas = b => [...(b?.groups || []).flatMap(g => g.activities), ...(b?.loose || []), ...(b?.skills?.items || [])];
 const allItems = b => [...(b?.groups || []).flatMap(g => g.activities.map(a => ({ ...a, groupTitle: g.title }))), ...(b?.loose || []).map(a => ({ ...a, groupTitle: "Unsorted" })), ...(b?.skills?.items || []).map(a => ({ ...a, groupTitle: "Top 10 skills" }))];
 function status(text) { const el = document.querySelector("#saveStatus"); if (el) el.textContent = text; }
@@ -52,13 +55,13 @@ function hubTabs() {
 }
 function header() {
   const b = board();
-  const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
+  const options = state.boards.filter(inWorkspace).map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<button class="btn primary" type="button" data-new-role-toggle>＋ New role board</button><span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div></header>${state.boards.some(x => x.assignedTeam) ? `<div class="workspace-switch" role="group" aria-label="Personal or team boards"><button type="button" class="${workspaceOf() === "personal" ? "active" : ""}" data-workspace="personal">Personal</button><button type="button" class="${workspaceOf() === "team" ? "active" : ""}" data-workspace="team">Team assessments</button></div>` : ""}<div class="selector"><label class="label" for="boardSearch">${workspaceOf() === "team" ? "TEAM BOARDS" : "MY BOARDS"}</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<button class="btn primary" type="button" data-new-role-toggle>＋ New role board</button><span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
 }
 function newRoleForm() {
-  const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
+  const templates = state.boards.filter(b => !b.assignedTeam).map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
   return `<form class="detail inline-form" id="newRoleForm"><input class="text" name="role" placeholder="Job title" required maxlength="160"><div class="try-row"><span class="hint">Try:</span>${["Executive Assistant", "Product Manager", "Sales Director", "Partner Marketing Manager", "Customer Success Manager"].map(t => `<button type="button" class="pub-chip" data-try-role="${esc(t)}">${esc(t)}</button>`).join("")}</div><select class="select" name="source"><option value="ai" selected>Generate with AI</option><option value="blank">Start with a blank framework</option>${templates}</select><label class="label" for="newRoleManages">Does this role manage people?</label><select class="select" id="newRoleManages" name="manages"><option value="auto" selected>Work it out from the title</option><option value="yes">Yes: it has a team of direct reports</option><option value="no">No: it manages partners, accounts or projects, not people</option></select><label class="label ai-context-label" for="newRoleContext">Optional role details</label><textarea class="text role-context" id="newRoleContext" name="context" rows="3" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or anything else that makes this role unique."></textarea><button class="btn primary" type="submit">Generate board</button><button type="button" class="btn" data-cancel-new>Cancel</button><p class="hint">AI generation is selected by default. The job title and optional role details are sent to Cloudflare Workers AI; existing boards, scores, and reflections are not. Review and edit the generated draft.</p></form>`;
 }
 function refineRoleForm(b) {
@@ -267,13 +270,13 @@ function render() {
   const b = board();
   if (["framework", "table", "skills", "assessment", "review"].includes(view)) lastPersonalView = view;
   const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "framework" && b ? assignedBanner(b) + groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
 function cloneBoard(source, role) {
   const copy = structuredClone(source);
-  copy.id = makeId(); copy.role = role;
+  copy.id = makeId(); copy.role = role; delete copy.assignedTeam;
   copy.groups = copy.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(a => ({ id: makeId(), title: a.title, group: groupId, notes: {} })) }; });
   copy.loose = (copy.loose || []).map(a => ({ id: makeId(), title: a.title, group: null, notes: {} }));
   if (copy.skills?.items) copy.skills = { ...copy.skills, items: copy.skills.items.map(s => ({ id: makeId(), title: s.title, description: s.description, category: s.category, notes: {} })) };
@@ -1680,7 +1683,7 @@ function assignedBanner(b) {
   if (!b.assignedTeam) return "";
   const mt = myTeams.find(x => x.teamId === b.assignedTeam.teamId);
   const manager = mt?.manager || b.assignedTeam.managerUsername || "your manager";
-  return `<section class="detail assigned-banner"><div><b>Assigned by ${esc(manager)}</b> <small>· team ${esc(b.assignedTeam.teamName || "")}</small></div><label class="check"><input type="checkbox" data-my-share="${esc(b.assignedTeam.teamId)}" ${mt?.share !== false ? "checked" : ""}> Share my scores with ${esc(manager)}</label><p class="hint">Only the 1–5 scores are shared, never your reflection notes. Untick to stop sharing.</p></section>`;
+  return `<section class="detail assigned-banner"><div><b>Assigned by ${esc(manager)}</b> <small>· team ${esc(b.assignedTeam.teamName || "")}</small></div><p class="hint">This is your team assessment. It is kept separate from your personal boards.</p>${importPanelMarkup(b)}<label class="check"><input type="checkbox" data-my-share="${esc(b.assignedTeam.teamId)}" ${mt?.share !== false ? "checked" : ""}> Share my scores with ${esc(manager)}</label><p class="hint">Only the 1–5 scores are shared, never your reflection notes. Untick to stop sharing.</p></section>`;
 }
 function adminLicencesPanel() {
   const rows = adminData.licences;
@@ -1791,6 +1794,101 @@ document.addEventListener("click", event => {
   if (one) { sendInvites([one.dataset.sendOne], one); return; }
   const everyone = t.closest?.("[data-send-all]");
   if (everyone && teamOpen) sendInvites(teamOpen.members.filter(m => !m.accepted).map(m => m.email), everyone);
+});
+
+// ---- Bringing a personal self-assessment into a team assessment ----
+var importPanel = null;
+const IMPORT_STOP = new Set(["and", "of", "the", "a", "an", "to", "for", "with", "in", "on", "across", "your", "our", "by", "as", "at", "or", "from"]);
+function importTokens(title) {
+  return new Set(String(title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(t => t && !IMPORT_STOP.has(t)).map(t => t.replace(/(?:ations?|ments?|ings?|ies|es|ed|s)$/, "")));
+}
+function importSimilarity(x, y) {
+  const a = importTokens(x), b = importTokens(y);
+  if (!a.size || !b.size) return 0;
+  let shared = 0; for (const t of a) if (b.has(t)) shared++;
+  return shared / (a.size + b.size - shared);
+}
+function importItems(b) {
+  const out = [];
+  for (const g of b.groups) for (const item of g.activities) out.push({ item, section: g.title });
+  for (const item of b.loose || []) out.push({ item, section: "Unsorted" });
+  for (const item of b.skills?.items || []) out.push({ item, section: "Top skills" });
+  return out;
+}
+const IMPORT_FIELDS = ["score", "today", "done", "gap"];
+const hasAnswer = item => IMPORT_FIELDS.some(f => String(item.notes?.[f] || "").trim());
+function personalWithContent() { return state.boards.filter(x => !x.assignedTeam && importItems(x).some(p => hasAnswer(p.item))); }
+function buildImportRows(teamBoard, source, overwrite) {
+  const sources = importItems(source).filter(p => hasAnswer(p.item)), used = new Set(), rows = [];
+  const targets = importItems(teamBoard);
+  const matched = new Map();
+  const norm = t => [...importTokens(t)].sort().join(" ");
+  for (const tg of targets) { const m = sources.find(s => !used.has(s.item.id) && norm(s.item.title) === norm(tg.item.title)); if (m) { used.add(m.item.id); matched.set(tg.item.id, { m, kind: "exact" }); } }
+  for (const tg of targets) {
+    if (matched.has(tg.item.id)) continue;
+    let best = null, score = 0;
+    for (const s of sources) { if (used.has(s.item.id)) continue; const sim = importSimilarity(s.item.title, tg.item.title); if (sim > score) { score = sim; best = s; } }
+    if (best && score >= 0.5) { used.add(best.item.id); matched.set(tg.item.id, { m: best, kind: "similar" }); }
+  }
+  for (const tg of targets) {
+    const hit = matched.get(tg.item.id); if (!hit) continue;
+    const blocked = !overwrite && hasAnswer(tg.item);
+    rows.push({ targetId: tg.item.id, targetTitle: tg.item.title, section: tg.section, srcTitle: hit.m.item.title, srcNotes: { ...hit.m.item.notes }, kind: hit.kind, blocked, checked: !blocked && hit.kind === "exact" });
+  }
+  return rows;
+}
+function importPanelMarkup(b) {
+  const options = personalWithContent();
+  if (!options.length && !importPanel) return "";
+  if (!importPanel) return `<div class="actions"><button type="button" class="btn" data-import-open>Import from my personal board</button><span class="hint">Copy scores and notes you've already written into this team assessment.</span></div>`;
+  const ip = importPanel;
+  const src = options.find(x => x.id === ip.sourceId) || options[0];
+  const rows = ip.rows.map((r, i) => `<label class="import-row ${r.blocked ? "blocked" : ""}"><input type="checkbox" data-import-row="${i}" ${r.checked ? "checked" : ""} ${r.blocked ? "disabled" : ""}><span><b>${esc(r.targetTitle)}</b> <small>${esc(r.section)}</small><br><small>${r.kind === "exact" ? "Same focus area" : "Similar to"}: ${esc(r.srcTitle)}${r.srcNotes.score ? " · score " + esc(r.srcNotes.score) : ""}${r.blocked ? " · already answered here" : ""}</small></span></label>`).join("");
+  const picked = ip.rows.filter(r => r.checked).length;
+  return `<div class="detail import-panel"><h3>Import from a personal board</h3><p class="hint">Focus areas are matched by name. Tick the ones to copy. Your personal board is not changed.</p><div class="inline-form"><label class="label" for="importSource">Copy from</label><select class="text" id="importSource" data-import-source>${options.map(x => `<option value="${esc(x.id)}" ${x.id === src.id ? "selected" : ""}>${esc(x.role)}</option>`).join("")}</select><label class="check"><input type="checkbox" data-import-overwrite ${ip.overwrite ? "checked" : ""}> Replace answers I've already given here</label></div>${rows ? `<div class="import-list">${rows}</div>` : '<p class="hint">No matching focus areas found on that board.</p>'}<div class="actions"><button type="button" class="btn primary" data-import-apply ${picked ? "" : "disabled"}>Import ${picked} focus area${picked === 1 ? "" : "s"}</button><button type="button" class="btn" data-import-cancel>Cancel</button></div></div>`;
+}
+function refreshImportRows(b) {
+  const options = personalWithContent();
+  const src = options.find(x => x.id === importPanel.sourceId) || options[0];
+  if (!src) { importPanel = null; return; }
+  importPanel.sourceId = src.id;
+  importPanel.rows = buildImportRows(b, src, importPanel.overwrite);
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const ws = t.closest?.("[data-workspace]");
+  if (ws) {
+    const want = ws.dataset.workspace;
+    if (want === workspaceOf()) return;
+    const target = state.boards.find(x => (want === "team") === !!x.assignedTeam);
+    if (!target) { showToast(want === "personal" ? "You don't have a personal board yet. Use “New role board” to create one." : "No team board yet."); return; }
+    state.selectedBoardId = target.id; screen = "overview"; assessmentStepIndex = 0; importPanel = null; newFormOpen = false;
+    try { await save(); } catch { /* the switch still works for this session */ }
+    view = ["framework", "table", "skills", "assessment", "review"].includes(view) ? view : "framework"; render(); return;
+  }
+  if (t.closest?.("[data-import-open]")) { const b = board(); const first = personalWithContent()[0]; if (!b || !first) return; importPanel = { sourceId: first.id, overwrite: false, rows: [] }; refreshImportRows(b); render(); return; }
+  if (t.closest?.("[data-import-cancel]")) { importPanel = null; render(); return; }
+  if (t.closest?.("[data-import-apply]") && importPanel) {
+    const b = board(); let n = 0;
+    for (const r of importPanel.rows) {
+      if (!r.checked) continue;
+      const target = importItems(b).find(p => p.item.id === r.targetId)?.item; if (!target) continue;
+      target.notes = target.notes || {};
+      for (const f of IMPORT_FIELDS) { const v = String(r.srcNotes[f] || ""); if (v && (importPanel.overwrite || !String(target.notes[f] || "").trim())) target.notes[f] = v; }
+      n++;
+    }
+    importPanel = null;
+    try { await save(); showToast(n + " focus area" + (n === 1 ? "" : "s") + " imported into your team assessment."); } catch (error) { showToast(error.message); }
+    render();
+  }
+});
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (!importPanel) return;
+  const b = board();
+  if (el.dataset?.importRow !== undefined) { importPanel.rows[Number(el.dataset.importRow)].checked = el.checked; render(); }
+  else if (el.dataset?.importSource !== undefined) { importPanel.sourceId = el.value; refreshImportRows(b); render(); }
+  else if (el.dataset?.importOverwrite !== undefined) { importPanel.overwrite = el.checked; refreshImportRows(b); render(); }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
