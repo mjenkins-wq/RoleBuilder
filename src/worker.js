@@ -38,7 +38,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const uid = () => crypto.randomUUID();
 const STATIC_TYPES = { "/": "text/html; charset=utf-8", "/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/styles.css": "text/css; charset=utf-8", "/favicon.svg": "image/svg+xml" };
 function serveStatic(path) {
-  const normalized = path === "/favicon.ico" ? "/favicon.svg" : path === "/index.html" || /^\/(?:framework|table|skills|assessment|review|public|profile|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
+  const normalized = path === "/favicon.ico" ? "/favicon.svg" : path === "/index.html" || /^\/(?:framework|table|skills|assessment|review|public|groups|feed|profile|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
   const type = STATIC_TYPES[normalized];
   if (!type) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   return new Response(ASSET_CONTENT[normalized], { headers: {
@@ -656,6 +656,36 @@ export default {
         const payload = JSON.parse(await request.text());
         return json({ profile: await store.saveProfile(subject, email, payload) });
       }
+      if (url.pathname === "/api/groups" && request.method === "GET") return json({ groups: await store.listGroups(subject) });
+      if (url.pathname === "/api/groups/suggest" && request.method === "GET") return json({ groups: await store.suggestGroups(subject, (url.searchParams.get("role") || "").slice(0, 160)) });
+      if (url.pathname === "/api/community/feed" && request.method === "GET") return json({ items: await store.communityFeed(subject) });
+      const groupMatch = url.pathname.match(/^\/api\/groups\/([A-Za-z0-9_-]{2,60})$/);
+      if (groupMatch && request.method === "GET") {
+        const found = await store.getGroup(subject, groupMatch[1], admin);
+        return found ? json({ group: found }) : json({ error: "That group no longer exists." }, 404);
+      }
+      const postMatch = url.pathname.match(/^\/api\/groups\/([A-Za-z0-9_-]{2,60})\/post\/([A-Za-z0-9_-]{2,60})$/);
+      if (postMatch && request.method === "GET") {
+        const found = await store.getPost(subject, admin, postMatch[1], postMatch[2]);
+        return found ? json({ post: found }) : json({ error: "That discussion is no longer available." }, 404);
+      }
+      if (url.pathname.startsWith("/api/groups/") && request.method === "POST") {
+        const text = await request.text();
+        if (text.length > 8_000) return json({ error: "That is too long." }, 413);
+        const p = JSON.parse(text), gid = String(p?.groupId || p?.id || "").slice(0, 60);
+        switch (url.pathname) {
+          case "/api/groups/create": return json(await store.createGroup(subject, p));
+          case "/api/groups/join": return json({ joined: await store.joinGroup(subject, gid, p?.headline) });
+          case "/api/groups/leave": return json({ left: await store.leaveGroup(subject, gid) });
+          case "/api/groups/delete": return json({ deleted: await store.deleteGroup(subject, admin, gid) });
+          case "/api/groups/dismiss": return json({ dismissed: await store.dismissGroup(subject, gid) });
+          case "/api/groups/post": return json(await store.createPost(subject, gid, p?.title, p?.body));
+          case "/api/groups/post/delete": return json({ deleted: await store.deletePost(subject, admin, gid, String(p?.postId || "")) });
+          case "/api/groups/reply": return json({ added: await store.addReply(subject, gid, String(p?.postId || ""), p?.text) });
+          case "/api/groups/reply/delete": return json({ deleted: await store.deleteReply(subject, admin, gid, String(p?.postId || ""), String(p?.replyId || "")) });
+          case "/api/groups/helpful": return json(await store.toggleHelpful(subject, gid, String(p?.postId || "")));
+        }
+      }
       if (url.pathname.startsWith("/api/admin/") && !admin) return json({ error: "Administrator access is required." }, 403);
       if (url.pathname === "/api/admin/usage" && request.method === "GET") return json(await store.adminUsage());
       if (url.pathname === "/api/admin/users" && request.method === "GET") return json({ users: await store.adminListUsers(), countries: COUNTRIES });
@@ -699,6 +729,26 @@ export default {
     }
   }
 };
+
+// ---- Hive Groups: communities of people in similar roles ----
+const SEED_GROUPS = [
+  { id: "sales-revenue", name: "Sales & Revenue", blurb: "Quota, pipeline, deal craft and selling well.", keywords: ["sales", "account executive", "account manager", "bdr", "sdr", "business development", "revenue", "quota", "seller", "solutions engineer", "sales engineer"] },
+  { id: "partnerships-channel", name: "Partnerships & Channel", blurb: "Partner managers, alliances and channel: building joint business.", keywords: ["partner", "partners", "partnership", "partnerships", "channel", "alliance", "alliances", "reseller", "distributor", "ecosystem"] },
+  { id: "customer-success", name: "Customer Success & Support", blurb: "Onboarding, adoption, renewals and support.", keywords: ["customer success", "csm", "support", "renewal", "renewals", "onboarding", "customer experience", "technical account manager", "tam"] },
+  { id: "marketing-comms", name: "Marketing & Communications", blurb: "Brand, content, demand generation, events and communications.", keywords: ["marketing", "brand", "content", "demand generation", "communications", "events", "field marketing", "pr", "campaign"] },
+  { id: "product", name: "Product Management", blurb: "Roadmaps, discovery, prioritisation and shipping.", keywords: ["product", "product manager", "roadmap", "pm", "product owner"] },
+  { id: "engineering-it", name: "Engineering & IT", blurb: "Software, infrastructure, reliability and IT.", keywords: ["engineer", "engineering", "developer", "software", "sre", "devops", "architect", "it", "infrastructure", "platform"] },
+  { id: "design-research", name: "Design & Research", blurb: "Design, UX and user research.", keywords: ["design", "designer", "ux", "ui", "researcher", "research"] },
+  { id: "data-analytics", name: "Data & Analytics", blurb: "Analysis, data science and insight.", keywords: ["data", "analyst", "analytics", "scientist", "bi", "insights"] },
+  { id: "people-talent", name: "People & Talent", blurb: "HR, recruiting, learning and people operations.", keywords: ["hr", "recruiter", "recruiting", "talent", "people operations", "learning", "people partner", "human resources"] },
+  { id: "finance-legal", name: "Finance, Legal & Procurement", blurb: "Finance, accounting, legal and procurement.", keywords: ["finance", "accountant", "accounting", "legal", "counsel", "procurement", "tax", "controller"] },
+  { id: "operations-programs", name: "Operations & Programs", blurb: "Business operations, programme and project management.", keywords: ["operations", "program", "programme", "project", "chief of staff", "business operations", "revops", "enablement"] },
+  { id: "executive-admin", name: "Executive & Admin Support", blurb: "Executive assistants, office and administrative professionals.", keywords: ["executive assistant", "assistant", "admin", "administrative", "office manager", "personal assistant", "ea"] },
+  { id: "security-risk", name: "Security, Risk & Compliance", blurb: "Security, risk, privacy and compliance.", keywords: ["security", "risk", "compliance", "grc", "privacy", "audit"] },
+  { id: "leaders", name: "People Leaders & Executives", blurb: "Managers of people, directors and executives: leading teams and organisations.", keywords: ["director", "vp", "vice president", "head of", "chief", "president", "people manager", "engineering manager", "sales manager", "team lead"] }
+];
+const cleanLine = (value, max) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+const matchKeyword = (padded, kw) => padded.includes(` ${kw} `) || (kw.length > 3 && padded.includes(` ${kw}`));
 
 export class RoleFrameworkStore extends DurableObject {
   async getUserState(subject, email) {
@@ -1166,6 +1216,274 @@ export class RoleFrameworkStore extends DurableObject {
     return true;
   }
 
+  // ---- Hive Groups ----
+  async #ensureGroups() {
+    if (await this.ctx.storage.get("groups-seeded")) return;
+    const now = new Date().toISOString();
+    for (const g of SEED_GROUPS) {
+      if (!await this.ctx.storage.get(`group:${g.id}`)) await this.ctx.storage.put(`group:${g.id}`, { ...g, seeded: true, createdBy: null, createdByName: "Hive", createdAt: now, members: 0, posts: 0 });
+    }
+    await this.ctx.storage.put("groups-seeded", 1);
+  }
+
+  async #avatarMap(subjects) {
+    const out = new Map();
+    for (const s of new Set(subjects)) out.set(s, (await this.ctx.storage.get(`profile:${s}`))?.avatarAt || null);
+    return out;
+  }
+
+  async #groupView(g, subject) {
+    return {
+      id: g.id, name: g.name, blurb: g.blurb, keywords: g.keywords || [], members: g.members || 0, posts: g.posts || 0,
+      lastPostAt: g.lastPostAt || null, seeded: !!g.seeded, createdByName: g.createdByName || "", mine: g.createdBy === subject,
+      isMember: !!(await this.ctx.storage.get(`gmember:${g.id}:${subject}`))
+    };
+  }
+
+  async listGroups(subject) {
+    await this.#ensureGroups();
+    const groups = [...(await this.ctx.storage.list({ prefix: "group:" })).values()];
+    const views = await Promise.all(groups.map(g => this.#groupView(g, subject)));
+    return views.sort((a, b) => b.members - a.members || a.name.localeCompare(b.name));
+  }
+
+  async getGroup(subject, id, isAdminUser = false) {
+    await this.#ensureGroups();
+    const g = await this.ctx.storage.get(`group:${id}`);
+    if (!g) return null;
+    const memberRecords = [...(await this.ctx.storage.list({ prefix: `gmember:${id}:`, limit: 200 })).values()];
+    const postRecords = [...(await this.ctx.storage.list({ prefix: `gpost:${id}:`, reverse: true, limit: 50 })).values()];
+    const avatars = await this.#avatarMap([...memberRecords.map(m => m.subject), ...postRecords.map(p => p.ownerSubject)]);
+    const profiles = await Promise.all(memberRecords.map(m => this.ctx.storage.get(`profile:${m.subject}`)));
+    const members = memberRecords.map((m, i) => ({ username: profiles[i]?.username || "", avatarAt: avatars.get(m.subject), headline: m.headline || "", joinedAt: m.joinedAt, mine: m.subject === subject })).filter(m => m.username);
+    const view = await this.#groupView(g, subject);
+    const canModerate = isAdminUser || g.createdBy === subject;
+    const posts = postRecords.map(p => ({
+      id: p.id, title: p.title, snippet: p.body.slice(0, 220), author: p.author, authorAvatar: avatars.get(p.ownerSubject), createdAt: p.createdAt,
+      replies: p.replies || 0, helpful: p.helpful || 0, mine: p.ownerSubject === subject, canDelete: p.ownerSubject === subject || canModerate
+    }));
+    return { ...view, canDelete: !g.seeded && (g.createdBy === subject) || isAdminUser, members, posts };
+  }
+
+  async createGroup(subject, input) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile first.");
+    await this.#ensureGroups();
+    const name = cleanLine(input?.name, 50), blurb = cleanLine(input?.blurb, 200);
+    if (name.length < 3) throw new TypeError("Give the group a name of at least 3 characters.");
+    if (blurb.length < 10) throw new TypeError("Add a short description so people know what the group is for.");
+    const keywords = [...new Set(String(input?.keywords || "").toLowerCase().split(/[,\n]/).map(k => k.replace(/[^a-z0-9 &-]/g, " ").replace(/\s+/g, " ").trim()).filter(k => k.length >= 2 && k.length <= 30))].slice(0, 8);
+    for (const [label, text] of [["name", name], ["description", blurb], ...keywords.map(k => ["keyword", k])]) {
+      if (inappropriate(text)) throw new TypeError(`The group ${label} contains wording that isn't appropriate.`);
+    }
+    const all = [...(await this.ctx.storage.list({ prefix: "group:" })).values()];
+    if (all.length >= 150) throw new TypeError("The community has reached its group limit.");
+    if (all.some(g => g.name.toLowerCase() === name.toLowerCase())) throw new TypeError("A group with that name already exists. Join it, or choose another name.");
+    if (all.filter(g => g.createdBy === subject).length >= 3) throw new TypeError("You can create up to 3 groups.");
+    const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30)}-${uid().slice(0, 5)}`;
+    await this.ctx.storage.put(`group:${id}`, { id, name, blurb, keywords, seeded: false, createdBy: subject, createdByName: profile.username, createdAt: new Date().toISOString(), members: 0, posts: 0 });
+    await this.joinGroup(subject, id, "");
+    return { id };
+  }
+
+  async joinGroup(subject, id, headline) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile first.");
+    const key = `group:${id}`, g = await this.ctx.storage.get(key);
+    if (!g) throw new TypeError("That group no longer exists.");
+    const line = cleanLine(headline, 60);
+    if (line && inappropriate(line)) throw new TypeError("That role description contains wording that isn't appropriate.");
+    const memberKey = `gmember:${id}:${subject}`, existing = await this.ctx.storage.get(memberKey);
+    await this.ctx.storage.put(memberKey, { subject, headline: line, joinedAt: existing?.joinedAt || new Date().toISOString() });
+    if (!existing) { g.members = (g.members || 0) + 1; await this.ctx.storage.put(key, g); }
+    return true;
+  }
+
+  async leaveGroup(subject, id) {
+    const key = `group:${id}`, g = await this.ctx.storage.get(key);
+    if (g && await this.ctx.storage.get(`gmember:${id}:${subject}`)) {
+      await this.ctx.storage.delete(`gmember:${id}:${subject}`);
+      g.members = Math.max(0, (g.members || 0) - 1);
+      await this.ctx.storage.put(key, g);
+    }
+    return true;
+  }
+
+  async deleteGroup(subject, isAdminUser, id) {
+    const g = await this.ctx.storage.get(`group:${id}`);
+    if (!g) return false;
+    if (!isAdminUser && (g.seeded || g.createdBy !== subject)) throw new TypeError("Only the person who created a group, or an administrator, can delete it.");
+    for (const [key, post] of await this.ctx.storage.list({ prefix: `gpost:${id}:` })) {
+      await this.#purgePost(key, post);
+    }
+    const members = await this.ctx.storage.list({ prefix: `gmember:${id}:` });
+    if (members.size) await this.ctx.storage.delete([...members.keys()]);
+    await this.ctx.storage.delete(`group:${id}`);
+    return true;
+  }
+
+  async #purgePost(key, post) {
+    await this.ctx.storage.delete(key);
+    for (const prefix of [`greply:${post.id}:`, `ghelp:${post.id}:`]) {
+      const found = await this.ctx.storage.list({ prefix });
+      if (found.size) await this.ctx.storage.delete([...found.keys()]);
+    }
+  }
+
+  async #findPost(gid, pid) {
+    for (const [key, post] of await this.ctx.storage.list({ prefix: `gpost:${gid}:` })) if (post.id === pid) return { key, post };
+    return null;
+  }
+
+  async createPost(subject, gid, title, body) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile first.");
+    const gkey = `group:${gid}`, g = await this.ctx.storage.get(gkey);
+    if (!g) throw new TypeError("That group no longer exists.");
+    if (!await this.ctx.storage.get(`gmember:${gid}:${subject}`)) throw new TypeError("Join the group to start a discussion.");
+    const t = cleanLine(title, 120), text = String(body || "").trim().slice(0, 2000);
+    if (t.length < 3) throw new TypeError("Give your topic a title.");
+    if (text.length < 2) throw new TypeError("Write something to start the discussion.");
+    if (inappropriate(t) || inappropriate(text)) throw new TypeError("Your post contains wording that isn't appropriate. Please rephrase it.");
+    const recent = [...(await this.ctx.storage.list({ prefix: `gpost:${gid}:`, reverse: true, limit: 40 })).values()].filter(p => p.ownerSubject === subject && Date.now() - Date.parse(p.createdAt) < 3600000);
+    if (recent.length >= 5) throw new TypeError("You've posted a lot in this group recently. Please try again later.");
+    const now = new Date().toISOString(), id = uid();
+    await this.ctx.storage.put(`gpost:${gid}:${now}:${id}`, { id, gid, ownerSubject: subject, author: profile.username, title: t, body: text, createdAt: now, replies: 0, helpful: 0 });
+    g.posts = (g.posts || 0) + 1; g.lastPostAt = now;
+    await this.ctx.storage.put(gkey, g);
+    return { id };
+  }
+
+  async getPost(subject, isAdminUser, gid, pid) {
+    const g = await this.ctx.storage.get(`group:${gid}`);
+    const found = g && await this.#findPost(gid, pid);
+    if (!found) return null;
+    const { post } = found;
+    const replyRecords = [...(await this.ctx.storage.list({ prefix: `greply:${pid}:` })).values()];
+    const avatars = await this.#avatarMap([post.ownerSubject, ...replyRecords.map(r => r.ownerSubject)]);
+    const canModerate = isAdminUser || g.createdBy === subject;
+    return {
+      id: post.id, groupId: gid, groupName: g.name, title: post.title, body: post.body, author: post.author, authorAvatar: avatars.get(post.ownerSubject),
+      createdAt: post.createdAt, helpful: post.helpful || 0, mine: post.ownerSubject === subject, canDelete: post.ownerSubject === subject || canModerate,
+      myHelpful: !!(await this.ctx.storage.get(`ghelp:${pid}:${subject}`)), isMember: !!(await this.ctx.storage.get(`gmember:${gid}:${subject}`)),
+      replies: replyRecords.map(r => ({ id: r.id, author: r.author, authorAvatar: avatars.get(r.ownerSubject), text: r.text, createdAt: r.createdAt, mine: r.ownerSubject === subject, canDelete: r.ownerSubject === subject || canModerate }))
+    };
+  }
+
+  async addReply(subject, gid, pid, text) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile first.");
+    if (!await this.ctx.storage.get(`gmember:${gid}:${subject}`)) throw new TypeError("Join the group to reply.");
+    const found = await this.#findPost(gid, pid);
+    if (!found) throw new TypeError("That discussion is no longer available.");
+    const clean = String(text || "").trim().slice(0, 1500);
+    if (clean.length < 2) throw new TypeError("Write a reply first.");
+    if (inappropriate(clean)) throw new TypeError("Your reply contains wording that isn't appropriate. Please rephrase it.");
+    const existing = await this.ctx.storage.list({ prefix: `greply:${pid}:` });
+    if (existing.size >= 300) throw new TypeError("This discussion has reached its reply limit.");
+    const now = new Date().toISOString(), id = uid();
+    await this.ctx.storage.put(`greply:${pid}:${now}:${id}`, { id, ownerSubject: subject, author: profile.username, text: clean, createdAt: now });
+    found.post.replies = (found.post.replies || 0) + 1;
+    await this.ctx.storage.put(found.key, found.post);
+    return true;
+  }
+
+  async toggleHelpful(subject, gid, pid) {
+    const found = await this.#findPost(gid, pid);
+    if (!found) throw new TypeError("That discussion is no longer available.");
+    if (found.post.ownerSubject === subject) throw new TypeError("You can't mark your own post as helpful.");
+    const key = `ghelp:${pid}:${subject}`, had = await this.ctx.storage.get(key);
+    if (had) { await this.ctx.storage.delete(key); found.post.helpful = Math.max(0, (found.post.helpful || 0) - 1); }
+    else { await this.ctx.storage.put(key, 1); found.post.helpful = (found.post.helpful || 0) + 1; }
+    await this.ctx.storage.put(found.key, found.post);
+    return { helpful: found.post.helpful, myHelpful: !had };
+  }
+
+  async deletePost(subject, isAdminUser, gid, pid) {
+    const g = await this.ctx.storage.get(`group:${gid}`);
+    const found = g && await this.#findPost(gid, pid);
+    if (!found) return false;
+    if (found.post.ownerSubject !== subject && g.createdBy !== subject && !isAdminUser) throw new TypeError("You can only delete your own posts.");
+    await this.#purgePost(found.key, found.post);
+    g.posts = Math.max(0, (g.posts || 0) - 1);
+    await this.ctx.storage.put(`group:${gid}`, g);
+    return true;
+  }
+
+  async deleteReply(subject, isAdminUser, gid, pid, rid) {
+    const g = await this.ctx.storage.get(`group:${gid}`);
+    const found = g && await this.#findPost(gid, pid);
+    if (!found) return false;
+    for (const [key, reply] of await this.ctx.storage.list({ prefix: `greply:${pid}:` })) {
+      if (reply.id !== rid) continue;
+      if (reply.ownerSubject !== subject && g.createdBy !== subject && !isAdminUser) throw new TypeError("You can only delete your own replies.");
+      await this.ctx.storage.delete(key);
+      found.post.replies = Math.max(0, (found.post.replies || 0) - 1);
+      await this.ctx.storage.put(found.key, found.post);
+      return true;
+    }
+    return false;
+  }
+
+  async suggestGroups(subject, role) {
+    await this.#ensureGroups();
+    const padded = ` ${String(role || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+    if (padded.trim().length < 2) return [];
+    const dismissed = new Set((await this.ctx.storage.get(`gdismiss:${subject}`)) || []);
+    const out = [];
+    for (const g of (await this.ctx.storage.list({ prefix: "group:" })).values()) {
+      if (dismissed.has(g.id)) continue;
+      const hits = (g.keywords || []).filter(k => matchKeyword(padded, k)).length;
+      if (!hits || await this.ctx.storage.get(`gmember:${g.id}:${subject}`)) continue;
+      out.push({ id: g.id, name: g.name, blurb: g.blurb, members: g.members || 0, hits });
+    }
+    return out.sort((a, b) => b.hits - a.hits || b.members - a.members).slice(0, 3);
+  }
+
+  async dismissGroup(subject, id) {
+    const list = (await this.ctx.storage.get(`gdismiss:${subject}`)) || [];
+    if (!list.includes(id)) await this.ctx.storage.put(`gdismiss:${subject}`, [...list, id].slice(-60));
+    return true;
+  }
+
+  async communityFeed(subject) {
+    await this.#ensureGroups();
+    const boards = new Map([...(await this.ctx.storage.list({ prefix: "public:" })).values()].map(r => [r.id, r]));
+    const groups = new Map([...(await this.ctx.storage.list({ prefix: "group:" })).values()].map(g => [g.id, g]));
+    const items = [];
+    for (const [key, c] of await this.ctx.storage.list({ prefix: "pubcomment:" })) {
+      const board = boards.get(key.split(":")[1]);
+      if (board) items.push({ type: "comment", at: c.createdAt, author: c.author, ownerSubject: c.ownerSubject, text: String(c.text).slice(0, 240), boardId: board.id, boardRole: board.role });
+    }
+    for (const [key, p] of await this.ctx.storage.list({ prefix: "gpost:" })) {
+      const g = groups.get(key.split(":")[1]);
+      if (g) items.push({ type: "post", at: p.createdAt, author: p.author, ownerSubject: p.ownerSubject, text: p.title, groupId: g.id, groupName: g.name, postId: p.id, replies: p.replies || 0 });
+    }
+    items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const top = items.slice(0, 30);
+    const avatars = await this.#avatarMap(top.map(i => i.ownerSubject));
+    return top.map(({ ownerSubject, ...rest }) => ({ ...rest, avatar: avatars.get(ownerSubject) }));
+  }
+
+  async #removeFromGroups(subject) {
+    const storage = this.ctx.storage;
+    for (const [key] of await storage.list({ prefix: "gmember:" })) {
+      if (!key.endsWith(`:${subject}`)) continue;
+      await storage.delete(key);
+      const g = await storage.get(`group:${key.split(":")[1]}`);
+      if (g) { g.members = Math.max(0, (g.members || 0) - 1); await storage.put(`group:${g.id}`, g); }
+    }
+    for (const [key, post] of await storage.list({ prefix: "gpost:" })) {
+      if (post.ownerSubject !== subject) continue;
+      await this.#purgePost(key, post);
+      const g = await storage.get(`group:${post.gid}`);
+      if (g) { g.posts = Math.max(0, (g.posts || 0) - 1); await storage.put(`group:${g.id}`, g); }
+    }
+    for (const [key, reply] of await storage.list({ prefix: "greply:" })) if (reply.ownerSubject === subject) await storage.delete(key);
+    for (const [key] of await storage.list({ prefix: "ghelp:" })) if (key.endsWith(`:${subject}`)) await storage.delete(key);
+    await storage.delete(`gdismiss:${subject}`);
+  }
+
   async adminDeleteUser(targetSubject) {
     const storage = this.ctx.storage;
     const profile = await this.getProfile(targetSubject);
@@ -1190,6 +1508,7 @@ export class RoleFrameworkStore extends DurableObject {
         await storage.put(`public:${pid}`, record);
       }
     }
+    await this.#removeFromGroups(targetSubject);
     for (const [key] of await storage.list({ prefix: "login:" })) if (key.endsWith(`:${targetSubject}`)) await storage.delete(key);
     await storage.delete([`user:${targetSubject}`, `profile:${targetSubject}`, `avatar:${targetSubject}`, `activity:${targetSubject}`, `suspended:${targetSubject}`, `generation-limit:${targetSubject}`]);
     if (profile?.username) await storage.delete(`username:${profile.username.toLowerCase()}`);

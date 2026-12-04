@@ -202,3 +202,34 @@
 .move-chip.ready{opacity:1}.move-chip.ready:hover,.move-chip.over{transform:translateY(-2px);box-shadow:0 4px 10px #55301a26;border-style:solid}
 .move-chip.over{outline:3px solid var(--orange)}
 .move-chip.unsorted{border-style:dashed}
+
+.brandbar .mainnav{display:flex;gap:4px;margin-left:12px}
+.navlink{border:0;background:none;font:inherit;font-weight:700;color:var(--muted);padding:8px 14px;border-radius:999px;cursor:pointer}
+.navlink:hover{background:var(--peach)}
+.navlink.active{background:var(--ink);color:#fff}
+.brand-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.brand-right .who{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:600px){.brandbar{flex-wrap:wrap;gap:8px}.brandbar .mainnav{margin-left:0;order:3;width:100%}.brand-right .who{display:none}}
+.hub-top{margin-bottom:0}
+.group-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin:10px 0 22px}
+.group-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:4px}
+.group-card.joined{border-color:var(--orange)}
+.group-card h3{margin:0}.group-card p{margin:2px 0}
+.group-heading{margin:20px 0 8px}
+.group-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;align-items:start}
+@media(max-width:800px){.group-layout{grid-template-columns:1fr}}
+.group-members ul{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.person{display:inline-flex;align-items:center;gap:6px}
+.topic{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.topic p{margin:4px 0}
+.topic-title{border:0;background:none;padding:0;font:inherit;font-weight:800;font-size:17px;color:var(--ink);text-align:left;cursor:pointer}
+.topic-title:hover{color:var(--orange);text-decoration:underline}
+.topic-body{white-space:pre-wrap}
+.feed-item{display:flex;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.feed-item p{margin:3px 0}.feed-quote{color:var(--muted)}
+.linklike{border:0;background:none;padding:0;font:inherit;color:var(--orange);font-weight:700;cursor:pointer}
+.offer-banner{border-left:5px solid var(--orange);display:grid;gap:10px}
+.offer-row{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.pill.ok{background:var(--green);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+.section-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+@media print{.mainnav,.brand-right{display:none}}

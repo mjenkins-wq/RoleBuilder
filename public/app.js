@@ -36,17 +36,26 @@ function showToast(message) {
 }
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
-  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["assessment", "Self-assessment"], ["review", "Review"], ["public", "Public boards"]];
+  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["assessment", "Self-assessment"], ["review", "Review"]];
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
 const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" focusable="false"><polygon points="6.8,20.0 13.4,8.6 26.6,8.6 33.2,20.0 26.6,31.4 13.4,31.4" fill="#f6821f"/><polygon points="27.8,32.1 34.4,20.7 47.6,20.7 54.2,32.1 47.6,43.5 34.4,43.5" fill="#fbad41"/><polygon points="6.8,44.2 13.4,32.8 26.6,32.8 33.2,44.2 26.6,55.6 13.4,55.6" fill="#fdd9a8"/><polygon points="14.8,20.0 17.4,15.5 22.6,15.5 25.2,20.0 22.6,24.5 17.4,24.5" fill="#fff" fill-opacity=".9"/></svg>`;
-const brandBar = () => `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a><span class="brand-tag">Role frameworks &amp; self-assessment</span></div>`;
+function brandBar() {
+  const full = !!profile && state?.welcomeComplete !== false;
+  const sec = full ? currentSection() : "";
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${nav}</div>`;
+}
+function hubTabs() {
+  const items = [["public", "Public boards"], ["groups", "Hive Groups"], ["feed", "Latest activity"]];
+  return `<nav class="tabs" aria-label="Community">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
+}
 function header() {
   const b = board();
   const options = state.boards.map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div><div class="toolbar"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} ${esc(profile?.username || viewer?.email || "Profile")}</button>${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<button class="btn primary" type="button" data-new-role-toggle>＋ New role board</button><span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div></header><div class="selector"><label class="label" for="boardSearch">MY BOARDS</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<button class="btn primary" type="button" data-new-role-toggle>＋ New role board</button><span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
 }
 function newRoleForm() {
   const templates = state.boards.map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -184,8 +193,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", profile: "Profile", admin: "Admin console" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "groups", "feed", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -193,6 +202,7 @@ function currentPath() {
   else if (view === "assessment") path += "/" + (assessmentStepIndex + 1);
   else if (view === "review" && reviewMode === "topbottom") path += "/top-bottom";
   else if (view === "public" && publicOpen) path += "/" + encodeURIComponent(publicOpen.id);
+  else if (view === "groups" && groupOpen) path += "/" + encodeURIComponent(groupOpen.id) + (postOpen ? "/" + encodeURIComponent(postOpen.id) : "");
   else if (view === "admin" && adminTab !== "usage") path += "/" + adminTab;
   const boardId = state?.selectedBoardId;
   return path + (boardId ? "?board=" + encodeURIComponent(boardId) : "");
@@ -221,6 +231,8 @@ async function applyLocation() {
   if (view === "review") reviewMode = parts[1] === "top-bottom" ? "topbottom" : "heatmap";
   shareOpen = false; publicOpen = null;
   if (view === "public") { await loadPublic(); if (parts[1]) await openPublic(parts[1]); }
+  if (view === "groups") { groupOpen = postOpen = null; await loadGroups(); if (parts[1]) { await openGroup(parts[1]); if (groupOpen && parts[2]) await openPost(parts[1], parts[2]); } }
+  if (view === "feed") await loadFeed();
   if (view === "admin") { adminTab = ["users", "boards"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
@@ -237,9 +249,16 @@ function render() {
     syncUrl();
     return;
   }
+  if (["public", "groups", "feed"].includes(view)) {
+    root.innerHTML = `${brandBar()}${hubHeader()}${hubTabs()}${view === "public" ? publicView() : view === "groups" ? groupsView() : feedView()}<p class="foot">Community pages show usernames and the public boards people choose to share. Your scores and reflections stay private.</p>`;
+    bind();
+    syncUrl();
+    return;
+  }
   const b = board();
+  if (["framework", "table", "skills", "assessment", "review"].includes(view)) lastPersonalView = view;
   const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "public" ? publicView() : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -276,6 +295,7 @@ async function generateAndSaveBoard(role, context, boardName = role, manages = "
   const candidate = { ...state, boards: [...state.boards, next], selectedBoardId: next.id };
   const saved = await api("/api/state", { method: "PUT", body: JSON.stringify(candidate) });
   state = saved.state;
+  offerGroups(next);
   return next;
 }
 // The page's Content-Security-Policy forbids inline style attributes, so layout styles are
@@ -301,8 +321,10 @@ async function bind() {
   document.querySelectorAll("[data-view]").forEach(el => el.addEventListener("click", async () => {
     view = el.dataset.view; screen = "overview";
     if (view === "assessment") assessmentStepIndex = 0;
-    shareOpen = false; publicOpen = null;
+    shareOpen = false; publicOpen = null; groupOpen = postOpen = null;
     if (view === "public") await loadPublic();
+    if (view === "groups") await loadGroups();
+    if (view === "feed") await loadFeed();
     if (view === "admin" && viewer.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
     render();
   }));
@@ -353,7 +375,7 @@ async function bind() {
       return;
     }
     const next = template ? cloneBoard(template, role) : { id: makeId(), role, aiContext: "", groups: [], loose: [] };
-    state.boards.push(next); state.selectedBoardId = next.id; newFormOpen = false; screen = "overview"; view = "framework"; await save(); render();
+    state.boards.push(next); state.selectedBoardId = next.id; newFormOpen = false; screen = "overview"; view = "framework"; await save(); render(); offerGroups(next);
   });
   document.querySelector("[data-refine-toggle]")?.addEventListener("click", () => { refineFormOpen = !refineFormOpen; if (refineFormOpen) { renameBoardOpen = false; deleteBoardConfirmOpen = false; newFormOpen = false; } render(); document.querySelector('#refineRoleForm [name="context"]')?.focus(); });
   document.querySelector("[data-cancel-refine]")?.addEventListener("click", () => { refineFormOpen = false; render(); });
@@ -554,7 +576,7 @@ async function usePublic(id, name) {
   try {
     const result = await api("/api/state", { method: "PUT", body: JSON.stringify({ ...state, boards: [...state.boards, next], selectedBoardId: next.id }) });
     state = result.state; normalize();
-    view = "framework"; screen = "overview"; publicOpen = null;
+    view = "framework"; screen = "overview"; publicOpen = null; offerGroups(next);
     api("/api/public/use", { method: "POST", body: JSON.stringify({ id }) }).catch(() => {}); publicData = null;
     showToast("Copied to your boards. Edit it, then share it again if you like."); render();
   } catch (error) { showToast(error.message); }
@@ -1357,6 +1379,177 @@ document.addEventListener("drop", async event => {
   const ids = dragIds.length ? dragIds : [event.dataTransfer.getData("text/plain")];
   dragIds = [];
   await moveAreas(ids, chip.dataset.moveTo);
+});
+
+
+// ---- Community hub: Hive Groups, discussions and activity ----
+var groupsData = null, groupOpen = null, postOpen = null, groupOffer = null, feedData = null, createGroupOpen = false, lastPersonalView = "framework";
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const timeAgo = iso => {
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (mins < 2) return "just now"; if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60); if (hours < 48) return `${hours} h ago`;
+  return new Date(iso).toLocaleDateString();
+};
+const HUB_COPY = {
+  community: ["Community", "Learn from people in similar roles", "Browse role boards shared by colleagues, join a Hive Group, and swap ideas with others who do the same job."]
+};
+function hubHeader() {
+  const [eyebrow, title, sub] = HUB_COPY[currentSection()] || HUB_COPY.community;
+  return `<header class="top hub-top"><div><div class="eyebrow">${esc(eyebrow)}</div><h1 class="title">${esc(title)}</h1><p class="sub">${esc(sub)}</p></div></header>`;
+}
+async function loadGroups() {
+  try { groupsData = (await api("/api/groups")).groups; } catch (error) { showToast(error.message); groupsData = groupsData || []; }
+}
+async function openGroup(id) {
+  try { groupOpen = (await api("/api/groups/" + encodeURIComponent(id))).group; } catch (error) { showToast(error.message); groupOpen = null; }
+  postOpen = null;
+}
+async function openPost(gid, pid) {
+  try { postOpen = (await api(`/api/groups/${encodeURIComponent(gid)}/post/${encodeURIComponent(pid)}`)).post; } catch (error) { showToast(error.message); postOpen = null; }
+}
+async function loadFeed() {
+  try { feedData = (await api("/api/community/feed")).items; } catch (error) { showToast(error.message); feedData = feedData || []; }
+}
+async function offerGroups(b) {
+  try {
+    const result = await api(`/api/groups/suggest?role=${encodeURIComponent(b.role)}`);
+    groupOffer = result.groups.length ? { boardId: b.id, groups: result.groups } : null;
+    if (groupOffer && view === "framework" && state.selectedBoardId === b.id) render();
+  } catch { /* suggestions are optional */ }
+}
+function groupOfferBanner(b) {
+  if (!groupOffer || groupOffer.boardId !== b.id || !groupOffer.groups.length) return "";
+  const rows = groupOffer.groups.map(g => `<div class="offer-row"><span><b>${esc(g.name)}</b> <small>· ${plural(g.members, "member")}</small><br><small>${esc(g.blurb)}</small></span><span class="actions"><button type="button" class="btn primary" data-offer-join="${esc(g.id)}">Join</button><button type="button" class="btn" data-offer-dismiss="${esc(g.id)}">Not for me</button></span></div>`).join("");
+  return `<section class="detail offer-banner"><div><b>Connect with people in similar roles</b><p class="hint">“${esc(b.role)}” overlaps with ${groupOffer.groups.length > 1 ? "these Hive Groups" : "a Hive Group"}. Join to swap ideas and get feedback from others who do the job.</p></div><div class="inline-form"><label class="label" for="offerHeadline">Role to show next to your name</label><input class="text" id="offerHeadline" maxlength="60" value="${esc(b.role)}"><span class="hint">Optional. Clear it to show only your username.</span></div><div class="offer-list">${rows}</div><button type="button" class="linklike" data-offer-close>Maybe later</button></section>`;
+}
+function groupsView() {
+  if (postOpen) return postDetail(postOpen);
+  if (groupOpen) return groupDetail(groupOpen);
+  if (!groupsData) return `<div class="empty">Loading groups…</div>`;
+  const mine = groupsData.filter(g => g.isMember), others = groupsData.filter(g => !g.isMember);
+  const card = g => `<article class="group-card ${g.isMember ? "joined" : ""}"><div class="eyebrow">${g.seeded ? "Hive Group" : "Created by " + esc(g.createdByName)}</div><h3>${esc(g.name)}</h3><p>${esc(g.blurb)}</p><p class="hint">👥 ${plural(g.members, "member")} · 💬 ${plural(g.posts, "topic")}${g.lastPostAt ? " · last post " + esc(timeAgo(g.lastPostAt)) : ""}</p><div class="actions"><button type="button" class="btn ${g.isMember ? "" : "primary"}" data-group-open="${esc(g.id)}">${g.isMember ? "Open group" : "View group"}</button>${g.isMember ? `<span class="pill ok">Joined</span>` : ""}</div></article>`;
+  const form = createGroupOpen ? `<form class="detail" id="createGroupForm"><h3>Create a Hive Group</h3><p class="hint">Start a group for a role, craft or interest that isn’t covered yet. People whose boards match your keywords will be invited to join.</p><label class="label" for="cgName">Group name</label><input class="text" id="cgName" name="name" required minlength="3" maxlength="50" placeholder="e.g. Developer Relations"><label class="label" for="cgBlurb">What is it for?</label><input class="text" id="cgBlurb" name="blurb" required minlength="10" maxlength="200" placeholder="One sentence about who it’s for and what you’ll discuss"><label class="label" for="cgKeywords">Role keywords (comma separated)</label><input class="text" id="cgKeywords" name="keywords" maxlength="200" placeholder="developer relations, devrel, advocate"><div class="actions"><button class="btn primary" type="submit">Create group</button><button type="button" class="btn" data-create-group-toggle>Cancel</button></div></form>` : "";
+  return `<section><div class="section-head"><div><h2>Hive Groups</h2><p>Communities of people in similar roles. Post a topic, ask for feedback, and learn how others approach the work.</p></div><div class="actions"><button type="button" class="btn" data-create-group-toggle>＋ Create a group</button></div></div>${form}${mine.length ? `<h3 class="group-heading">Your groups</h3><div class="group-grid">${mine.map(card).join("")}</div>` : ""}<h3 class="group-heading">${mine.length ? "More groups" : "All groups"}</h3><div class="group-grid">${others.map(card).join("") || `<p class="hint">You’ve joined every group.</p>`}</div></section>`;
+}
+function personLine(name, avatar, extra = "") {
+  return `<span class="person">${avatarMarkup(name, avatar, "sm")} <b>${esc(name)}</b>${extra}</span>`;
+}
+function groupDetail(g) {
+  const joinBox = g.isMember
+    ? `<form class="detail" id="newPostForm"><h3>Start a discussion</h3><label class="label" for="postTitle">Topic</label><input class="text" id="postTitle" name="title" required minlength="3" maxlength="120" placeholder="e.g. How do you structure your quarterly partner reviews?"><label class="label" for="postBody">Details</label><textarea class="text" id="postBody" name="body" rows="4" required maxlength="2000" placeholder="Share context, ask for feedback, or offer something that worked for you."></textarea><div class="actions"><button class="btn primary" type="submit">Post to the group</button><span class="hint">Be kind and keep it professional. Posts are visible to everyone who signs in to Hive.</span></div></form>`
+    : `<div class="detail inline-form"><label class="label" for="grpHeadline">Role to show next to your name</label><input class="text" id="grpHeadline" maxlength="60" value="${esc(board()?.role || "")}" placeholder="e.g. Partner Manager"><span class="hint">Optional.</span><button type="button" class="btn primary" data-group-join="${esc(g.id)}">Join this group</button></div>`;
+  const posts = g.posts.map(p => `<article class="topic"><button type="button" class="topic-title" data-post-open="${esc(g.id)}|${esc(p.id)}">${esc(p.title)}</button><p>${esc(p.snippet)}${p.snippet.length >= 220 ? "…" : ""}</p><p class="hint">${personLine(p.author, p.authorAvatar)} · ${esc(timeAgo(p.createdAt))} · 💬 ${p.replies} · 👍 ${p.helpful}</p></article>`).join("");
+  const members = g.members.map(m => `<li>${personLine(m.username, m.avatarAt, m.mine ? " (you)" : "")}${m.headline ? `<br><small>${esc(m.headline)}</small>` : ""}</li>`).join("");
+  return `<section><button class="back" type="button" data-group-back>← All groups</button><div class="section-head"><div><div class="eyebrow">${g.seeded ? "Hive Group" : "Created by " + esc(g.createdByName)}</div><h2>${esc(g.name)}</h2><p>${esc(g.blurb)}</p><p class="hint">👥 ${plural(g.members.length, "member")} · 💬 ${plural(g.posts.length, "topic")}</p></div><div class="actions">${g.isMember ? `<button type="button" class="btn" data-group-leave="${esc(g.id)}">Leave group</button>` : ""}${g.canDelete ? `<button type="button" class="btn danger" data-group-delete="${esc(g.id)}">Delete group</button>` : ""}</div></div><div class="group-layout"><div>${joinBox}<h3 class="group-heading">Discussions</h3>${posts || `<div class="empty">No discussions yet.${g.isMember ? " Start the first one above." : " Join the group to start one."}</div>`}</div><aside class="group-members detail"><h3>Members</h3><p class="hint">People in this group. Only usernames and the role they chose to show are visible.</p><ul>${members || `<li class="hint">No members yet.</li>`}</ul></aside></div></section>`;
+}
+function postDetail(p) {
+  const replies = p.replies.map(r => `<article class="comment"><div class="comment-head">${avatarMarkup(r.author, r.authorAvatar, "sm")}<b>${esc(r.author)}${r.mine ? " (you)" : ""}</b><span class="hint">${esc(timeAgo(r.createdAt))}</span>${r.canDelete ? `<button type="button" class="linklike" data-reply-delete="${esc(r.id)}">Delete</button>` : ""}</div><p>${esc(r.text)}</p></article>`).join("");
+  const form = p.isMember
+    ? `<form id="replyForm" class="detail"><label class="label" for="replyText">Add a reply</label><textarea class="text" id="replyText" name="text" rows="3" required maxlength="1500" placeholder="Share your experience or feedback"></textarea><div class="actions"><button class="btn primary" type="submit">Reply</button></div></form>`
+    : `<p class="hint">Join <b>${esc(p.groupName)}</b> to reply.</p>`;
+  return `<section><button class="back" type="button" data-post-back>← ${esc(p.groupName)}</button><article class="detail topic-full"><div class="eyebrow">${esc(p.groupName)}</div><h2>${esc(p.title)}</h2><p class="hint">${personLine(p.author, p.authorAvatar)} · ${esc(timeAgo(p.createdAt))}</p><p class="topic-body">${esc(p.body)}</p><div class="actions">${p.mine ? "" : `<button type="button" class="btn ${p.myHelpful ? "primary" : ""}" data-post-helpful="${esc(p.id)}">👍 Helpful · ${p.helpful}</button>`}${p.mine ? `<span class="hint">👍 ${p.helpful} found this helpful</span>` : ""}${p.canDelete ? `<button type="button" class="btn danger" data-post-delete="${esc(p.id)}">Delete topic</button>` : ""}</div></article><h3 class="group-heading">${plural(p.replies.length, "reply").replace("replys", "replies")}</h3>${replies || `<p class="hint">No replies yet.</p>`}${form}</section>`;
+}
+function feedView() {
+  if (!feedData) return `<div class="empty">Loading activity…</div>`;
+  const rows = feedData.map(i => i.type === "post"
+    ? `<article class="feed-item">${avatarMarkup(i.author, i.avatar, "md")}<div><p><b>${esc(i.author)}</b> started a discussion in <button type="button" class="linklike" data-feed-group="${esc(i.groupId)}">${esc(i.groupName)}</button></p><p><button type="button" class="topic-title" data-feed-post="${esc(i.groupId)}|${esc(i.postId)}">${esc(i.text)}</button></p><p class="hint">${esc(timeAgo(i.at))} · 💬 ${i.replies}</p></div></article>`
+    : `<article class="feed-item">${avatarMarkup(i.author, i.avatar, "md")}<div><p><b>${esc(i.author)}</b> commented on <button type="button" class="linklike" data-feed-board="${esc(i.boardId)}">${esc(i.boardRole)}</button></p><p class="feed-quote">“${esc(i.text)}”</p><p class="hint">${esc(timeAgo(i.at))}</p></div></article>`).join("");
+  return `<section><div class="section-head"><div><h2>Latest activity</h2><p>Recent comments on public boards and new discussions in Hive Groups.</p></div></div>${rows || `<div class="empty">Nothing here yet. Comment on a public board or start a discussion in a group.</div>`}</section>`;
+}
+function currentSection() {
+  if (["public", "groups", "feed"].includes(view)) return "community";
+  if (view === "teams") return "teams";
+  if (view === "hiring") return "hiring";
+  if (view === "admin") return "admin";
+  return "mine";
+}
+async function loadViewData() {
+  if (view === "public") await loadPublic();
+  else if (view === "groups") await loadGroups();
+  else if (view === "feed") await loadFeed();
+  else if (view === "admin" && viewer?.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
+}
+async function refreshGroup(gid) {
+  await openGroup(gid); await loadGroups(); render();
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const section = t.closest?.("[data-section]");
+  if (section) {
+    const want = section.dataset.section;
+    view = want === "mine" ? lastPersonalView : want === "community" ? "public" : want;
+    screen = "overview"; shareOpen = false; publicOpen = null; groupOpen = null; postOpen = null;
+    await loadViewData(); render(); window.scrollTo({ top: 0 }); return;
+  }
+  if (t.closest?.("[data-create-group-toggle]")) { createGroupOpen = !createGroupOpen; render(); document.querySelector("#cgName")?.focus(); return; }
+  const open = t.closest?.("[data-group-open],[data-feed-group]");
+  if (open) { await openGroup(open.dataset.groupOpen || open.dataset.feedGroup); view = "groups"; render(); window.scrollTo({ top: 0 }); return; }
+  if (t.closest?.("[data-group-back]")) { groupOpen = null; postOpen = null; await loadGroups(); render(); return; }
+  const postBtn = t.closest?.("[data-post-open],[data-feed-post]");
+  if (postBtn) {
+    const [gid, pid] = (postBtn.dataset.postOpen || postBtn.dataset.feedPost).split("|");
+    if (!groupOpen || groupOpen.id !== gid) await openGroup(gid);
+    await openPost(gid, pid); view = "groups"; render(); window.scrollTo({ top: 0 }); return;
+  }
+  if (t.closest?.("[data-post-back]")) { postOpen = null; await openGroup(groupOpen?.id || ""); render(); return; }
+  const feedBoard = t.closest?.("[data-feed-board]");
+  if (feedBoard) { view = "public"; await loadPublic(); await openPublic(feedBoard.dataset.feedBoard); render(); window.scrollTo({ top: 0 }); return; }
+  const join = t.closest?.("[data-group-join]");
+  if (join) {
+    try { await api("/api/groups/join", { method: "POST", body: JSON.stringify({ id: join.dataset.groupJoin, headline: document.querySelector("#grpHeadline")?.value || "" }) }); showToast("You’ve joined the group."); await refreshGroup(join.dataset.groupJoin); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  const leave = t.closest?.("[data-group-leave]");
+  if (leave) { try { await api("/api/groups/leave", { method: "POST", body: JSON.stringify({ id: leave.dataset.groupLeave }) }); showToast("You’ve left the group."); await refreshGroup(leave.dataset.groupLeave); } catch (error) { showToast(error.message); } return; }
+  const delGroup = t.closest?.("[data-group-delete]");
+  if (delGroup) {
+    if (!delGroup.dataset.armed) { delGroup.dataset.armed = "1"; delGroup.textContent = "Click again to delete the group and all its posts"; return; }
+    try { await api("/api/groups/delete", { method: "POST", body: JSON.stringify({ id: delGroup.dataset.groupDelete }) }); groupOpen = null; showToast("Group deleted."); await loadGroups(); render(); } catch (error) { showToast(error.message); }
+    return;
+  }
+  const helpful = t.closest?.("[data-post-helpful]");
+  if (helpful && postOpen) { try { await api("/api/groups/helpful", { method: "POST", body: JSON.stringify({ groupId: postOpen.groupId, postId: postOpen.id }) }); await openPost(postOpen.groupId, postOpen.id); render(); } catch (error) { showToast(error.message); } return; }
+  const delPost = t.closest?.("[data-post-delete]");
+  if (delPost && postOpen) {
+    if (!delPost.dataset.armed) { delPost.dataset.armed = "1"; delPost.textContent = "Click again to delete"; return; }
+    try { const gid = postOpen.groupId; await api("/api/groups/post/delete", { method: "POST", body: JSON.stringify({ groupId: gid, postId: postOpen.id }) }); showToast("Topic deleted."); postOpen = null; await refreshGroup(gid); } catch (error) { showToast(error.message); }
+    return;
+  }
+  const delReply = t.closest?.("[data-reply-delete]");
+  if (delReply && postOpen) { try { await api("/api/groups/reply/delete", { method: "POST", body: JSON.stringify({ groupId: postOpen.groupId, postId: postOpen.id, replyId: delReply.dataset.replyDelete }) }); await openPost(postOpen.groupId, postOpen.id); render(); } catch (error) { showToast(error.message); } return; }
+  const offerJoin = t.closest?.("[data-offer-join]");
+  if (offerJoin && groupOffer) {
+    const gid = offerJoin.dataset.offerJoin;
+    try {
+      await api("/api/groups/join", { method: "POST", body: JSON.stringify({ id: gid, headline: document.querySelector("#offerHeadline")?.value || "" }) });
+      const name = groupOffer.groups.find(g => g.id === gid)?.name || "the group";
+      groupOffer.groups = groupOffer.groups.filter(g => g.id !== gid); groupsData = null;
+      showToast(`Joined ${name}. Find it under Community → Hive Groups.`); render();
+    } catch (error) { showToast(error.message); }
+    return;
+  }
+  const offerNo = t.closest?.("[data-offer-dismiss]");
+  if (offerNo && groupOffer) { const gid = offerNo.dataset.offerDismiss; api("/api/groups/dismiss", { method: "POST", body: JSON.stringify({ id: gid }) }).catch(() => {}); groupOffer.groups = groupOffer.groups.filter(g => g.id !== gid); render(); return; }
+  if (t.closest?.("[data-offer-close]")) { groupOffer = null; render(); }
+});
+document.addEventListener("submit", async event => {
+  const form = event.target;
+  if (form.id === "createGroupForm") {
+    event.preventDefault();
+    try { const result = await api("/api/groups/create", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) }); createGroupOpen = false; showToast("Group created. You’re its first member."); await loadGroups(); await openGroup(result.id); render(); window.scrollTo({ top: 0 }); }
+    catch (error) { showToast(error.message); }
+  } else if (form.id === "newPostForm" && groupOpen) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    try { await api("/api/groups/post", { method: "POST", body: JSON.stringify({ groupId: groupOpen.id, ...data }) }); showToast("Posted."); await refreshGroup(groupOpen.id); }
+    catch (error) { showToast(error.message); }
+  } else if (form.id === "replyForm" && postOpen) {
+    event.preventDefault();
+    try { await api("/api/groups/reply", { method: "POST", body: JSON.stringify({ groupId: postOpen.groupId, postId: postOpen.id, text: new FormData(form).get("text") }) }); await openPost(postOpen.groupId, postOpen.id); render(); }
+    catch (error) { showToast(error.message); }
+  }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
