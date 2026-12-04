@@ -46,8 +46,8 @@ const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" f
 function brandBar() {
   const full = !!profile && state?.welcomeComplete !== false;
   const sec = full ? currentSection() : "";
-  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "recruit" ? "active" : ""}" data-section="recruit">Recruit${features.recruit ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
-  return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${nav}</div>`;
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "recruit" ? "active" : ""}" data-section="recruit">Recruit${features.recruit ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
 }
 function hubTabs() {
   const items = [["public", "Public boards"], ["groups", "Hive Groups"], ["feed", "Latest activity"]];
@@ -196,8 +196,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "groups", "feed", "team", "recruit", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", team: "My Team", recruit: "Recruit", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "groups", "feed", "team", "recruit", "company", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", team: "My Team", recruit: "Recruit", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -240,7 +240,8 @@ async function applyLocation() {
   if (view === "feed") await loadFeed();
   if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); if (features.recruit && parts[1]) await openRPlan(parts[1], parts[2]); }
   if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) await openTeam(parts[1], parts[2]); }
-  if (view === "admin") { adminTab = ["users", "boards", "licences"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
+  if (view === "company" && company?.canEdit) await loadCompany();
+  if (view === "admin") { adminTab = ["users", "boards", "licences", "companies"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
@@ -253,6 +254,12 @@ function render() {
   }
   if (view === "admin" && viewer?.isAdmin) {
     root.innerHTML = `${brandBar()}${adminConsole()}`;
+    bind();
+    syncUrl();
+    return;
+  }
+  if (view === "company") {
+    root.innerHTML = `${brandBar()}${companyView()}`;
     bind();
     syncUrl();
     return;
@@ -528,7 +535,7 @@ function runExport(kind) {
   if (!b || !report) return;
   const [label, builders] = report;
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
-  const head = `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div></div><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)}</p></header>`;
+  const head = `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div>${company ? `<div class="pr-co">${company.logoAt ? `<img src="${esc(coLogoUrl(company))}" alt="">` : ""}<b>${esc(company.name)}</b></div>` : ""}</div><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)}</p></header>`;
   let html = builders.map(fn => fn(b)).join("");
   html = html.replace(/<section class="pr-sec( pr-wide)?">/, (m, wide) => `<section class="pr-sec pr-first${wide || ""}">${head}`);
   document.getElementById("printRoot")?.remove();
@@ -1112,7 +1119,7 @@ function heatmapMarkup(b) {
 
 // ---- Admin console: usage, users and boards ----
 var adminTab = "usage", adminData = {}, adminEdit = null, adminUserEdit = null, adminFilter = "";
-const ADMIN_TABS = [["usage", "Usage"], ["users", "Users & profiles"], ["boards", "Boards"], ["licences", "Licences"]];
+const ADMIN_TABS = [["usage", "Usage"], ["users", "Users & profiles"], ["boards", "Boards"], ["licences", "Licences"], ["companies", "Companies"]];
 async function loadAdmin() {
   const tab = adminTab;
   try {
@@ -1120,6 +1127,7 @@ async function loadAdmin() {
     else if (tab === "users") { const r = await api("/api/admin/users"); adminData.users = r.users; adminData.countries = r.countries; }
     else if (tab === "boards") adminData.boards = (await api("/api/admin/boards")).boards;
     else if (tab === "licences") adminData.licences = (await api("/api/admin/licences")).licences;
+    else if (tab === "companies") adminData.companies = (await api("/api/admin/companies")).companies;
   } catch (error) { showToast(error.message); }
 }
 const adminWhen = ms => ms ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
@@ -1132,7 +1140,7 @@ const adminAgo = ms => {
 };
 function adminConsole() {
   const nav = ADMIN_TABS.map(([key, label]) => `<button type="button" class="tab ${adminTab === key ? "active" : ""}" data-admin-tab="${key}">${label}</button>`).join("");
-  const body = adminTab === "users" ? adminUsersPanel() : adminTab === "boards" ? adminBoardsPanel() : adminTab === "licences" ? adminLicencesPanel() : adminUsagePanel();
+  const body = adminTab === "users" ? adminUsersPanel() : adminTab === "boards" ? adminBoardsPanel() : adminTab === "licences" ? adminLicencesPanel() : adminTab === "companies" ? adminCompaniesPanel() : adminUsagePanel();
   return `<header class="top admin-top"><div><div class="eyebrow">Administrator</div><h1 class="title">Admin console</h1><p class="sub">Usage, people and boards. You can see board structure and profile details, never anyone’s scores or reflections.</p></div><div class="toolbar"><button type="button" class="btn" data-view="framework">← Back to my boards</button></div></header><nav class="tabs" aria-label="Admin sections">${nav}</nav>${body}`;
 }
 function adminChart(days) {
@@ -1482,6 +1490,7 @@ function currentSection() {
   if (["public", "groups", "feed"].includes(view)) return "community";
   if (view === "team") return "team";
   if (view === "recruit") return "recruit";
+  if (view === "company") return "company";
   if (view === "hiring") return "hiring";
   if (view === "admin") return "admin";
   return "mine";
@@ -1492,6 +1501,7 @@ async function loadViewData() {
   else if (view === "feed") await loadFeed();
   else if (view === "team") { teamOpen = null; await loadTeams(); }
   else if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); }
+  else if (view === "company") { if (company?.canEdit) await loadCompany(); }
   else if (view === "admin" && viewer?.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
 }
 async function refreshGroup(gid) {
@@ -2270,7 +2280,7 @@ function rStep5() {
 // ---- Printing ----
 function rPrintHead(label, title) {
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
-  return `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div></div><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(title)}</h1><p>${esc(rPlan.role)} · ${esc(date)}</p></header>`;
+  return `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div>${company ? `<div class="pr-co">${company.logoAt ? `<img src="${esc(coLogoUrl(company))}" alt="">` : ""}<b>${esc(company.name)}</b></div>` : ""}</div><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(title)}</h1><p>${esc(rPlan.role)} · ${esc(date)}</p></header>`;
 }
 function rBriefingSection() {
   const list = rPlan.interviews;
@@ -2470,9 +2480,142 @@ document.addEventListener("change", async event => {
     q[prop] = ["followUps", "good", "redFlags"].includes(prop) ? el.value.split("\n").map(s => s.trim()).filter(Boolean) : el.value;
   }
 });
+// ---- Companies: a branded Hive for each corporate customer ----
+var company = null, companyData = null, adminCoOpen = null;
+const CO_DEFAULT = { primary: "#f6821f", ink: "#32170f" };
+function mixHex(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const x = p(a), y = p(b);
+  return "#" + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, "0")).join("");
+}
+const coHex = (v, d) => /^#[0-9a-f]{6}$/i.test(String(v || "")) ? String(v).toLowerCase() : d;
+function themeVars(t) {
+  const primary = coHex(t?.primary, CO_DEFAULT.primary), ink = coHex(t?.ink, CO_DEFAULT.ink);
+  return `--orange:${primary};--ink:${ink};--peach:${mixHex(primary, "#ffffff", 0.9)};--orange-deep:${mixHex(primary, "#000000", 0.35)}`;
+}
+function applyTheme(c) {
+  const s = document.documentElement.style;
+  const t = c?.theme;
+  if (!t || (t.primary === CO_DEFAULT.primary && t.ink === CO_DEFAULT.ink)) { for (const p of ["--orange", "--ink", "--peach", "--orange-deep"]) s.removeProperty(p); return; }
+  for (const decl of themeVars(t).split(";")) { const [k, v] = decl.split(":"); s.setProperty(k, v); }
+}
+const coLogoUrl = c => `/api/company/logo/${encodeURIComponent(c.id)}?v=${c.logoAt}`;
+function companyBadge() {
+  if (!company) return "";
+  return `<span class="co-badge">${company.logoAt ? `<img class="co-logo" src="${esc(coLogoUrl(company))}" alt="" height="36">` : ""}<span class="co-name">${esc(company.name)}</span></span>`;
+}
+async function loadCompany() {
+  try { companyData = await api("/api/company"); } catch (error) { showToast(error.message); companyData = null; }
+}
+function coContrast(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+function companyEditor(c) {
+  const t = c.theme || CO_DEFAULT;
+  const logo = c.logoAt ? `<img class="co-logo-lg" src="${esc(coLogoUrl(c))}" alt="${esc(c.name)} logo">` : `<div class="co-logo-empty">No logo yet</div>`;
+  return `<div class="co-box" data-co-box data-co-id="${esc(c.id)}"><div class="detail"><h3>Company branding</h3><div class="rfield"><label class="label">Company name</label><input class="text" data-co-field="name" maxlength="60" value="${esc(c.name)}"></div><div class="rfield"><label class="label">Logo</label><div class="co-logo-row">${logo}<div class="actions"><button type="button" class="btn" data-co-logo-pick>${c.logoAt ? "Replace logo" : "Upload logo"}</button>${c.logoAt ? `<button type="button" class="btn danger" data-co-logo-remove>Remove</button>` : ""}<input type="file" accept="image/png,image/jpeg" data-co-logo-file hidden></div></div><p class="hint">PNG or JPEG. A wide logo on a transparent or white background works best. It appears in the top bar and on printed interview packs.</p></div><div class="rfield"><label class="label">Colours</label><div class="co-colours"><label class="co-swatch"><input type="color" data-co-field="primary" value="${esc(coHex(t.primary, CO_DEFAULT.primary))}"><span><b>Main colour</b><small>Buttons, highlights and links</small></span></label><label class="co-swatch"><input type="color" data-co-field="ink" value="${esc(coHex(t.ink, CO_DEFAULT.ink))}"><span><b>Text colour</b><small>Headings and body text</small></span></label></div><p class="hint">Choose a main colour dark enough for white text on buttons.</p></div><div class="co-preview" data-style="${esc(themeVars(t))}"><div class="eyebrow">Preview</div><h4>Senior Partner Manager</h4><p class="hint">This is how headings, buttons and chips will look.</p><button type="button" class="btn primary">Primary button</button> <span class="rchip">Chip</span></div><div class="actions"><button type="button" class="btn primary" data-co-save>Save branding</button><button type="button" class="btn" data-co-reset>Reset to Hive colours</button></div></div></div>`;
+}
+function companyView() {
+  if (!company?.canEdit) return `<section><div class="empty">Only company administrators can open this page.</div></section>`;
+  if (!companyData) return `<div class="empty">Loading your company…</div>`;
+  const c = companyData.company, members = companyData.members;
+  const rows = members.map(m => `<tr><td>${avatarMarkup(m.username, m.avatarAt, "sm")} <b>${esc(m.username || "—")}</b></td><td>${esc(m.name)}</td><td>${esc(m.email)}${m.admin ? " <small>(administrator)</small>" : ""}</td></tr>`).join("");
+  return `<section><div class="section-head"><div><div class="eyebrow">Company</div><h2>${esc(c.name)}</h2><p class="hint">Your company's own Hive. People who sign in with ${c.domains.map(d => "@" + esc(d)).join(", ")} belong to it automatically and still take part in the global Hive community.</p></div></div><div class="detail"><h3>What's included</h3><p class="hint">My Team: <b>${c.features.team ? "included" : "not included"}</b> · Recruit: <b>${c.features.recruit ? "included" : "not included"}</b>. Ask your Hive administrator to change this.</p></div>${companyEditor(c)}<div class="detail"><h3>People (${members.length})</h3><p class="hint">Administrators: ${c.admins.length ? c.admins.map(esc).join(", ") : "none set"}.</p>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Name</th><th>Email</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="hint">No one from your company has created a profile yet.</p>`}</div></section>`;
+}
+function adminCompaniesPanel() {
+  const list = adminData.companies;
+  if (!list) return `<div class="empty">Loading companies…</div>`;
+  const form = (c, idx) => `<form class="co-form" data-co-admin-form data-co-id="${esc(c?.id || "")}"><div class="rfield"><label class="label">Company name</label><input class="text" name="name" required maxlength="60" value="${esc(c?.name || "")}" placeholder="Acme Inc."></div><div class="rfield"><label class="label">Email domains (comma separated)</label><input class="text" name="domains" required value="${esc((c?.domains || []).join(", "))}" placeholder="acme.com"></div><div class="rfield"><label class="label">Company administrators (emails, comma separated)</label><input class="text" name="admins" value="${esc((c?.admins || []).join(", "))}" placeholder="hr.lead@acme.com"></div><div class="actions"><label><input type="checkbox" name="team" ${c?.team ? "checked" : ""}> My Team for everyone at the company</label><label><input type="checkbox" name="recruit" ${c?.recruit ? "checked" : ""}> Recruit for everyone at the company</label></div><div class="actions"><button class="btn primary" type="submit">${c ? "Save details" : "Create company"}</button></div></form>`;
+  const cards = list.map(c => `<details class="detail co-card" ${adminCoOpen === c.id ? "open" : ""}><summary>${c.logoAt ? `<img class="co-logo-sm" src="${esc(coLogoUrl(c))}" alt="">` : ""}<b>${esc(c.name)}</b> <small>${c.domains.map(esc).join(", ")} · ${plural(c.members, "person").replace("persons", "people")} · ${c.team ? "My Team" : ""}${c.team && c.recruit ? " + " : ""}${c.recruit ? "Recruit" : ""}${!c.team && !c.recruit ? "no extras" : ""}</small></summary>${form(c)}${companyEditor(c)}<div class="actions"><button type="button" class="btn danger" data-co-delete="${esc(c.id)}">Delete company</button></div></details>`).join("");
+  return `<section><p class="hint">Each company is its own branded Hive: its own logo and colours, with My Team and Recruit switched on for everyone on its email domain. Company people still use the global Hive community. Personal email domains such as gmail.com can't be companies.</p><div class="detail"><h3>Add a company</h3>${form(null)}</div>${cards || `<div class="empty">No companies yet.</div>`}</section>`;
+}
+function coSaved(patch) {
+  if (company && company.id === patch.id) { company = { ...company, ...patch }; applyTheme(company); }
+  if (companyData?.company?.id === patch.id) companyData.company = { ...companyData.company, ...patch };
+  const row = adminData.companies?.find(x => x.id === patch.id);
+  if (row) Object.assign(row, patch);
+}
+async function coResizeLogo(file) {
+  const bitmap = await createImageBitmap(file);
+  let scale = Math.min(1, 480 / bitmap.width, 160 / bitmap.height);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/png");
+    if (data.length < 200000) return data;
+    scale *= 0.7;
+  }
+  throw new Error("That logo is too detailed. Try a simpler or smaller image.");
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const box = t.closest?.("[data-co-box]");
+  if (box) {
+    const id = box.dataset.coId;
+    const field = name => box.querySelector(`[data-co-field="${name}"]`);
+    if (t.closest("[data-co-logo-pick]")) { box.querySelector("[data-co-logo-file]").click(); return; }
+    if (t.closest("[data-co-logo-remove]")) {
+      try { await api("/api/company/logo/remove", { method: "POST", body: JSON.stringify({ companyId: id }) }); coSaved({ id, logoAt: null }); showToast("Logo removed."); render(); } catch (error) { showToast(error.message); }
+      return;
+    }
+    if (t.closest("[data-co-reset]")) {
+      field("primary").value = CO_DEFAULT.primary; field("ink").value = CO_DEFAULT.ink;
+      for (const decl of themeVars(CO_DEFAULT).split(";")) { const [k, v] = decl.split(":"); box.querySelector(".co-preview").style.setProperty(k, v); }
+      return;
+    }
+    if (t.closest("[data-co-save]")) {
+      try {
+        const r = await api("/api/company/branding", { method: "POST", body: JSON.stringify({ companyId: id, name: field("name").value, primary: field("primary").value, ink: field("ink").value }) });
+        coSaved(r.company); showToast("Branding saved."); adminCoOpen = id; render();
+      } catch (error) { showToast(error.message); }
+      return;
+    }
+  }
+  const del = t.closest?.("[data-co-delete]");
+  if (del) {
+    if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = "Click again to delete"; return; }
+    try { await api("/api/admin/company/delete", { method: "POST", body: JSON.stringify({ id: del.dataset.coDelete }) }); showToast("Company deleted."); adminCoOpen = null; await adminRefresh("companies"); } catch (error) { showToast(error.message); }
+  }
+});
+document.addEventListener("change", async event => {
+  const el = event.target;
+  if (el.dataset?.coLogoFile === undefined) return;
+  const box = el.closest("[data-co-box]");
+  const file = el.files?.[0];
+  if (!box || !file) return;
+  try {
+    const image = await coResizeLogo(file);
+    const r = await api("/api/company/logo", { method: "POST", body: JSON.stringify({ companyId: box.dataset.coId, image }) });
+    coSaved({ id: box.dataset.coId, logoAt: r.logoAt }); adminCoOpen = box.dataset.coId; showToast("Logo saved."); render();
+  } catch (error) { showToast(error.message || "That logo could not be used."); }
+  el.value = "";
+});
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (el.dataset?.coField !== "primary" && el.dataset?.coField !== "ink") return;
+  const box = el.closest("[data-co-box]");
+  const preview = box?.querySelector(".co-preview");
+  if (!preview) return;
+  const primary = box.querySelector('[data-co-field="primary"]').value, ink = box.querySelector('[data-co-field="ink"]').value;
+  for (const decl of themeVars({ primary, ink }).split(";")) { const [k, v] = decl.split(":"); preview.style.setProperty(k, v); }
+});
+document.addEventListener("submit", async event => {
+  const form = event.target.closest?.("[data-co-admin-form]");
+  if (!form) return;
+  event.preventDefault();
+  const f = new FormData(form);
+  const body = { id: form.dataset.coId || undefined, name: f.get("name"), domains: f.get("domains"), admins: f.get("admins"), team: f.has("team"), recruit: f.has("recruit") };
+  try {
+    const r = await api("/api/admin/company/save", { method: "POST", body: JSON.stringify(body) });
+    adminCoOpen = r.company.id; showToast(body.id ? "Company saved." : "Company created."); await adminRefresh("companies");
+  } catch (error) { showToast(error.message); }
+});
+
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
-  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; features = result.features || {}; assignments = result.assignments || []; myTeams = result.myTeams || []; normalize(); await applyLocation(); render();
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; features = result.features || {}; company = result.company || null; applyTheme(company); assignments = result.assignments || []; myTeams = result.myTeams || []; normalize(); await applyLocation(); render();
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }

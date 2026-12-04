@@ -38,7 +38,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const uid = () => crypto.randomUUID();
 const STATIC_TYPES = { "/": "text/html; charset=utf-8", "/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/styles.css": "text/css; charset=utf-8", "/favicon.svg": "image/svg+xml" };
 function serveStatic(path) {
-  const normalized = path === "/favicon.ico" ? "/favicon.svg" : path === "/index.html" || /^\/(?:framework|table|skills|assessment|review|public|groups|feed|team|recruit|profile|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
+  const normalized = path === "/favicon.ico" ? "/favicon.svg" : path === "/index.html" || /^\/(?:framework|table|skills|assessment|review|public|groups|feed|team|recruit|company|profile|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
   const type = STATIC_TYPES[normalized];
   if (!type) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   return new Response(ASSET_CONTENT[normalized], { headers: {
@@ -456,7 +456,7 @@ export default {
         try { await store.recordVisit(subject, email); } catch (error) { console.error("Visit tracking failed", String(error?.message || "").slice(0, 120)); }
         let teamInfo = { assignments: [], myTeams: [] };
         try { teamInfo = await store.teamContext(subject, email, state); } catch (error) { console.error("Team context failed", String(error?.message || "").slice(0, 120)); }
-        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES, features: { ...(await store.features(email, admin)), email: !!(env.EMAIL && String(env.EMAIL_FROM || "").includes("@")) }, assignments: teamInfo.assignments, myTeams: teamInfo.myTeams });
+        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES, features: { ...(await store.features(email, admin)), email: !!(env.EMAIL && String(env.EMAIL_FROM || "").includes("@")) }, assignments: teamInfo.assignments, myTeams: teamInfo.myTeams, company: await store.companyForUser(email, admin) });
       }
       if (url.pathname === "/api/state" && request.method === "PUT") {
         const text = await request.text();
@@ -760,7 +760,33 @@ export default {
           }
         }
       }
-            if (url.pathname.startsWith("/api/admin/") && !admin) return json({ error: "Administrator access is required." }, 403);
+            const logoMatch = request.method === "GET" && url.pathname.match(/^\/api\/company\/logo\/([A-Za-z0-9-]{8,60})$/);
+      if (logoMatch) {
+        const logo = await store.getCompanyLogo(logoMatch[1]);
+        return logo ? new Response(logo.bytes, { headers: { "content-type": logo.type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" } }) : new Response("Not found", { status: 404 });
+      }
+      if (url.pathname === "/api/company" && request.method === "GET") {
+        return json(await store.companyDetail(email, admin, url.searchParams.get("id") || ""));
+      }
+      if (url.pathname.startsWith("/api/company/") && request.method === "POST") {
+        const text = await request.text();
+        if (text.length > 300_000) return json({ error: "That logo is too large." }, 413);
+        const p = JSON.parse(text);
+        const cid = String(p?.companyId || "");
+        if (url.pathname === "/api/company/branding") return json({ company: await store.companySaveBranding(email, admin, cid, p) });
+        if (url.pathname === "/api/company/logo") return json(await store.companySaveLogo(email, admin, cid, p?.image));
+        if (url.pathname === "/api/company/logo/remove") return json({ removed: await store.companyRemoveLogo(email, admin, cid) });
+      }
+      if (url.pathname === "/api/admin/companies" && request.method === "GET" && admin) return json({ companies: await store.adminListCompanies() });
+      if (url.pathname === "/api/admin/company/save" && request.method === "POST" && admin) {
+        const p = JSON.parse(await request.text());
+        return json({ company: await store.adminSaveCompany(p) });
+      }
+      if (url.pathname === "/api/admin/company/delete" && request.method === "POST" && admin) {
+        const p = JSON.parse(await request.text());
+        return json({ deleted: await store.adminDeleteCompany(p?.id) });
+      }
+      if (url.pathname.startsWith("/api/admin/") && !admin) return json({ error: "Administrator access is required." }, 403);
       if (url.pathname === "/api/admin/usage" && request.method === "GET") return json(await store.adminUsage());
       if (url.pathname === "/api/admin/users" && request.method === "GET") return json({ users: await store.adminListUsers(), countries: COUNTRIES });
       if (url.pathname === "/api/admin/user/update" && request.method === "POST") {
@@ -976,6 +1002,17 @@ function sanitizePlan(input, id, previous) {
   }
   return plan;
 }
+
+// ---- Companies: each corporate customer is its own branded Hive, still part of the global community ----
+const PERSONAL_DOMAINS = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com", "aol.com", "msn.com"]);
+const DOMAIN_RE = /^(?=.{4,100}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+const DEFAULT_THEME = { primary: "#f6821f", ink: "#32170f" };
+const colourOrDefault = (value, fallback) => /^#[0-9a-f]{6}$/i.test(String(value || "").trim()) ? String(value).trim().toLowerCase() : fallback;
+const luminance = hex => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrastOnWhite = hex => 1.05 / (luminance(hex) + 0.05);
 
 export class RoleFrameworkStore extends DurableObject {
   async getUserState(subject, email) {
@@ -1717,7 +1754,8 @@ export class RoleFrameworkStore extends DurableObject {
   // ---- Licences (My Team and Recruit are paid extras) ----
   async features(email, isAdminUser) {
     const lic = (await this.ctx.storage.get(`license:${email}`)) || {};
-    return { team: !!(isAdminUser || lic.team), recruit: !!(isAdminUser || lic.recruit) };
+    const co = await this.companyOf(email);
+    return { team: !!(isAdminUser || lic.team || co?.team), recruit: !!(isAdminUser || lic.recruit || co?.recruit) };
   }
 
   async adminListLicences() {
@@ -2147,6 +2185,139 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       }
     }
     return { sent, failed };
+  }
+
+  // ---- Companies ----
+  async #companyByDomain(domain) {
+    const id = domain ? await this.ctx.storage.get(`companydom:${domain}`) : null;
+    return id ? (await this.ctx.storage.get(`company:${id}`)) || null : null;
+  }
+
+  async companyOf(email) {
+    return this.#companyByDomain(String(email || "").split("@")[1] || "");
+  }
+
+  #companyView(c, email, isAdminUser) {
+    return { id: c.id, name: c.name, domains: c.domains, logoAt: c.logoAt || null, theme: c.theme || DEFAULT_THEME, features: { team: !!c.team, recruit: !!c.recruit }, canEdit: !!(isAdminUser || c.admins.includes(email)) };
+  }
+
+  async companyForUser(email, isAdminUser) {
+    const c = await this.companyOf(email);
+    return c ? this.#companyView(c, email, isAdminUser) : null;
+  }
+
+  async #editableCompany(email, isAdminUser, id) {
+    const c = id ? await this.ctx.storage.get(`company:${String(id).replace(/[^A-Za-z0-9-]/g, "").slice(0, 60)}`) : await this.companyOf(email);
+    if (!c) throw new TypeError("Your company isn't set up in Hive yet.");
+    if (!isAdminUser && !c.admins.includes(email)) throw new TypeError("Only company administrators can change this.");
+    return c;
+  }
+
+  async #companyMembers(c) {
+    const out = [];
+    for (const [, p] of await this.ctx.storage.list({ prefix: "profile:" })) {
+      const e = emailLower(p.email);
+      if (!c.domains.includes(e.split("@")[1])) continue;
+      out.push({ username: p.username, name: [p.firstNames, p.surname].filter(Boolean).join(" "), email: e, avatarAt: p.avatarAt || null, admin: c.admins.includes(e) });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async companyDetail(email, isAdminUser, id) {
+    const c = await this.#editableCompany(email, isAdminUser, id);
+    return { company: { ...this.#companyView(c, email, isAdminUser), admins: c.admins }, members: await this.#companyMembers(c) };
+  }
+
+  async companySaveBranding(email, isAdminUser, id, input) {
+    const c = await this.#editableCompany(email, isAdminUser, id);
+    const name = String(input?.name || c.name).replace(/\s+/g, " ").trim().slice(0, 60);
+    if (name.length < 2) throw new TypeError("Give the company a name.");
+    if (name !== c.name && inappropriate(name)) throw new TypeError("The company name contains wording that isn't appropriate.");
+    const primary = colourOrDefault(input?.primary, c.theme?.primary || DEFAULT_THEME.primary);
+    const ink = colourOrDefault(input?.ink, c.theme?.ink || DEFAULT_THEME.ink);
+    if (contrastOnWhite(primary) < 2) throw new TypeError("That main colour is too light for white button text. Choose a darker shade.");
+    if (contrastOnWhite(ink) < 4.5) throw new TypeError("That text colour is too light to read on white. Choose a darker shade.");
+    c.name = name; c.theme = { primary, ink }; c.updatedAt = new Date().toISOString();
+    await this.ctx.storage.put(`company:${c.id}`, c);
+    return this.#companyView(c, email, isAdminUser);
+  }
+
+  async companySaveLogo(email, isAdminUser, id, image) {
+    const c = await this.#editableCompany(email, isAdminUser, id);
+    const m = String(image || "").match(/^data:image\/(png|jpeg);base64,(.+)$/);
+    if (!m || m[2].length > 220000) throw new TypeError("Please choose a PNG or JPEG logo under about 150 KB.");
+    let bin;
+    try { bin = atob(m[2]); } catch { throw new TypeError("That logo could not be read."); }
+    const png = bin.charCodeAt(0) === 0x89 && bin.charCodeAt(1) === 0x50 && bin.charCodeAt(2) === 0x4e;
+    const jpg = bin.charCodeAt(0) === 0xff && bin.charCodeAt(1) === 0xd8;
+    if (bin.length < 100 || (!png && !jpg)) throw new TypeError("Please choose a PNG or JPEG logo.");
+    await this.ctx.storage.put(`companylogo:${c.id}`, { bytes: Uint8Array.from(bin, ch => ch.charCodeAt(0)), type: png ? "image/png" : "image/jpeg" });
+    c.logoAt = Date.now();
+    await this.ctx.storage.put(`company:${c.id}`, c);
+    return { logoAt: c.logoAt };
+  }
+
+  async companyRemoveLogo(email, isAdminUser, id) {
+    const c = await this.#editableCompany(email, isAdminUser, id);
+    await this.ctx.storage.delete(`companylogo:${c.id}`);
+    c.logoAt = null;
+    await this.ctx.storage.put(`company:${c.id}`, c);
+    return true;
+  }
+
+  async getCompanyLogo(id) {
+    return (await this.ctx.storage.get(`companylogo:${String(id).replace(/[^A-Za-z0-9-]/g, "").slice(0, 60)}`)) || null;
+  }
+
+  async adminListCompanies() {
+    const companies = [...(await this.ctx.storage.list({ prefix: "company:" })).values()];
+    const counts = new Map();
+    for (const [, p] of await this.ctx.storage.list({ prefix: "profile:" })) {
+      const d = emailLower(p.email).split("@")[1];
+      counts.set(d, (counts.get(d) || 0) + 1);
+    }
+    return companies.map(c => ({ id: c.id, name: c.name, domains: c.domains, admins: c.admins, team: !!c.team, recruit: !!c.recruit, logoAt: c.logoAt || null, theme: c.theme || DEFAULT_THEME, members: c.domains.reduce((n, d) => n + (counts.get(d) || 0), 0), updatedAt: c.updatedAt })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async adminSaveCompany(input) {
+    const name = String(input?.name || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (name.length < 2) throw new TypeError("Give the company a name.");
+    if (inappropriate(name)) throw new TypeError("The company name contains wording that isn't appropriate.");
+    const rawDomains = Array.isArray(input?.domains) ? input.domains : String(input?.domains || "").split(/[\s,;]+/);
+    const domains = [...new Set(rawDomains.map(d => String(d).trim().toLowerCase().replace(/^@/, "")).filter(Boolean))].slice(0, 5);
+    if (!domains.length) throw new TypeError("Add at least one email domain, for example acme.com.");
+    for (const d of domains) {
+      if (!DOMAIN_RE.test(d)) throw new TypeError(`"${d}" isn't a valid domain.`);
+      if (PERSONAL_DOMAINS.has(d)) throw new TypeError(`${d} is a personal email domain, so it can't be a company.`);
+    }
+    const rawAdmins = Array.isArray(input?.admins) ? input.admins : String(input?.admins || "").split(/[\s,;]+/);
+    const admins = [...new Set(rawAdmins.map(emailLower).filter(Boolean))].slice(0, 10);
+    for (const a of admins) {
+      if (!EMAIL_RE.test(a)) throw new TypeError(`"${a}" doesn't look like an email address.`);
+      if (!domains.includes(a.split("@")[1])) throw new TypeError(`${a} isn't on one of the company's domains.`);
+    }
+    const existingId = String(input?.id || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+    const previous = existingId ? await this.ctx.storage.get(`company:${existingId}`) : null;
+    const id = previous?.id || crypto.randomUUID();
+    for (const d of domains) {
+      const owner = await this.ctx.storage.get(`companydom:${d}`);
+      if (owner && owner !== id) throw new TypeError(`${d} already belongs to another company.`);
+    }
+    for (const d of previous?.domains || []) if (!domains.includes(d)) await this.ctx.storage.delete(`companydom:${d}`);
+    for (const d of domains) await this.ctx.storage.put(`companydom:${d}`, id);
+    const now = new Date().toISOString();
+    const company = { id, name, domains, admins, team: !!input?.team, recruit: !!input?.recruit, theme: previous?.theme || DEFAULT_THEME, logoAt: previous?.logoAt || null, createdAt: previous?.createdAt || now, updatedAt: now };
+    await this.ctx.storage.put(`company:${id}`, company);
+    return company;
+  }
+
+  async adminDeleteCompany(rawId) {
+    const id = String(rawId || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+    const c = await this.ctx.storage.get(`company:${id}`);
+    if (!c) return false;
+    for (const d of c.domains) await this.ctx.storage.delete(`companydom:${d}`);
+    await this.ctx.storage.delete([`company:${id}`, `companylogo:${id}`]);
+    return true;
   }
 
   async adminDeleteUser(targetSubject) {
