@@ -43,7 +43,7 @@ const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" f
 function brandBar() {
   const full = !!profile && state?.welcomeComplete !== false;
   const sec = full ? currentSection() : "";
-  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
   return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${nav}</div>`;
 }
 function hubTabs() {
@@ -193,8 +193,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "groups", "feed", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "public", "groups", "feed", "team", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", public: "Public boards", team: "My Team", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -202,6 +202,7 @@ function currentPath() {
   else if (view === "assessment") path += "/" + (assessmentStepIndex + 1);
   else if (view === "review" && reviewMode === "topbottom") path += "/top-bottom";
   else if (view === "public" && publicOpen) path += "/" + encodeURIComponent(publicOpen.id);
+  else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab;
   else if (view === "groups" && groupOpen) path += "/" + encodeURIComponent(groupOpen.id) + (postOpen ? "/" + encodeURIComponent(postOpen.id) : "");
   else if (view === "admin" && adminTab !== "usage") path += "/" + adminTab;
   const boardId = state?.selectedBoardId;
@@ -233,11 +234,13 @@ async function applyLocation() {
   if (view === "public") { await loadPublic(); if (parts[1]) await openPublic(parts[1]); }
   if (view === "groups") { groupOpen = postOpen = null; await loadGroups(); if (parts[1]) { await openGroup(parts[1]); if (groupOpen && parts[2]) await openPost(parts[1], parts[2]); } }
   if (view === "feed") await loadFeed();
-  if (view === "admin") { adminTab = ["users", "boards"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
+  if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) await openTeam(parts[1], parts[2]); }
+  if (view === "admin") { adminTab = ["users", "boards", "licences"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
   if (!profile) { root.innerHTML = `${brandBar()}${profileForm(true)}`; return; }
+  if (assignments.length) { root.innerHTML = `${brandBar()}${assignmentView()}`; bind(); return; }
   if (state.welcomeComplete === false) {
     root.innerHTML = `${brandBar()}${welcomeView()}`;
     bind();
@@ -245,6 +248,12 @@ function render() {
   }
   if (view === "admin" && viewer?.isAdmin) {
     root.innerHTML = `${brandBar()}${adminConsole()}`;
+    bind();
+    syncUrl();
+    return;
+  }
+  if (view === "team") {
+    root.innerHTML = `${brandBar()}${teamHeader()}${teamView()}<p class="foot">Teams only ever see 1–5 self-ratings that people choose to share. Reflection notes stay private.</p>`;
     bind();
     syncUrl();
     return;
@@ -258,7 +267,7 @@ function render() {
   const b = board();
   if (["framework", "table", "skills", "assessment", "review"].includes(view)) lastPersonalView = view;
   const needsBoard = !b && ["framework", "table", "assessment", "review"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${view === "framework" && b ? assignedBanner(b) + groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -1092,13 +1101,14 @@ function heatmapMarkup(b) {
 
 // ---- Admin console: usage, users and boards ----
 var adminTab = "usage", adminData = {}, adminEdit = null, adminUserEdit = null, adminFilter = "";
-const ADMIN_TABS = [["usage", "Usage"], ["users", "Users & profiles"], ["boards", "Boards"]];
+const ADMIN_TABS = [["usage", "Usage"], ["users", "Users & profiles"], ["boards", "Boards"], ["licences", "Licences"]];
 async function loadAdmin() {
   const tab = adminTab;
   try {
     if (tab === "usage") adminData.usage = await api("/api/admin/usage");
     else if (tab === "users") { const r = await api("/api/admin/users"); adminData.users = r.users; adminData.countries = r.countries; }
     else if (tab === "boards") adminData.boards = (await api("/api/admin/boards")).boards;
+    else if (tab === "licences") adminData.licences = (await api("/api/admin/licences")).licences;
   } catch (error) { showToast(error.message); }
 }
 const adminWhen = ms => ms ? new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
@@ -1111,7 +1121,7 @@ const adminAgo = ms => {
 };
 function adminConsole() {
   const nav = ADMIN_TABS.map(([key, label]) => `<button type="button" class="tab ${adminTab === key ? "active" : ""}" data-admin-tab="${key}">${label}</button>`).join("");
-  const body = adminTab === "users" ? adminUsersPanel() : adminTab === "boards" ? adminBoardsPanel() : adminUsagePanel();
+  const body = adminTab === "users" ? adminUsersPanel() : adminTab === "boards" ? adminBoardsPanel() : adminTab === "licences" ? adminLicencesPanel() : adminUsagePanel();
   return `<header class="top admin-top"><div><div class="eyebrow">Administrator</div><h1 class="title">Admin console</h1><p class="sub">Usage, people and boards. You can see board structure and profile details, never anyone’s scores or reflections.</p></div><div class="toolbar"><button type="button" class="btn" data-view="framework">← Back to my boards</button></div></header><nav class="tabs" aria-label="Admin sections">${nav}</nav>${body}`;
 }
 function adminChart(days) {
@@ -1459,7 +1469,7 @@ function feedView() {
 }
 function currentSection() {
   if (["public", "groups", "feed"].includes(view)) return "community";
-  if (view === "teams") return "teams";
+  if (view === "team") return "team";
   if (view === "hiring") return "hiring";
   if (view === "admin") return "admin";
   return "mine";
@@ -1468,6 +1478,7 @@ async function loadViewData() {
   if (view === "public") await loadPublic();
   else if (view === "groups") await loadGroups();
   else if (view === "feed") await loadFeed();
+  else if (view === "team") { teamOpen = null; await loadTeams(); }
   else if (view === "admin" && viewer?.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
 }
 async function refreshGroup(gid) {
@@ -1552,9 +1563,218 @@ document.addEventListener("submit", async event => {
   }
 });
 
+
+// ---- My Team: managers build teams, assign boards and compare self-assessments ----
+var features = {}, assignments = [], myTeams = [], teamsData = null, teamOpen = null, teamTab = "people", teamTpl = "", lastInvite = null;
+const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"]];
+async function loadTeams() {
+  if (!features.team) return;
+  try { teamsData = (await api("/api/team/list")).teams; } catch (error) { showToast(error.message); teamsData = teamsData || []; }
+}
+async function openTeam(id, tab) {
+  try {
+    teamOpen = await api("/api/team/" + encodeURIComponent(id));
+    if (tab && TEAM_TABS.some(t => t[0] === tab)) teamTab = tab;
+    if (!teamOpen.templates.some(t => t.id === teamTpl)) teamTpl = teamOpen.templates[0]?.id || "";
+  } catch (error) { showToast(error.message); teamOpen = null; }
+}
+function teamHeader() {
+  return `<header class="top hub-top"><div><div class="eyebrow">My Team</div><h1 class="title">Build and understand your team</h1><p class="sub">Create a team, give each person a role board, and see where the team is strong and where it has gaps. People share scores only, never their notes.</p></div></header>`;
+}
+function lockedPage(name, text) {
+  return `<section class="detail locked"><h2>🔒 ${esc(name)} isn’t enabled for your account</h2><p>${esc(text)}</p><p class="hint">It’s an optional extra, licensed per person. Ask your Hive administrator to switch it on for your email address.</p></section>`;
+}
+function teamView() {
+  if (!features.team) return lockedPage("My Team", "My Team lets a manager set up a team, assign role boards to each person, and compare everyone’s self-assessments in one view.");
+  if (!teamsData) return `<div class="empty">Loading your teams…</div>`;
+  if (!teamOpen) {
+    const cards = teamsData.map(t => `<article class="group-card"><h3>${esc(t.name)}</h3><p class="hint">👥 ${plural(t.members, "person").replace("persons", "people")} · 🧩 ${plural(t.boards, "board")}</p><div class="actions"><button type="button" class="btn primary" data-team-open="${esc(t.id)}">Open team</button></div></article>`).join("");
+    return `<section><div class="section-head"><div><h2>Your teams</h2></div></div>${cards ? `<div class="group-grid">${cards}</div>` : `<div class="empty">You haven’t set up a team yet. Name one below to begin.</div>`}<form class="detail inline-form" id="teamCreateForm"><label class="label" for="teamName">Team name</label><input class="text" id="teamName" name="name" required minlength="2" maxlength="60" placeholder="e.g. EMEA Partnerships"><button class="btn primary" type="submit">Create team</button></form></section>`;
+  }
+  const t = teamOpen;
+  const tabs = `<nav class="tabs" aria-label="Team sections">${TEAM_TABS.map(([k, l]) => `<button type="button" class="tab ${teamTab === k ? "active" : ""}" data-team-tab="${k}">${l}</button>`).join("")}</nav>`;
+  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamPeoplePanel(t);
+  return `<section><button class="back" type="button" data-team-back>← All teams</button><div class="section-head"><div><div class="eyebrow">Team</div><h2>${esc(t.team.name)}</h2></div><div class="actions"><button type="button" class="btn danger" data-team-delete="${esc(t.team.id)}">Delete team</button></div></div>${tabs}${body}</section>`;
+}
+function tplOptions(t, selected, blankLabel) {
+  return `${blankLabel ? `<option value="">${esc(blankLabel)}</option>` : ""}${t.templates.map(x => `<option value="${esc(x.id)}" ${x.id === selected ? "selected" : ""}>${esc(x.role)}</option>`).join("")}`;
+}
+function tplTotal(tpl) { return tpl.groups.reduce((n, g) => n + g.activities.length, 0) + (tpl.loose || []).length + (tpl.skills?.items?.length || 0); }
+function inviteMail(added, tpl, teamName) {
+  const link = location.origin;
+  const subject = `Join ${teamName} on Hive`;
+  const body = `Hi,\n\nI've set up our team "${teamName}" on Hive, a tool for mapping what our roles involve and assessing ourselves against them.\n\n${tpl ? `I've already created a board for you: "${tpl}". When you sign in, you'll go straight to it.\n\n` : ""}1. Open ${link}\n2. Sign in with your work email\n3. Create your short profile (name, country, username and a picture)\n4. ${tpl ? "Review your board and rate yourself 1 to 5 on each focus area" : "Open the board I assign you and rate yourself 1 to 5 on each focus area"}\n\nYou can choose whether I see your scores. I can only ever see the 1 to 5 scores, never your notes.\n\nThanks!`;
+  return { subject, body, to: added.join(","), href: `mailto:?bcc=${encodeURIComponent(added.join(","))}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` };
+}
+function teamPeoplePanel(t) {
+  const rows = t.members.map(m => {
+    const tpl = t.templates.find(x => x.id === m.templateId);
+    const total = tpl ? tplTotal(tpl) : 0;
+    const status = m.status === "joined" ? (m.accepted ? `<span class="pill ok">Started</span>` : `<span class="pill">Signed in</span>`) : `<span class="pill wait">Invited</span>`;
+    const progress = !tpl ? "—" : !m.accepted ? "Not started" : !m.share ? "Not sharing scores" : `${m.scored} of ${total} scored`;
+    return `<tr><td>${m.username ? personLine(m.username, m.avatarAt) : ""}<div>${esc(m.name || m.email)}</div>${m.name ? `<small>${esc(m.email)}</small>` : ""}</td><td>${status}</td><td><select class="text" data-assign-member="${esc(m.email)}" aria-label="Board for ${esc(m.email)}">${tplOptions(t, m.templateId, "— No board yet —")}</select></td><td>${esc(progress)}</td><td><button type="button" class="linklike" data-member-remove="${esc(m.email)}">Remove</button></td></tr>`;
+  }).join("");
+  const invite = lastInvite && lastInvite.teamId === t.team.id ? (() => {
+    const mail = inviteMail(lastInvite.added, lastInvite.tpl, t.team.name);
+    const skipped = lastInvite.skipped.length ? `<p class="hint">Not added: ${lastInvite.skipped.map(s => esc(s.email) + " (" + esc(s.reason) + ")").join("; ")}</p>` : "";
+    return `<div class="detail invite-result"><h3>Invitation ready for ${plural(lastInvite.added.length, "person").replace("persons", "people")}</h3><p class="hint">Hive can’t send email for you. Send this from your own mailbox. Colleagues also need to be allowed through your company’s Cloudflare Access policy to open the app.</p><label class="label">Subject</label><div class="invite-box">${esc(mail.subject)}</div><label class="label">Message</label><pre class="invite-box">${esc(mail.body)}</pre><div class="actions"><a class="btn primary" href="${esc(mail.href)}">Open in my email app</a><button type="button" class="btn" data-copy-invite>Copy message</button><button type="button" class="btn" data-invite-dismiss>Done</button></div>${skipped}</div>`;
+  })() : "";
+  const form = `<form class="detail" id="inviteForm"><h3>Add people</h3><p class="hint">One person per line: email address, then an optional name. Only colleagues with your company email domain can be added.</p><textarea class="text" name="people" rows="4" required placeholder="alex.kim@company.com, Alex Kim&#10;sam.lee@company.com, Sam Lee"></textarea><label class="label" for="inviteTpl">Assign this board to them</label><select class="text" id="inviteTpl" name="templateId">${tplOptions(t, t.templates[0]?.id, "— Assign later —")}</select><div class="actions"><button class="btn primary" type="submit">Add and prepare invitation</button></div>${t.templates.length ? "" : `<p class="hint">Tip: add a board on the “Team boards” tab first so people land straight on it.</p>`}</form>`;
+  return `${invite}${form}<h3 class="group-heading">Your team (${t.members.length})</h3>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Status</th><th>Board</th><th>Progress</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one yet. Add colleagues above.</div>`}`;
+}
+function teamBoardsPanel(t) {
+  const mine = state.boards.filter(b => !b.assignedTeam);
+  const list = t.templates.map(x => {
+    const assigned = t.members.filter(m => m.templateId === x.id).length;
+    return `<article class="group-card"><div class="eyebrow">Team board</div><h3>${esc(x.role)}</h3><p class="hint">${x.groups.length} headers · ${tplTotal(x)} focus areas${x.skills ? " (incl. top skills)" : ""} · ${plural(assigned, "person").replace("persons", "people")} assigned</p><div class="actions"><button type="button" class="btn danger" data-tboard-remove="${esc(x.id)}">Remove</button></div></article>`;
+  }).join("");
+  return `<p class="hint">A team board is a copy of one of your role boards. Everyone assigned to it gets the same headers and focus areas, so scores can be compared. Build or generate the board in My Hive first, then add it here.</p><form class="detail inline-form" id="teamBoardForm"><label class="label" for="teamBoardPick">Add one of my boards</label><select class="text" id="teamBoardPick" name="boardId">${mine.map(b => `<option value="${esc(b.id)}">${esc(b.role || "Untitled")}</option>`).join("")}</select><button class="btn primary" type="submit" ${mine.length ? "" : "disabled"}>Add to team</button></form>${list ? `<div class="group-grid">${list}</div>` : `<div class="empty">No team boards yet.</div>`}`;
+}
+function teamStats(t, tplId) {
+  const tpl = t.templates.find(x => x.id === tplId);
+  if (!tpl) return null;
+  const people = t.members.filter(m => m.templateId === tplId && t.scores[m.email]);
+  const sections = tpl.groups.map(g => ({ title: g.title, items: g.activities }));
+  if ((tpl.loose || []).length) sections.push({ title: "Unsorted", items: tpl.loose });
+  if (tpl.skills?.items?.length) sections.push({ title: "Top skills", items: tpl.skills.items });
+  const assignedCount = t.members.filter(m => m.templateId === tplId).length;
+  const all = [];
+  for (const s of sections) {
+    s.rows = s.items.map(it => {
+      const vals = people.map(m => Number(t.scores[m.email][it.id]) || 0);
+      const real = vals.filter(Boolean);
+      const row = { id: it.id, title: it.title, section: s.title, vals, n: real.length, avg: real.length ? real.reduce((a, b) => a + b, 0) / real.length : 0, min: real.length ? Math.min(...real) : 0, max: real.length ? Math.max(...real) : 0 };
+      row.spread = row.max - row.min;
+      all.push(row);
+      return row;
+    });
+    const avgs = s.rows.filter(r => r.n).map(r => r.avg);
+    s.avg = avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : 0;
+  }
+  return { tpl, people, sections, all: all.filter(r => r.n), assignedCount };
+}
+function teamCompare(t) {
+  if (!t.templates.length) return `<div class="empty">Add a team board first, then assign people to it.</div>`;
+  const s = teamStats(t, teamTpl || t.templates[0].id);
+  const picker = `<div class="inline-form"><label class="label" for="teamViewTpl">Compare people on</label><select class="text" id="teamViewTpl">${tplOptions(t, s.tpl.id)}</select></div>`;
+  if (!s.people.length) return `${picker}<div class="empty">No shared scores yet for this board. ${s.assignedCount ? `${plural(s.assignedCount, "person").replace("persons", "people")} assigned. Scores appear as people rate themselves, if they choose to share.` : "Assign people to it on the People tab."}</div>`;
+  const short = m => m.username || (m.name || m.email).split(/[ @]/)[0];
+  const cell = v => v ? `<td class="tcell lv${v}">${v}</td>` : `<td class="tcell none">·</td>`;
+  const head = `<tr><th>Focus area</th>${s.people.map(m => `<th class="tperson" title="${esc(m.name || m.email)}">${esc(short(m))}</th>`).join("")}<th>Avg</th><th>Range</th></tr>`;
+  const body = s.sections.map(sec => `<tr class="tsection"><td colspan="${s.people.length + 1}">${esc(sec.title)}</td><td class="tavg">${sec.avg ? sec.avg.toFixed(1) : "–"}</td></tr>` + sec.rows.map(r => `<tr><td>${esc(r.title)}</td>${r.vals.map(cell).join("")}<td class="tavg">${r.n ? r.avg.toFixed(1) : "–"}</td><td class="trange">${r.n ? (r.min === r.max ? r.min : r.min + "–" + r.max) : "–"}</td></tr>`).join("")).join("");
+  const byAvg = [...s.all].sort((a, b) => b.avg - a.avg);
+  const strengths = byAvg.slice(0, 3), gaps = [...byAvg].reverse().slice(0, 3);
+  const risks = s.all.filter(r => r.max < 4).sort((a, b) => a.avg - b.avg).slice(0, 6);
+  const spread = s.all.filter(r => r.spread >= 3 && r.n > 1).sort((a, b) => b.spread - a.spread).slice(0, 4);
+  const li = (r, extra) => `<li><b>${esc(r.title)}</b> <small>${esc(r.section)} · ${extra(r)}</small></li>`;
+  const insights = `<div class="insight-grid"><div class="detail"><h3>Team strengths</h3><ul>${strengths.map(r => li(r, x => "avg " + x.avg.toFixed(1))).join("")}</ul></div><div class="detail"><h3>Biggest gaps</h3><ul>${gaps.map(r => li(r, x => "avg " + x.avg.toFixed(1))).join("")}</ul></div><div class="detail"><h3>Coverage risk</h3><p class="hint">Nobody on the team rates 4 or higher.</p><ul>${risks.map(r => li(r, x => "best " + x.max)).join("") || "<li>None. Every area has someone at 4 or above.</li>"}</ul></div><div class="detail"><h3>Big differences</h3><p class="hint">Scores far apart: a good coaching conversation or a chance to pair people up.</p><ul>${spread.map(r => li(r, x => `${x.min} to ${x.max}`)).join("") || "<li>No large differences.</li>"}</ul></div></div>`;
+  const hidden = s.assignedCount - s.people.length;
+  return `${picker}<p class="hint">Showing ${plural(s.people.length, "person").replace("persons", "people")} who have shared scores${hidden > 0 ? `; ${plural(hidden, "other")} assigned but not yet scoring or not sharing` : ""}. Scores are self-ratings from 1 (developing) to 5 (expert). Reflection notes are never shared.</p>${insights}<div class="tmatrix-wrap"><table class="team-table matrix"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+function assignmentView() {
+  const a = assignments[0];
+  const preview = a.groups.map(g => `<section class="welcome-preview-group"><h4>${esc(g.title)}</h4><ul>${g.areas.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("") + (a.skills.length ? `<section class="welcome-preview-group"><h4>Top skills</h4><ul>${a.skills.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>` : "");
+  return `<section class="welcome"><div class="detail assign-card"><div class="eyebrow">${esc(a.teamName)}</div><h1 class="title">${esc(a.manager)} has set up a board for you</h1><p class="sub"><b>${esc(a.role)}</b> is ready. Rate yourself 1 to 5 on each focus area and add your own notes. It takes about 20 minutes.</p><label class="check"><input type="checkbox" id="assignShare" checked> Share my 1–5 scores with ${esc(a.manager)}</label><p class="hint">Your reflection notes are never shared. You can change this at any time from the board.</p><div class="actions"><button type="button" class="btn primary" data-assign-accept="${esc(a.teamId)}">Start my board</button>${assignments.length > 1 ? `<span class="hint">${assignments.length - 1} more waiting</span>` : ""}<button type="button" class="linklike" data-assign-later>Not now</button></div><details><summary>Preview the board</summary><div class="welcome-preview">${preview}</div></details></div></section>`;
+}
+function assignedBanner(b) {
+  if (!b.assignedTeam) return "";
+  const mt = myTeams.find(x => x.teamId === b.assignedTeam.teamId);
+  const manager = mt?.manager || b.assignedTeam.managerUsername || "your manager";
+  return `<section class="detail assigned-banner"><div><b>Assigned by ${esc(manager)}</b> <small>· team ${esc(b.assignedTeam.teamName || "")}</small></div><label class="check"><input type="checkbox" data-my-share="${esc(b.assignedTeam.teamId)}" ${mt?.share !== false ? "checked" : ""}> Share my scores with ${esc(manager)}</label><p class="hint">Only the 1–5 scores are shared, never your reflection notes. Untick to stop sharing.</p></section>`;
+}
+function adminLicencesPanel() {
+  const rows = adminData.licences;
+  if (!rows) return `<div class="empty">Loading licences…</div>`;
+  const body = rows.map(r => `<tr><td>${esc(r.username || "—")}</td><td>${esc(r.email)}${r.notSignedIn ? " <small>(not signed in yet)</small>" : ""}</td><td><label><input type="checkbox" data-lic="team" data-lic-email="${esc(r.email)}" ${r.team ? "checked" : ""}> My Team</label></td><td><label><input type="checkbox" data-lic="recruit" data-lic-email="${esc(r.email)}" ${r.recruit ? "checked" : ""}> Recruit</label></td></tr>`).join("");
+  return `<section><p class="hint">My Team and Recruit are licensed extras. Administrators always have both. Tick the boxes to provision people; changes apply immediately.</p><form class="detail inline-form" id="licGrantForm"><label class="label" for="licEmail">Grant by email</label><input class="text" id="licEmail" name="email" type="email" required placeholder="name@company.com"><label><input type="checkbox" name="team" checked> My Team</label><label><input type="checkbox" name="recruit"> Recruit</label><button class="btn primary" type="submit">Grant</button></form><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Email</th><th>My Team</th><th>Recruit</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const open = t.closest?.("[data-team-open]");
+  if (open) { await openTeam(open.dataset.teamOpen, "people"); render(); window.scrollTo({ top: 0 }); return; }
+  if (t.closest?.("[data-team-back]")) { teamOpen = null; await loadTeams(); render(); return; }
+  const tab = t.closest?.("[data-team-tab]");
+  if (tab) { teamTab = tab.dataset.teamTab; render(); return; }
+  const del = t.closest?.("[data-team-delete]");
+  if (del) {
+    if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = "Click again to delete the team"; return; }
+    try { await api("/api/team/delete", { method: "POST", body: JSON.stringify({ teamId: del.dataset.teamDelete }) }); teamOpen = null; showToast("Team deleted. People keep their own boards."); await loadTeams(); render(); } catch (error) { showToast(error.message); }
+    return;
+  }
+  const rm = t.closest?.("[data-member-remove]");
+  if (rm && teamOpen) {
+    if (!rm.dataset.armed) { rm.dataset.armed = "1"; rm.textContent = "Sure?"; return; }
+    try { await api("/api/team/member/remove", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, email: rm.dataset.memberRemove }) }); await openTeam(teamOpen.team.id); render(); } catch (error) { showToast(error.message); }
+    return;
+  }
+  const rb = t.closest?.("[data-tboard-remove]");
+  if (rb && teamOpen) {
+    if (!rb.dataset.armed) { rb.dataset.armed = "1"; rb.textContent = "Click again to remove"; return; }
+    try { await api("/api/team/board/remove", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, boardId: rb.dataset.tboardRemove }) }); await openTeam(teamOpen.team.id); render(); } catch (error) { showToast(error.message); }
+    return;
+  }
+  if (t.closest?.("[data-copy-invite]") && lastInvite && teamOpen) {
+    const m = inviteMail(lastInvite.added, lastInvite.tpl, teamOpen.team.name);
+    try { await navigator.clipboard.writeText(`Subject: ${m.subject}\n\n${m.body}`); showToast("Invitation copied."); } catch { showToast("Couldn’t copy automatically. Select the text and copy it."); }
+    return;
+  }
+  if (t.closest?.("[data-invite-dismiss]")) { lastInvite = null; render(); return; }
+  const accept = t.closest?.("[data-assign-accept]");
+  if (accept) {
+    accept.disabled = true;
+    try {
+      const result = await api("/api/team/accept", { method: "POST", body: JSON.stringify({ teamId: accept.dataset.assignAccept, share: document.querySelector("#assignShare")?.checked !== false }) });
+      state = result.state; myTeams = result.myTeams; assignments = result.assignments; normalize();
+      view = "framework"; screen = "overview"; replaceNextNavigation = false; showToast("Your board is ready."); render(); window.scrollTo({ top: 0 });
+    } catch (error) { accept.disabled = false; showToast(error.message); }
+    return;
+  }
+  if (t.closest?.("[data-assign-later]")) { assignments = []; render(); }
+});
+document.addEventListener("submit", async event => {
+  const form = event.target;
+  if (form.id === "teamCreateForm") {
+    event.preventDefault();
+    try { const r = await api("/api/team/create", { method: "POST", body: JSON.stringify({ name: new FormData(form).get("name") }) }); await loadTeams(); await openTeam(r.id, "boards"); showToast("Team created. Add a board, then invite people."); render(); } catch (error) { showToast(error.message); }
+  } else if (form.id === "teamBoardForm" && teamOpen) {
+    event.preventDefault();
+    const b = state.boards.find(x => x.id === new FormData(form).get("boardId"));
+    if (!b) return;
+    try { await api("/api/team/board/add", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, board: b }) }); await openTeam(teamOpen.team.id); showToast("Board added to the team."); render(); } catch (error) { showToast(error.message); }
+  } else if (form.id === "inviteForm" && teamOpen) {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    try {
+      const r = await api("/api/team/invite", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, people: data.people, templateId: data.templateId }) });
+      const tpl = teamOpen.templates.find(x => x.id === data.templateId)?.role || "";
+      lastInvite = r.added.length || r.skipped.length ? { teamId: teamOpen.team.id, added: r.added, skipped: r.skipped, tpl } : null;
+      if (lastInvite && !lastInvite.added.length) { showToast("No one was added. See the reasons below."); }
+      await openTeam(teamOpen.team.id); render();
+    } catch (error) { showToast(error.message); }
+  } else if (form.id === "licGrantForm") {
+    event.preventDefault();
+    const f = new FormData(form);
+    if (await adminDo("/api/admin/licence", { email: f.get("email"), team: f.has("team"), recruit: f.has("recruit") }, "Licence saved.")) await adminRefresh("licences");
+  }
+});
+document.addEventListener("change", async event => {
+  const el = event.target;
+  if (el.dataset?.assignMember !== undefined && teamOpen) {
+    try { await api("/api/team/assign", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, email: el.dataset.assignMember, templateId: el.value }) }); await openTeam(teamOpen.team.id); showToast("Board assigned. They’ll be taken to it next time they open Hive."); render(); } catch (error) { showToast(error.message); }
+  } else if (el.id === "teamViewTpl") { teamTpl = el.value; render(); }
+  else if (el.dataset?.mySharee !== undefined || el.dataset?.myShare !== undefined) {
+    try { await api("/api/team/share", { method: "POST", body: JSON.stringify({ teamId: el.dataset.myShare, share: el.checked }) }); const mt = myTeams.find(x => x.teamId === el.dataset.myShare); if (mt) mt.share = el.checked; showToast(el.checked ? "Sharing your scores." : "Stopped sharing. Your earlier shared scores were removed."); } catch (error) { el.checked = !el.checked; showToast(error.message); }
+  } else if (el.dataset?.lic) {
+    const email = el.dataset.licEmail;
+    const row = [...document.querySelectorAll("[data-lic-email]")].filter(x => x.dataset.licEmail === email);
+    const has = k => row.find(x => x.dataset.lic === k)?.checked;
+    await adminDo("/api/admin/licence", { email, team: !!has("team"), recruit: !!has("recruit") }, "Licence updated.");
+  }
+});
+
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
-  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; normalize(); await applyLocation(); render();
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; features = result.features || {}; assignments = result.assignments || []; myTeams = result.myTeams || []; normalize(); await applyLocation(); render();
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }

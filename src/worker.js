@@ -38,7 +38,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const uid = () => crypto.randomUUID();
 const STATIC_TYPES = { "/": "text/html; charset=utf-8", "/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/styles.css": "text/css; charset=utf-8", "/favicon.svg": "image/svg+xml" };
 function serveStatic(path) {
-  const normalized = path === "/favicon.ico" ? "/favicon.svg" : path === "/index.html" || /^\/(?:framework|table|skills|assessment|review|public|groups|feed|profile|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
+  const normalized = path === "/favicon.ico" ? "/favicon.svg" : path === "/index.html" || /^\/(?:framework|table|skills|assessment|review|public|groups|feed|team|profile|admin)(?:\/[^/]*)*$/.test(path) ? "/" : path;
   const type = STATIC_TYPES[normalized];
   if (!type) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   return new Response(ASSET_CONTENT[normalized], { headers: {
@@ -135,7 +135,8 @@ function normalizeBoard(input) {
       return { id: base.id, title: base.title.slice(0, 80), description: String(s?.description || "").slice(0, 300), category: String(s?.category || "").slice(0, 40), notes: base.notes };
     })
   } : null;
-  return { id: boardId, role, aiContext, groups: normalizedGroups, loose: looseInput.map(a => normalizeActivity(a, null)), ...(typeof managesInput === "boolean" ? { managesPeople: managesInput } : {}), ...(skills ? { skills } : {}), ...(basedOn ? { basedOn } : {}) };
+  const at = input.assignedTeam && typeof input.assignedTeam === "object" && input.assignedTeam.teamId ? { teamId: String(input.assignedTeam.teamId).slice(0, 60), templateId: String(input.assignedTeam.templateId || "").slice(0, 80), teamName: String(input.assignedTeam.teamName || "").slice(0, 60), managerUsername: String(input.assignedTeam.managerUsername || "").slice(0, 40) } : null;
+  return { id: boardId, role, aiContext, groups: normalizedGroups, ...(at ? { assignedTeam: at } : {}), loose: looseInput.map(a => normalizeActivity(a, null)), ...(typeof managesInput === "boolean" ? { managesPeople: managesInput } : {}), ...(skills ? { skills } : {}), ...(basedOn ? { basedOn } : {}) };
 }
 
 // ---- Executive roles: guaranteed Strategy & Planning, and cleanup of overlapping headers/focus areas ----
@@ -453,7 +454,9 @@ export default {
       if (url.pathname === "/api/state" && request.method === "GET") {
         const state = await store.getUserState(subject, email);
         try { await store.recordVisit(subject, email); } catch (error) { console.error("Visit tracking failed", String(error?.message || "").slice(0, 120)); }
-        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES });
+        let teamInfo = { assignments: [], myTeams: [] };
+        try { teamInfo = await store.teamContext(subject, email, state); } catch (error) { console.error("Team context failed", String(error?.message || "").slice(0, 120)); }
+        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES, features: await store.features(email, admin), assignments: teamInfo.assignments, myTeams: teamInfo.myTeams });
       }
       if (url.pathname === "/api/state" && request.method === "PUT") {
         const text = await request.text();
@@ -686,6 +689,36 @@ export default {
           case "/api/groups/helpful": return json(await store.toggleHelpful(subject, gid, String(p?.postId || "")));
         }
       }
+      if (url.pathname.startsWith("/api/team/")) {
+        const feat = await store.features(email, admin);
+        if (request.method === "GET") {
+          if (!feat.team) return json({ error: "My Team isn't enabled for your account." }, 403);
+          if (url.pathname === "/api/team/list") return json({ teams: await store.teamList(subject) });
+          const teamMatch = url.pathname.match(/^\/api\/team\/([A-Za-z0-9-]{8,60})$/);
+          if (teamMatch) return json(await store.teamGet(subject, teamMatch[1]));
+        } else if (request.method === "POST") {
+          const text = await request.text();
+          if (text.length > 120_000) return json({ error: "That request is too large." }, 413);
+          const p = JSON.parse(text), tid = String(p?.teamId || "").slice(0, 60);
+          if (url.pathname === "/api/team/accept") return json(await store.teamAccept(subject, email, tid, p?.share !== false));
+          if (url.pathname === "/api/team/share") return json(await store.teamShare(subject, email, tid, !!p?.share));
+          if (!feat.team) return json({ error: "My Team isn't enabled for your account." }, 403);
+          switch (url.pathname) {
+            case "/api/team/create": return json(await store.teamCreate(subject, email, p?.name));
+            case "/api/team/delete": return json({ deleted: await store.teamDelete(subject, tid) });
+            case "/api/team/board/add": return json({ added: await store.teamAddBoard(subject, tid, p?.board) });
+            case "/api/team/board/remove": return json({ removed: await store.teamRemoveBoard(subject, tid, String(p?.boardId || "")) });
+            case "/api/team/invite": return json(await store.teamInvite(subject, email, tid, p?.people, String(p?.templateId || "")));
+            case "/api/team/assign": return json({ assigned: await store.teamAssign(subject, tid, String(p?.email || ""), String(p?.templateId || "")) });
+            case "/api/team/member/remove": return json({ removed: await store.teamRemoveMember(subject, tid, String(p?.email || "")) });
+          }
+        }
+      }
+      if (url.pathname === "/api/admin/licences" && request.method === "GET" && admin) return json({ licences: await store.adminListLicences() });
+      if (url.pathname === "/api/admin/licence" && request.method === "POST" && admin) {
+        const p = JSON.parse(await request.text());
+        return json({ saved: await store.adminSetLicence(email, String(p?.email || ""), !!p?.team, !!p?.recruit) });
+      }
       if (url.pathname.startsWith("/api/admin/") && !admin) return json({ error: "Administrator access is required." }, 403);
       if (url.pathname === "/api/admin/usage" && request.method === "GET") return json(await store.adminUsage());
       if (url.pathname === "/api/admin/users" && request.method === "GET") return json({ users: await store.adminListUsers(), countries: COUNTRIES });
@@ -731,6 +764,9 @@ export default {
 };
 
 // ---- Hive Groups: communities of people in similar roles ----
+const emailLower = value => String(value || "").trim().toLowerCase();
+const EMAIL_RE = /^[^\s@,;<>()]{1,64}@[^\s@,;<>()]{1,120}\.[a-z]{2,}$/i;
+const TEAM_MEMBER_CAP = 40;
 const SEED_GROUPS = [
   { id: "sales-revenue", name: "Sales & Revenue", blurb: "Quota, pipeline, deal craft and selling well.", keywords: ["sales", "account executive", "account manager", "bdr", "sdr", "business development", "revenue", "quota", "seller", "solutions engineer", "sales engineer"] },
   { id: "partnerships-channel", name: "Partnerships & Channel", blurb: "Partner managers, alliances and channel: building joint business.", keywords: ["partner", "partners", "partnership", "partnerships", "channel", "alliance", "alliances", "reseller", "distributor", "ecosystem"] },
@@ -815,6 +851,7 @@ export class RoleFrameworkStore extends DurableObject {
     const key = `user:${subject}`;
     const previous = await this.ctx.storage.get(key);
     await this.ctx.storage.put(key, { email, state, createdAt: previous?.createdAt || now, updatedAt: now });
+    try { await this.#syncTeamScores(subject, email, boards); } catch (error) { console.error("Team score sync failed", String(error?.message || "").slice(0, 120)); }
     return state;
   }
 
@@ -1484,6 +1521,250 @@ export class RoleFrameworkStore extends DurableObject {
     await storage.delete(`gdismiss:${subject}`);
   }
 
+  // ---- Licences (My Team and Recruit are paid extras) ----
+  async features(email, isAdminUser) {
+    const lic = (await this.ctx.storage.get(`license:${email}`)) || {};
+    return { team: !!(isAdminUser || lic.team), recruit: !!(isAdminUser || lic.recruit) };
+  }
+
+  async adminListLicences() {
+    const storage = this.ctx.storage, lic = new Map(), rows = new Map();
+    for (const [key, value] of await storage.list({ prefix: "license:" })) lic.set(key.slice(8), value);
+    for (const [key, rec] of await storage.list({ prefix: "user:" })) {
+      const email = emailLower(rec.email);
+      const profile = await storage.get(`profile:${key.slice(5)}`);
+      rows.set(email, { email, username: profile?.username || "", team: !!lic.get(email)?.team, recruit: !!lic.get(email)?.recruit });
+    }
+    for (const [email, value] of lic) if (!rows.has(email)) rows.set(email, { email, username: "", team: !!value.team, recruit: !!value.recruit, notSignedIn: true });
+    return [...rows.values()].sort((a, b) => (b.team + b.recruit) - (a.team + a.recruit) || a.email.localeCompare(b.email));
+  }
+
+  async adminSetLicence(by, email, team, recruit) {
+    const clean = emailLower(email);
+    if (!EMAIL_RE.test(clean)) throw new TypeError("Enter a valid email address.");
+    if (!team && !recruit) await this.ctx.storage.delete(`license:${clean}`);
+    else await this.ctx.storage.put(`license:${clean}`, { team: !!team, recruit: !!recruit, by, at: new Date().toISOString() });
+    return true;
+  }
+
+  // ---- Teams ----
+  async #ownedTeam(subject, id) {
+    const team = await this.ctx.storage.get(`team:${id}`);
+    if (!team || team.managerSubject !== subject) throw new TypeError("That team isn't available.");
+    return team;
+  }
+
+  async teamList(subject) {
+    const out = [];
+    for (const team of (await this.ctx.storage.list({ prefix: "team:" })).values()) {
+      if (team.managerSubject !== subject) continue;
+      const members = (await this.ctx.storage.list({ prefix: `tmember:${team.id}:` })).size;
+      const boards = (await this.ctx.storage.list({ prefix: `tboard:${team.id}:` })).size;
+      out.push({ id: team.id, name: team.name, members, boards, createdAt: team.createdAt });
+    }
+    return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  }
+
+  async teamCreate(subject, email, name) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile first.");
+    const clean = cleanLine(name, 60);
+    if (clean.length < 2) throw new TypeError("Give your team a name.");
+    if (inappropriate(clean)) throw new TypeError("That team name contains wording that isn't appropriate.");
+    if ((await this.teamList(subject)).length >= 5) throw new TypeError("You can manage up to 5 teams.");
+    const id = uid();
+    await this.ctx.storage.put(`team:${id}`, { id, name: clean, managerSubject: subject, managerEmail: email, managerUsername: profile.username, createdAt: new Date().toISOString() });
+    return { id };
+  }
+
+  async teamGet(subject, id) {
+    const team = await this.#ownedTeam(subject, id), storage = this.ctx.storage;
+    const members = [], scores = {};
+    for (const m of (await storage.list({ prefix: `tmember:${id}:` })).values()) {
+      const profile = m.subject ? await storage.get(`profile:${m.subject}`) : null;
+      let sc = null;
+      if (m.share !== false && m.templateId) {
+        const found = await storage.get(`tscore:${id}:${m.email}`);
+        if (found && found.templateId === m.templateId) sc = found;
+      }
+      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
+      if (sc) scores[m.email] = sc.scores;
+    }
+    members.sort((a, b) => a.email.localeCompare(b.email));
+    const templates = [...(await storage.list({ prefix: `tboard:${id}:` })).values()];
+    return { team: { id: team.id, name: team.name }, members, templates, scores };
+  }
+
+  async teamDelete(subject, id) {
+    await this.#ownedTeam(subject, id);
+    await this.#wipeTeam(id);
+    return true;
+  }
+
+  async #wipeTeam(id) {
+    const storage = this.ctx.storage;
+    for (const prefix of [`tmember:${id}:`, `tboard:${id}:`, `tscore:${id}:`]) {
+      const found = await storage.list({ prefix });
+      if (found.size) await storage.delete([...found.keys()]);
+    }
+    for (const [key] of await storage.list({ prefix: "tinvite:" })) if (key.endsWith(`:${id}`)) await storage.delete(key);
+    await storage.delete(`team:${id}`);
+  }
+
+  async teamAddBoard(subject, id, board) {
+    await this.#ownedTeam(subject, id);
+    const clean = normalizeBoard(board);
+    const blank = items => items.map(a => ({ ...a, notes: {} }));
+    const template = {
+      id: clean.id, teamId: id, role: clean.role, aiContext: "",
+      groups: clean.groups.map(g => ({ ...g, activities: blank(g.activities) })),
+      loose: blank(clean.loose),
+      ...(clean.skills ? { skills: { ...clean.skills, items: blank(clean.skills.items) } } : {}),
+      ...(typeof clean.managesPeople === "boolean" ? { managesPeople: clean.managesPeople } : {}),
+      addedAt: new Date().toISOString()
+    };
+    const existing = await this.ctx.storage.list({ prefix: `tboard:${id}:` });
+    if (existing.size >= 12) throw new TypeError("A team can have up to 12 boards.");
+    if (existing.has(`tboard:${id}:${template.id}`)) throw new TypeError("That board is already in this team. Duplicate it first if you want a second version.");
+    await this.ctx.storage.put(`tboard:${id}:${template.id}`, template);
+    return true;
+  }
+
+  async teamRemoveBoard(subject, id, boardId) {
+    await this.#ownedTeam(subject, id);
+    await this.ctx.storage.delete(`tboard:${id}:${boardId}`);
+    for (const [key, m] of await this.ctx.storage.list({ prefix: `tmember:${id}:` })) {
+      if (m.templateId === boardId) { m.templateId = ""; await this.ctx.storage.put(key, m); }
+    }
+    return true;
+  }
+
+  async teamInvite(subject, managerEmail, id, text, templateId) {
+    await this.#ownedTeam(subject, id);
+    const storage = this.ctx.storage;
+    if (templateId && !await storage.get(`tboard:${id}:${templateId}`)) throw new TypeError("That board is no longer in the team.");
+    const domain = managerEmail.split("@")[1];
+    const lines = String(text || "").split(/[\n;]+/).map(l => l.trim()).filter(Boolean).slice(0, 60);
+    if (!lines.length) throw new TypeError("Enter at least one email address.");
+    let count = (await storage.list({ prefix: `tmember:${id}:` })).size;
+    const added = [], skipped = [], now = new Date().toISOString();
+    for (const line of lines) {
+      const match = line.match(/^<?([^\s,<>]+@[^\s,<>]+)>?\s*[,\s]?\s*(.*)$/);
+      const email = emailLower(match?.[1]);
+      const name = cleanLine(match?.[2], 80);
+      if (!EMAIL_RE.test(email)) { skipped.push({ email: line.slice(0, 80), reason: "Not a valid email address" }); continue; }
+      if (email.split("@")[1] !== domain) { skipped.push({ email, reason: `Only @${domain} addresses can be invited` }); continue; }
+      if (email === managerEmail) { skipped.push({ email, reason: "That's you" }); continue; }
+      if (name && inappropriate(name)) { skipped.push({ email, reason: "The name isn't appropriate" }); continue; }
+      const key = `tmember:${id}:${email}`, existing = await storage.get(key);
+      if (existing) {
+        if (templateId) { existing.templateId = templateId; await storage.put(key, existing); added.push(email); } else skipped.push({ email, reason: "Already in the team" });
+        continue;
+      }
+      if (count >= TEAM_MEMBER_CAP) { skipped.push({ email, reason: `Teams are limited to ${TEAM_MEMBER_CAP} people` }); continue; }
+      await storage.put(key, { email, name, status: "invited", templateId: templateId || "", accepted: [], share: true, invitedAt: now });
+      await storage.put(`tinvite:${email}:${id}`, 1);
+      count++; added.push(email);
+    }
+    return { added, skipped };
+  }
+
+  async teamAssign(subject, id, email, templateId) {
+    await this.#ownedTeam(subject, id);
+    const key = `tmember:${id}:${emailLower(email)}`, m = await this.ctx.storage.get(key);
+    if (!m) throw new TypeError("That person isn't in the team.");
+    if (templateId && !await this.ctx.storage.get(`tboard:${id}:${templateId}`)) throw new TypeError("That board is no longer in the team.");
+    m.templateId = templateId || "";
+    await this.ctx.storage.put(key, m);
+    return true;
+  }
+
+  async teamRemoveMember(subject, id, email) {
+    await this.#ownedTeam(subject, id);
+    await this.#dropMember(id, emailLower(email));
+    return true;
+  }
+
+  async #dropMember(id, email) {
+    await this.ctx.storage.delete([`tmember:${id}:${email}`, `tinvite:${email}:${id}`, `tscore:${id}:${email}`]);
+  }
+
+  async teamContext(subject, email, state) {
+    const storage = this.ctx.storage, assignments = [], myTeams = [];
+    for (const [key] of await storage.list({ prefix: `tinvite:${email}:` })) {
+      const tid = key.split(":")[2], team = await storage.get(`team:${tid}`), mk = `tmember:${tid}:${email}`, m = await storage.get(mk);
+      if (!team || !m) { await storage.delete(key); continue; }
+      if (m.subject !== subject || m.status !== "joined") { m.subject = subject; m.status = "joined"; m.joinedAt = m.joinedAt || new Date().toISOString(); await storage.put(mk, m); }
+      myTeams.push({ teamId: tid, teamName: team.name, manager: team.managerUsername || "your manager", share: m.share !== false, templateId: m.templateId || "" });
+      if (m.templateId && !(m.accepted || []).includes(m.templateId)) {
+        const tb = await storage.get(`tboard:${tid}:${m.templateId}`);
+        if (tb) assignments.push({ teamId: tid, teamName: team.name, manager: team.managerUsername || "your manager", role: tb.role, groups: tb.groups.map(g => ({ title: g.title, areas: g.activities.map(a => a.title) })), skills: (tb.skills?.items || []).map(s => s.title) });
+      }
+    }
+    return { assignments, myTeams };
+  }
+
+  async teamAccept(subject, email, tid, share) {
+    const storage = this.ctx.storage, mk = `tmember:${tid}:${email}`, m = await storage.get(mk);
+    const team = await storage.get(`team:${tid}`);
+    if (!m || !team || !m.templateId) throw new TypeError("That assignment is no longer available.");
+    const tb = await storage.get(`tboard:${tid}:${m.templateId}`);
+    if (!tb) throw new TypeError("That board is no longer available.");
+    const ukey = `user:${subject}`, record = (await storage.get(ukey)) || { email, state: { version: 1, boards: [] }, createdAt: new Date().toISOString() };
+    const boardId = uid();
+    const board = {
+      id: boardId, role: tb.role, aiContext: "",
+      groups: tb.groups.map(g => ({ id: g.id, title: g.title, activities: g.activities.map(a => ({ id: a.id, title: a.title, group: g.id, notes: {} })) })),
+      loose: (tb.loose || []).map(a => ({ id: a.id, title: a.title, group: null, notes: {} })),
+      ...(tb.skills ? { skills: { ...tb.skills, items: tb.skills.items.map(s => ({ id: s.id, title: s.title, description: s.description, category: s.category, notes: {} })) } } : {}),
+      ...(typeof tb.managesPeople === "boolean" ? { managesPeople: tb.managesPeople } : {}),
+      assignedTeam: { teamId: tid, templateId: m.templateId, teamName: team.name, managerUsername: team.managerUsername || "" }
+    };
+    const boards = [...(record.state?.boards || []), board];
+    record.state = { version: 1, welcomeComplete: true, selectedBoardId: boardId, boards };
+    record.updatedAt = new Date().toISOString();
+    await storage.put(ukey, record);
+    m.accepted = [...new Set([...(m.accepted || []), m.templateId])];
+    m.share = share !== false;
+    await storage.put(mk, m);
+    return { state: record.state, ...(await this.teamContext(subject, email, record.state)) };
+  }
+
+  async teamShare(subject, email, tid, share) {
+    const storage = this.ctx.storage, mk = `tmember:${tid}:${email}`, m = await storage.get(mk);
+    if (!m || m.subject !== subject) throw new TypeError("You aren't part of that team.");
+    m.share = !!share;
+    await storage.put(mk, m);
+    const record = await storage.get(`user:${subject}`);
+    await this.#syncTeamScores(subject, email, record?.state?.boards || []);
+    return { share: m.share };
+  }
+
+  async #syncTeamScores(subject, email, boards) {
+    const storage = this.ctx.storage;
+    for (const b of boards) {
+      const at = b.assignedTeam;
+      if (!at?.teamId) continue;
+      const m = await storage.get(`tmember:${at.teamId}:${email}`), sk = `tscore:${at.teamId}:${email}`;
+      if (!m || m.subject !== subject || !(m.accepted || []).includes(at.templateId)) continue;
+      if (m.share === false) { await storage.delete(sk); continue; }
+      const scores = {};
+      const take = a => { if (/^[1-5]$/.test(String(a?.notes?.score || ""))) scores[a.id] = String(a.notes.score); };
+      for (const g of b.groups) g.activities.forEach(take);
+      b.loose.forEach(take);
+      (b.skills?.items || []).forEach(take);
+      await storage.put(sk, { templateId: at.templateId, scores, updatedAt: new Date().toISOString() });
+    }
+  }
+
+  async #removeFromTeams(subject, email) {
+    const storage = this.ctx.storage;
+    for (const team of (await storage.list({ prefix: "team:" })).values()) {
+      if (team.managerSubject === subject) await this.#wipeTeam(team.id);
+    }
+    if (email) for (const [key] of await storage.list({ prefix: `tinvite:${email}:` })) await this.#dropMember(key.split(":")[2], email);
+  }
+
   async adminDeleteUser(targetSubject) {
     const storage = this.ctx.storage;
     const profile = await this.getProfile(targetSubject);
@@ -1509,6 +1790,7 @@ export class RoleFrameworkStore extends DurableObject {
       }
     }
     await this.#removeFromGroups(targetSubject);
+    await this.#removeFromTeams(targetSubject, emailLower((await storage.get(`user:${targetSubject}`))?.email));
     for (const [key] of await storage.list({ prefix: "login:" })) if (key.endsWith(`:${targetSubject}`)) await storage.delete(key);
     await storage.delete([`user:${targetSubject}`, `profile:${targetSubject}`, `avatar:${targetSubject}`, `activity:${targetSubject}`, `suspended:${targetSubject}`, `generation-limit:${targetSubject}`]);
     if (profile?.username) await storage.delete(`username:${profile.username.toLowerCase()}`);
