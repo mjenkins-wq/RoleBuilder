@@ -1530,12 +1530,14 @@ export class RoleFrameworkStore extends DurableObject {
     const commentRecords = [...(await this.ctx.storage.list({ prefix: `pubcomment:${id}:` })).values()];
     const avatars = new Map();
     for (const owner of new Set([record.ownerSubject, ...commentRecords.map(c => c.ownerSubject)])) avatars.set(owner, (await this.ctx.storage.get(`profile:${owner}`))?.avatarAt || null);
-    const comments = commentRecords.map(c => ({ avatar: avatars.get(c.ownerSubject),
+    const links = new Map();
+    for (const owner of avatars.keys()) { const pr = await this.ctx.storage.get(`profile:${owner}`); links.set(owner, pr?.linkedinPublic === true && pr.linkedin ? pr.linkedin : ""); }
+    const comments = commentRecords.map(c => ({ avatar: avatars.get(c.ownerSubject), linkedin: links.get(c.ownerSubject) || "",
       id: c.id, author: c.author, text: c.text, createdAt: c.createdAt, mine: c.ownerSubject === subject,
       canDelete: c.ownerSubject === subject || record.ownerSubject === subject || isAdminUser
     }));
     const myVote = (await this.ctx.storage.get(`pubvote:${id}:${subject}`)) || 0;
-    return { ...this.#publicView(record, subject), authorAvatar: avatars.get(record.ownerSubject), myVote, comments };
+    return { ...this.#publicView(record, subject), authorAvatar: avatars.get(record.ownerSubject), authorLinkedin: links.get(record.ownerSubject) || "", myVote, comments };
   }
 
   async recordPublicUse(subject, id) {
@@ -1685,7 +1687,7 @@ export class RoleFrameworkStore extends DurableObject {
       if (!check.ok) throw new TypeError(check.reason);
     }
     const now = new Date().toISOString();
-    const profile = { firstNames, surname, country, username, email, linkedin, avatarAt: existing?.avatarAt || null, avatarRemoved: existing?.avatarRemoved || null, createdAt: existing?.createdAt || now, updatedAt: now };
+    const profile = { firstNames, surname, country, username, email, linkedin, linkedinPublic: !!linkedin && input?.linkedinPublic === true, avatarAt: existing?.avatarAt || null, avatarRemoved: existing?.avatarRemoved || null, createdAt: existing?.createdAt || now, updatedAt: now };
     await this.ctx.storage.put(`profile:${subject}`, profile);
     if (!existing) {
       await this.ctx.storage.put(`username:${username.toLowerCase()}`, subject);
@@ -2219,7 +2221,7 @@ export class RoleFrameworkStore extends DurableObject {
         const found = await storage.get(`tscore:${id}:${m.email}`);
         if (found && found.templateId === m.templateId) sc = found;
       }
-      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", linkedin: profile?.linkedin || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), emailedAt: m.emailedAt || null, scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
+      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), emailedAt: m.emailedAt || null, scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
       if (sc) scores[m.email] = sc.scores;
     }
     members.sort((a, b) => a.email.localeCompare(b.email));
@@ -2792,8 +2794,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!found) throw new TypeError("That review isn't available.");
     const m = await this.ctx.storage.get(`treviewm:${tid}:${found.rec.id}`);
     const { memberSubject, ...rest } = found.rec;
-    const prof = memberSubject ? await this.ctx.storage.get(`profile:${memberSubject}`) : null;
-    return { ...rest, linkedin: prof?.linkedin || "", mgr: m?.mgr || {}, mgrSummary: m?.summary || "" };
+    return { ...rest, mgr: m?.mgr || {}, mgrSummary: m?.summary || "" };
   }
 
   async reviewSubmit(subject, email, tid, label, note, origin) {
