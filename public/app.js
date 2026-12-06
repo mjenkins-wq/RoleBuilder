@@ -973,8 +973,9 @@ function skillsView(b) {
 }
 function pubSkills(pb) {
   const items = pb.skills || [];
-  if (!items.length) return "";
-  return `<section class="pub-skills"><h3>Top ${items.length} skills for this role</h3><ol class="skills-list">${items.map((s, i) => `<li class="skill-card"><span class="skill-rank">${i + 1}</span><div class="skill-body"><h3>${esc(s.title)}${s.category ? ` <small class="skill-cat">${esc(s.category)}</small>` : ""}</h3>${s.description ? `<p>${esc(s.description)}</p>` : ""}</div></li>`).join("")}</ol></section>`;
+  const map = pubSkillMap(pb);
+  if (!items.length) return map;
+  return map + `<section class="pub-skills"><h3>Top ${items.length} skills for this role</h3><ol class="skills-list">${items.map((s, i) => `<li class="skill-card"><span class="skill-rank">${i + 1}</span><div class="skill-body"><h3>${esc(s.title)}${s.category ? ` <small class="skill-cat">${esc(s.category)}</small>` : ""}</h3>${s.description ? `<p>${esc(s.description)}</p>` : ""}</div></li>`).join("")}</ol></section>`;
 }
 function secSkills(b) {
   const items = b.skills?.items || [];
@@ -2972,7 +2973,7 @@ async function pdLoad(boardId) {
   pdLoading = true;
   try {
     const r = await api(`/api/periodic?boardId=${encodeURIComponent(boardId)}`);
-    pdCat = r.catalogue; pdRec = r.record || null; pdBoardId = boardId; pdSel = "";
+    pdCat = r.catalogue; pdRec = r.record || null; pdPub = r.published || null; pdBoardId = boardId; pdSel = "";
   } catch (error) { pdBoardId = boardId; pdRec = null; showToast(error.message); }
   pdLoading = false;
   if (view === "periodic") render();
@@ -3009,7 +3010,7 @@ function periodicView(b) {
   const detail = sel ? `<div class="detail pd-detail"><div class="eyebrow">#${sel.n} · ${esc(pdCat.find(c => c.skills.includes(sel)).title)}</div><h3>${esc(sel.name)} <small>${items[sel.id] ? esc(PD_LEVEL[items[sel.id].level]) : "Not needed for this role"}</small></h3>${items[sel.id]?.why ? `<p>${esc(items[sel.id].why)}</p>` : items[sel.id]?.mine ? `<p class="hint">You added this skill.</p>` : `<p class="hint">Click the tile to add it to this role.</p>`}</div>` : `<p class="hint">Click any tile to see why it is, or isn't, needed.</p>`;
   const ranked = all.filter(s => items[s.id]).sort((a, b) => items[b.id].level - items[a.id].level || a.n - b.n);
   const list = ranked.map(s => `<li><span class="pt-mini c${pdCat.findIndex(c => c.skills.includes(s)) + 1}">${esc(s.symbol)}</span><div><b>${esc(s.name)}</b> <small>${PD_LEVEL[items[s.id].level]}</small>${items[s.id].why ? `<br><small>${esc(items[s.id].why)}</small>` : ""}</div></li>`).join("");
-  return `${head}${pdSummary()}<label class="check"><input type="checkbox" data-pd-only ${pdOnly ? "checked" : ""}> Show only the skills this role needs</label><p class="hint">Click a tile to add or change a skill: once for ● helpful, again for ●● important, again for ●●● core, and once more to remove it. Changes save automatically.</p>${pdGrid(false)}${detail}<details class="detail"><summary>All ${ranked.length} skills, ranked</summary><ul class="pd-list">${list}</ul></details><div class="actions"><button type="button" class="btn" data-pd-print>Print / save as PDF</button><button type="button" class="btn" data-view="skillstable">Compare with the community skills table</button></div><p class="hint">Mapped ${esc(new Date(pdRec.generatedAt).toLocaleDateString())}${pdRec.by ? " · " + esc(pdRec.by) : ""}. This is an AI estimate from your headers and focus areas, so re-map after you change the board.</p>`;
+  return `${head}${pdSummary()}<label class="check"><input type="checkbox" data-pd-only ${pdOnly ? "checked" : ""}> Show only the skills this role needs</label><p class="hint">Click a tile to add or change a skill: once for ● helpful, again for ●● important, again for ●●● core, and once more to remove it. Changes save automatically.</p>${pdGrid(false)}${detail}${pdCommunityPanel()}<details class="detail"><summary>All ${ranked.length} skills, ranked</summary><ul class="pd-list">${list}</ul></details><div class="actions"><button type="button" class="btn" data-pd-print>Print / save as PDF</button><button type="button" class="btn" data-view="skillstable">Compare with the community skills table</button></div><p class="hint">Mapped ${esc(new Date(pdRec.generatedAt).toLocaleDateString())}${pdRec.by ? " · " + esc(pdRec.by) : ""}. This is an AI estimate from your headers and focus areas, so re-map after you change the board.</p>`;
 }
 function pdPrint() {
   const b = board();
@@ -3123,6 +3124,47 @@ function pdCycle(id) {
   render();
   pdQueueSave();
 }
+
+var pdPub = null, pdCatLoading = false;
+function pdCommunityPanel() {
+  const p = pdPub;
+  if (!p) return "";
+  if (!p.shared) return `<div class="detail pd-pub"><h3>Community</h3><p>This board isn't shared with the community yet. Share it first (Framework map, then Share), then come back here to publish its skills table.</p><div class="actions"><button type="button" class="btn small" data-view="framework">Go to the Framework map</button></div></div>`;
+  const mine = pdRec?.items || {}, lv = p.levels;
+  const same = lv && Object.keys(mine).length === Object.keys(lv).length && Object.keys(mine).every(k => lv[k] === mine[k].level);
+  const empty = !Object.keys(mine).length;
+  let text, buttons;
+  if (!lv) { text = "Your shared board doesn't show a skills table yet. Publish it so others can see the skills this role needs and so it counts in the community table."; buttons = `<button type="button" class="btn primary" data-pd-publish ${empty ? "disabled" : ""}>Publish skills table</button>`; }
+  else if (same) { text = `Your published skills table is up to date${p.at ? " (published " + esc(new Date(p.at).toLocaleDateString()) + ")" : ""}. It's shown on your public board and counted in the community table.`; buttons = `<button type="button" class="btn" data-pd-unpublish>Remove from community</button>`; }
+  else { text = "You've changed the table since you published it. The community still sees the older version."; buttons = `<button type="button" class="btn primary" data-pd-publish ${empty ? "disabled" : ""}>Update published skills</button><button type="button" class="btn" data-pd-unpublish>Remove from community</button>`; }
+  return `<div class="detail pd-pub"><h3>Community</h3><p>${text}</p><div class="actions">${buttons}</div></div>`;
+}
+function pubSkillMap(pb) {
+  if (!pb.skillMap) return "";
+  if (!pdCat) {
+    if (!pdCatLoading) { pdCatLoading = true; api("/api/periodic?boardId=-").then(r => { pdCat = r.catalogue; }).catch(() => {}).finally(() => { pdCatLoading = false; if (view === "public") render(); }); }
+    return `<div class="empty">Loading the skills table…</div>`;
+  }
+  const lv = pb.skillMap, n = Object.keys(lv).length, core = Object.values(lv).filter(x => x === 3).length;
+  const grid = `<div class="pt-wrap"><div class="pt-grid">${pdCat.map((c, ci) => `<div class="pt-col"><div class="pt-head c${ci + 1}">${esc(c.title)}</div>${c.skills.map(s => { const l = lv[s.id] || 0; return `<span class="pt c${ci + 1} ${l ? "on l" + l : "off"}" title="${esc(s.name)}${l ? " · " + PD_LEVEL[l] : ""}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${l ? "●".repeat(l) : ""}</span></span>`; }).join("")}</div>`).join("")}</div></div>`;
+  return `<section class="pub-skills"><h3>Skills this role needs</h3><p class="hint"><b>${n} of ${pdCat.reduce((t, c) => t + c.skills.length, 0)} skills</b>, ${core} of them core. ●●● core, ●● important, ● helpful.</p>${grid}</section>`;
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const pub = t.closest?.("[data-pd-publish]"), unpub = t.closest?.("[data-pd-unpublish]");
+  if (!pub && !unpub) return;
+  const b = board(); if (!b) return;
+  try {
+    if (pub) {
+      clearTimeout(pdSaveTimer);
+      await api("/api/periodic/save", { method: "POST", body: JSON.stringify({ boardId: b.id, items: pdRec?.items || {} }) });
+    }
+    const r = await api("/api/periodic/publish", { method: "POST", body: JSON.stringify({ boardId: b.id, remove: !!unpub }) });
+    pdPub = r.published;
+    showToast(unpub ? "Removed from the community." : "Skills table published to your public board.");
+    render();
+  } catch (error) { showToast(error.message); }
+});
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {

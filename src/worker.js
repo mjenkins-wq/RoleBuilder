@@ -749,7 +749,11 @@ export default {
       }
       if (url.pathname.startsWith("/api/periodic")) {
         if (request.method === "GET" && url.pathname === "/api/periodic/community") return json({ catalogue: SKILL_TABLE, ...(await store.periodicCommunity()) });
-        if (request.method === "GET") return json({ catalogue: SKILL_TABLE, record: await store.periodicGet(subject, url.searchParams.get("boardId") || "") });
+        if (request.method === "GET") return json({ catalogue: SKILL_TABLE, record: await store.periodicGet(subject, url.searchParams.get("boardId") || ""), published: await store.periodicPublishedInfo(subject, url.searchParams.get("boardId") || "") });
+        if (request.method === "POST" && url.pathname === "/api/periodic/publish") {
+          const p = JSON.parse(await request.text());
+          return json({ published: await store.periodicPublish(subject, String(p?.boardId || ""), !!p?.remove) });
+        }
         if (request.method === "POST" && url.pathname === "/api/periodic/save") {
           const text = await request.text();
           if (text.length > 20_000) return json({ error: "That request is too large." }, 413);
@@ -1543,7 +1547,7 @@ export class RoleFrameworkStore extends DurableObject {
       canDelete: c.ownerSubject === subject || record.ownerSubject === subject || isAdminUser
     }));
     const myVote = (await this.ctx.storage.get(`pubvote:${id}:${subject}`)) || 0;
-    return { ...this.#publicView(record, subject), authorAvatar: avatars.get(record.ownerSubject), authorLinkedin: links.get(record.ownerSubject) || "", myVote, comments };
+    return { ...this.#publicView(record, subject), authorAvatar: avatars.get(record.ownerSubject), authorLinkedin: links.get(record.ownerSubject) || "", skillMap: record.skillMap?.levels || null, myVote, comments };
   }
 
   async recordPublicUse(subject, id) {
@@ -1590,7 +1594,7 @@ export class RoleFrameworkStore extends DurableObject {
     const record = {
       id: existing?.id || uid(), ownerSubject: subject, boardId, author: profile.username,
       role: String(b.role || "Untitled role").slice(0, 160), category: sameCategory?.category || name, groups, skills,
-      basedOn: b.basedOn || null, views: existing?.views || 0, uses: existing?.uses || 0,
+      basedOn: b.basedOn || null, skillMap: existing?.skillMap || null, views: existing?.views || 0, uses: existing?.uses || 0,
       publishedAt: existing?.publishedAt || now, updatedAt: now
     };
     await this.ctx.storage.put(`public:${record.id}`, record);
@@ -2888,10 +2892,10 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const storage = this.ctx.storage, boards = [], counts = {};
     const records = [...(await storage.list({ prefix: "public:" })).values()];
     for (const rec of records) {
-      const p = await storage.get(`periodic:${rec.ownerSubject}:${rec.boardId}`);
-      if (!p?.items || boards.length >= 300) continue;
+      if (!rec.skillMap?.levels || boards.length >= 300) continue;
       const levels = {};
-      for (const [id, v] of Object.entries(p.items)) {
+      for (const [id, lvl] of Object.entries(rec.skillMap.levels)) {
+        const v = { level: lvl };
         if (!SKILL_IDS.has(id)) continue;
         levels[id] = v.level;
         counts[id] = counts[id] || { n: 0, core: 0 };
@@ -2901,6 +2905,34 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     }
     boards.sort((x, y) => x.role.localeCompare(y.role));
     return { boards, counts, totalPublic: records.length };
+  }
+
+  async #publicOf(subject, boardId) {
+    for (const [key, rec] of await this.ctx.storage.list({ prefix: "public:" })) if (rec.ownerSubject === subject && rec.boardId === boardId) return { key, rec };
+    return null;
+  }
+
+  async periodicPublishedInfo(subject, boardId) {
+    const id = String(boardId || "").slice(0, 80);
+    const found = id ? await this.#publicOf(subject, id) : null;
+    if (!found) return { shared: false };
+    return { shared: true, publicId: found.rec.id, levels: found.rec.skillMap?.levels || null, at: found.rec.skillMap?.updatedAt || null };
+  }
+
+  async periodicPublish(subject, boardId, remove) {
+    const id = String(boardId || "").slice(0, 80);
+    const found = await this.#publicOf(subject, id);
+    if (!found) throw new TypeError("Share this board with the community first, then publish its skills table.");
+    if (remove) delete found.rec.skillMap;
+    else {
+      const p = await this.ctx.storage.get(`periodic:${subject}:${id}`);
+      const levels = {};
+      for (const [sid, v] of Object.entries(p?.items || {})) if (SKILL_IDS.has(sid) && v.level >= 1 && v.level <= 3) levels[sid] = v.level;
+      if (!Object.keys(levels).length) throw new TypeError("Add some skills to the table before publishing it.");
+      found.rec.skillMap = { levels, updatedAt: new Date().toISOString() };
+    }
+    await this.ctx.storage.put(found.key, found.rec);
+    return this.periodicPublishedInfo(subject, id);
   }
 
   async periodicSave(subject, boardId, input) {
