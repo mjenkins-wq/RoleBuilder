@@ -43,7 +43,7 @@ function showToast(message) {
 }
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
-  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["assessment", "Self-assessment"], ["review", "Review"]];
+  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["periodic", "Skills table"], ["assessment", "Self-assessment"], ["review", "Review"]];
   if (features?.cfReport) items.push(["cloudflare", "Cloudflare review"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
@@ -55,7 +55,7 @@ function brandBar() {
   return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
 }
 function hubTabs() {
-  const items = [["public", "Public boards"], ["groups", "Hive Groups"], ["feed", "Latest activity"]];
+  const items = [["public", "Public boards"], ["groups", "Hive Groups"], ["skillstable", "Skills table"], ["feed", "Latest activity"]];
   return `<nav class="tabs" aria-label="Community">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
 function header() {
@@ -201,8 +201,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "public", "groups", "feed", "team", "recruit", "company", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", public: "Public boards", team: "My Team", recruit: "Recruit", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "recruit", "company", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -243,6 +243,7 @@ async function applyLocation() {
   if (view === "public") { await loadPublic(); if (parts[1]) await openPublic(parts[1]); }
   if (view === "groups") { groupOpen = postOpen = null; await loadGroups(); if (parts[1]) { await openGroup(parts[1]); if (groupOpen && parts[2]) await openPost(parts[1], parts[2]); } }
   if (view === "feed") await loadFeed();
+  if (view === "skillstable") await loadSkillsCommunity();
   if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); if (features.recruit && parts[1]) await openRPlan(parts[1], parts[2]); }
   if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) await openTeam(parts[1], parts[2]); }
   if (view === "company" && company?.canEdit) await loadCompany();
@@ -281,16 +282,16 @@ function render() {
     syncUrl();
     return;
   }
-  if (["public", "groups", "feed"].includes(view)) {
-    root.innerHTML = `${brandBar()}${hubHeader()}${hubTabs()}${view === "public" ? publicView() : view === "groups" ? groupsView() : feedView()}<p class="foot">Community pages show usernames and the public boards people choose to share. Your scores and reflections stay private.</p>`;
+  if (["public", "groups", "feed", "skillstable"].includes(view)) {
+    root.innerHTML = `${brandBar()}${hubHeader()}${hubTabs()}${view === "public" ? publicView() : view === "groups" ? groupsView() : view === "skillstable" ? skillsCommunityView() : feedView()}<p class="foot">Community pages show usernames and the public boards people choose to share. Your scores and reflections stay private.</p>`;
     bind();
     syncUrl();
     return;
   }
   const b = board();
-  if (["framework", "table", "skills", "assessment", "review", "cloudflare"].includes(view)) lastPersonalView = view;
-  const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare"].includes(view);
-  root.innerHTML = `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  if (["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic"].includes(view)) lastPersonalView = view;
+  const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare", "periodic"].includes(view);
+  root.innerHTML = `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : view === "periodic" ? periodicView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -357,6 +358,7 @@ async function bind() {
     if (view === "public") await loadPublic();
     if (view === "groups") await loadGroups();
     if (view === "feed") await loadFeed();
+    if (view === "skillstable") await loadSkillsCommunity();
     if (view === "admin" && viewer.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
     render();
   }));
@@ -1494,7 +1496,7 @@ function feedView() {
   return `<section><div class="section-head"><div><h2>Latest activity</h2><p>Recent comments on public boards and new discussions in Hive Groups.</p></div></div>${rows || `<div class="empty">Nothing here yet. Comment on a public board or start a discussion in a group.</div>`}</section>`;
 }
 function currentSection() {
-  if (["public", "groups", "feed"].includes(view)) return "community";
+  if (["public", "groups", "feed", "skillstable"].includes(view)) return "community";
   if (view === "team") return "team";
   if (view === "recruit") return "recruit";
   if (view === "company") return "company";
@@ -1506,6 +1508,7 @@ async function loadViewData() {
   if (view === "public") await loadPublic();
   else if (view === "groups") await loadGroups();
   else if (view === "feed") await loadFeed();
+  else if (view === "skillstable") await loadSkillsCommunity();
   else if (view === "team") { teamOpen = null; await loadTeams(); }
   else if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); }
   else if (view === "company") { if (company?.canEdit) await loadCompany(); }
@@ -2740,6 +2743,7 @@ var HP_KINDS = [
   [/^\/api\/generate-board/, "board", "Building your honeycomb", ["Surveying the meadow for your role…", "Gathering nectar from job descriptions…", "Sorting competencies into cells…", "Colouring each hexagon…", "Checking nothing overlaps in the comb…", "Adding the finishing wax…"]],
   [/^\/api\/generate-skills/, "skills", "Finding your top skills", ["Listening to the buzz around your role…", "Picking out the soft skills that cut across everything…", "Calibrating for your seniority…", "Polishing the ten best…"]],
   [/^\/api\/cf-report\/generate/, "cf", "Drafting your Cloudflare answers", ["Reading your self-assessment cell by cell…", "Matching your evidence to the Cloudflare Capabilities…", "Mapping your role to the right level…", "Drafting question 1: your overall impact…", "Drafting question 2: your key strengths…", "Drafting question 3: where you can grow…", "Drafting question 4: the things worth shouting about…", "Checking every claim comes from your own notes…", "Smoothing out the wax…"]],
+  [/^\/api\/periodic\/generate/, "periodic", "Mapping the skills", ["Laying out the periodic table…", "Reading every header and focus area…", "Working out which skills the role really needs…", "Weighing core against nice-to-have…", "Lighting up the tiles…"]],
   [/^\/api\/recruit\/generate/, "recruit", "Writing interview questions", ["Briefing the hive on the role…", "Matching questions to competencies…", "Adding a few follow-up probes…", "Balancing the interview so no cell is left empty…"]]
 ];
 var HP_JOKES = ["Why do bees have sticky hair? They use honeycombs.", "Working like a busy bee. Please do not disturb the queen.", "Bee-lieve in yourself. We do.", "Our best ideas are un-bee-lievable.", "This won't take long. It's just a bee-t.", "Honey, we're almost there…", "What do you call a bee that can't make up its mind? A maybe.", "Don't worry, no bees were stung in the making of this answer.", "Pollinating ideas…", "Waggle dancing the details to the rest of the hive…", "Keeping the hive at a steady 35 °C…", "A single bee makes about a twelfth of a teaspoon of honey in its life. We're quicker."];
@@ -2958,6 +2962,137 @@ document.addEventListener("submit", async event => {
     showToast(r.emailed ? "Submitted. Your manager has been emailed." : `Submitted. ${r.emailNote || "Your manager was not emailed."}`);
     await loadReviewsMine(); render();
   } catch (error) { showToast(error.message); btn.disabled = false; btn.textContent = "Submit for review"; }
+});
+
+// ---- Skills periodic table: every core skill as a tile, lit up for what the role needs ----
+var pdRec = null, pdCat = null, pdBoardId = null, pdLoading = false, pdBusy = false, pdSel = "", pdOnly = false;
+var PD_LEVEL = ["", "Helpful", "Important", "Core"];
+async function pdLoad(boardId) {
+  if (pdLoading) return;
+  pdLoading = true;
+  try {
+    const r = await api(`/api/periodic?boardId=${encodeURIComponent(boardId)}`);
+    pdCat = r.catalogue; pdRec = r.record || null; pdBoardId = boardId; pdSel = "";
+  } catch (error) { pdBoardId = boardId; pdRec = null; showToast(error.message); }
+  pdLoading = false;
+  if (view === "periodic") render();
+}
+function pdStats() {
+  const items = pdRec?.items || {};
+  const all = pdCat.flatMap(c => c.skills);
+  const have = all.filter(s => items[s.id]);
+  return { total: all.length, have: have.length, core: have.filter(s => items[s.id].level === 3).length, important: have.filter(s => items[s.id].level === 2).length, helpful: have.filter(s => items[s.id].level === 1).length };
+}
+function pdGrid(readonly) {
+  const items = pdRec?.items || {};
+  return `<div class="pt-wrap"><div class="pt-grid">${pdCat.map((c, ci) => {
+    const tiles = c.skills.filter(s => !pdOnly || items[s.id] || readonly).map(s => {
+      const lv = items[s.id]?.level || 0;
+      return `<button type="button" class="pt c${ci + 1} ${lv ? "on l" + lv : "off"} ${pdSel === s.id ? "sel" : ""}" ${readonly ? "" : `data-pd-sel="${esc(s.id)}"`} title="${esc(s.name)}${lv ? " · " + PD_LEVEL[lv] : ""}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${lv ? "●".repeat(lv) : ""}</span></button>`;
+    }).join("");
+    return `<div class="pt-col"><div class="pt-head c${ci + 1}">${esc(c.title)}</div>${tiles}</div>`;
+  }).join("")}</div></div>`;
+}
+function pdSummary() {
+  const s = pdStats(), items = pdRec.items;
+  const cats = pdCat.map((c, ci) => { const n = c.skills.filter(x => items[x.id]).length; return `<div class="pd-cat"><span class="pd-dot c${ci + 1}"></span><span>${esc(c.title)}</span><b>${n}/${c.skills.length}</b></div>`; }).join("");
+  return `<div class="pd-sum"><div class="pd-big"><b>${s.have}</b><span>of ${s.total} skills</span></div><div class="pd-split"><span><b>${s.core}</b> core</span><span><b>${s.important}</b> important</span><span><b>${s.helpful}</b> helpful</span></div></div><div class="pd-cats">${cats}</div>`;
+}
+function periodicView(b) {
+  if (pdBoardId !== b.id && !pdLoading) pdLoad(b.id);
+  const label = pdBusy ? "Mapping the skills…" : pdRec ? "↻ Re-map this role" : "✨ Map the skills for this role";
+  const head = `<div class="section-head"><div><div class="eyebrow">Skills periodic table</div><h2>How many skills does this role need?</h2><p>Every core skill sits in one table, grouped by family. Hive reads <b>${esc(b.role)}</b> and lights up the skills it genuinely requires: <b>core</b> (●●●), <b>important</b> (●●) and <b>helpful</b> (●).</p></div><div class="actions"><button type="button" class="btn ${pdRec ? "" : "primary"}" data-pd-generate ${pdBusy ? "disabled" : ""}>${label}</button></div></div>`;
+  if (!pdCat) return head + `<div class="empty">Loading…</div>`;
+  if (!pdRec) return head + `<div class="empty"><h2>Not mapped yet</h2><p>Click “Map the skills for this role” and Hive will build the table from your headers and focus areas.</p></div>${pdGrid(true)}`;
+  const items = pdRec.items, all = pdCat.flatMap(c => c.skills);
+  const sel = all.find(s => s.id === pdSel);
+  const detail = sel ? `<div class="detail pd-detail"><div class="eyebrow">#${sel.n} · ${esc(pdCat.find(c => c.skills.includes(sel)).title)}</div><h3>${esc(sel.name)} <small>${items[sel.id] ? esc(PD_LEVEL[items[sel.id].level]) : "Not needed for this role"}</small></h3>${items[sel.id]?.why ? `<p>${esc(items[sel.id].why)}</p>` : `<p class="hint">Hive didn't find a focus area on this board that depends on this skill.</p>`}</div>` : `<p class="hint">Click any tile to see why it is, or isn't, needed.</p>`;
+  const ranked = all.filter(s => items[s.id]).sort((a, b) => items[b.id].level - items[a.id].level || a.n - b.n);
+  const list = ranked.map(s => `<li><span class="pt-mini c${pdCat.findIndex(c => c.skills.includes(s)) + 1}">${esc(s.symbol)}</span><div><b>${esc(s.name)}</b> <small>${PD_LEVEL[items[s.id].level]}</small>${items[s.id].why ? `<br><small>${esc(items[s.id].why)}</small>` : ""}</div></li>`).join("");
+  return `${head}${pdSummary()}<label class="check"><input type="checkbox" data-pd-only ${pdOnly ? "checked" : ""}> Show only the skills this role needs</label>${pdGrid(false)}${detail}<details class="detail"><summary>All ${ranked.length} skills, ranked</summary><ul class="pd-list">${list}</ul></details><div class="actions"><button type="button" class="btn" data-pd-print>Print / save as PDF</button><button type="button" class="btn" data-view="skillstable">Compare with the community skills table</button></div><p class="hint">Mapped ${esc(new Date(pdRec.generatedAt).toLocaleDateString())}${pdRec.by ? " · " + esc(pdRec.by) : ""}. This is an AI estimate from your headers and focus areas, so re-map after you change the board.</p>`;
+}
+function pdPrint() {
+  const b = board();
+  if (!b || !pdRec || !pdCat) return;
+  const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const head = `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div>${company ? `<div class="pr-co">${company.logoAt ? `<img src="${esc(coLogoUrl(company))}" alt="">` : ""}<b>${esc(company.name)}</b></div>` : ""}</div><div class="pr-eyebrow">Skills periodic table</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)}</p></header>`;
+  const items = pdRec.items, all = pdCat.flatMap(c => c.skills), s = pdStats();
+  const keep = pdSel, onlyKeep = pdOnly; pdSel = ""; pdOnly = false;
+  const grid = pdGrid(true); pdSel = keep; pdOnly = onlyKeep;
+  const ranked = all.filter(x => items[x.id]).sort((a, c) => items[c.id].level - items[a.id].level || a.n - c.n);
+  const html = `<section class="pr-sec pr-first pr-wide">${head}<p><b>${s.have} of ${s.total} skills</b> are needed in this role: ${s.core} core, ${s.important} important and ${s.helpful} helpful.</p>${grid}</section><section class="pr-sec"><h3 class="pr-group">Skills this role needs</h3>${ranked.map(x => `<p class="pr-note"><b>${esc(x.name)}</b> (${PD_LEVEL[items[x.id].level]})${items[x.id].why ? ` — ${esc(items[x.id].why)}` : ""}</p>`).join("")}</section>`;
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = `${b.role} - Skills periodic table`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  showToast("In the print window, choose “Save as PDF”.");
+  setTimeout(() => window.print(), 300);
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const sel = t.closest?.("[data-pd-sel]");
+  if (sel) { pdSel = pdSel === sel.dataset.pdSel ? "" : sel.dataset.pdSel; render(); return; }
+  if (t.closest?.("[data-pd-print]")) { pdPrint(); return; }
+  if (t.closest?.("[data-pd-generate]")) {
+    const b = board(); if (!b || pdBusy) return;
+    pdBusy = true; render();
+    try { pdRec = (await api("/api/periodic/generate", { method: "POST", body: JSON.stringify({ boardId: b.id }) })).record; pdBoardId = b.id; pdSel = ""; showToast("Skills table ready."); }
+    catch (error) { showToast(error.message); }
+    pdBusy = false; render();
+  }
+});
+document.addEventListener("change", event => {
+  if (event.target.dataset?.pdOnly !== undefined) { pdOnly = event.target.checked; render(); }
+});
+
+// ---- Community skills table: the whole catalogue, heat-mapped across shared roles ----
+var scData = null, scRole = "", scSel = "", scLoading = false;
+async function loadSkillsCommunity() {
+  scLoading = true;
+  try { scData = await api("/api/periodic/community"); if (!pdCat) pdCat = scData.catalogue; } catch (error) { showToast(error.message); scData = scData || { catalogue: [], boards: [], counts: {}, totalPublic: 0 }; }
+  scLoading = false;
+}
+function scHeat(share) { return share >= 0.6 ? 4 : share >= 0.4 ? 3 : share >= 0.2 ? 2 : share > 0 ? 1 : 0; }
+function skillsCommunityView() {
+  if (!scData) { if (!scLoading) loadSkillsCommunity().then(() => { if (view === "skillstable") render(); }); return `<div class="empty">Loading the skills table…</div>`; }
+  const cat = scData.catalogue, boards = scData.boards, mapped = boards.length;
+  const role = boards.find(x => x.id === scRole);
+  const all = cat.flatMap(c => c.skills);
+  const picker = `<div class="inline-form"><label class="label" for="scRole">Show</label><select class="text" id="scRole"><option value="">All shared roles (heat map)</option>${boards.map(x => `<option value="${esc(x.id)}" ${x.id === scRole ? "selected" : ""}>${esc(x.role)} · ${esc(x.author)}</option>`).join("")}</select></div>`;
+  const grid = `<div class="pt-wrap"><div class="pt-grid">${cat.map((c, ci) => `<div class="pt-col"><div class="pt-head c${ci + 1}">${esc(c.title)}</div>${c.skills.map(s => {
+    let cls, extra = "";
+    if (role) { const lv = role.levels[s.id] || 0; cls = lv ? `c${ci + 1} on l${lv}` : "off"; extra = lv ? "●".repeat(lv) : ""; }
+    else { const n = scData.counts[s.id]?.n || 0, share = mapped ? n / mapped : 0; cls = n ? `heat h${scHeat(share)}` : "off"; extra = n ? Math.round(share * 100) + "%" : ""; }
+    return `<button type="button" class="pt ${cls} ${scSel === s.id ? "sel" : ""}" data-sc-sel="${esc(s.id)}" title="${esc(s.name)}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${extra}</span></button>`;
+  }).join("")}</div>`).join("")}</div></div>`;
+  let summary, detail = "";
+  if (role) {
+    const n = Object.keys(role.levels).length, core = Object.values(role.levels).filter(v => v === 3).length;
+    summary = `<div class="pd-sum"><div class="pd-big"><b>${n}</b><span>of ${all.length} skills for ${esc(role.role)}</span></div><div class="pd-split"><span><b>${core}</b> core</span></div></div>`;
+    const s = all.find(x => x.id === scSel);
+    if (s) detail = `<div class="detail pd-detail"><h3>${esc(s.name)} <small>${role.levels[s.id] ? esc(PD_LEVEL[role.levels[s.id]]) : "Not needed for this role"}</small></h3></div>`;
+  } else {
+    const top = all.filter(s => scData.counts[s.id]).sort((a, b) => scData.counts[b.id].n - scData.counts[a.id].n || a.n - b.n).slice(0, 10);
+    summary = `<div class="pd-sum"><div class="pd-big"><b>${mapped}</b><span>shared ${mapped === 1 ? "role" : "roles"} mapped, of ${scData.totalPublic} in the library</span></div></div>${top.length ? `<p class="hint"><b>Most in-demand skills:</b> ${top.map(s => `${esc(s.name)} (${scData.counts[s.id].n})`).join(", ")}</p>` : ""}`;
+    const s = all.find(x => x.id === scSel);
+    if (s) {
+      const c = scData.counts[s.id] || { n: 0, core: 0 };
+      const core = boards.filter(x => x.levels[s.id] === 3).slice(0, 8);
+      detail = `<div class="detail pd-detail"><h3>${esc(s.name)}</h3><p>Needed by <b>${c.n}</b> of ${mapped} mapped roles, and core to <b>${c.core}</b>.</p>${core.length ? `<p class="hint">Core for: ${core.map(x => esc(x.role)).join(", ")}</p>` : ""}</div>`;
+    }
+  }
+  const mine = pdRec ? "" : "";
+  return `<div class="section-head"><div><div class="eyebrow">Skills periodic table</div><h2>Every core skill in one table</h2><p>${mapped ? "Darker tiles are needed by more of the roles people have shared. Pick a role to see exactly which skills it needs." : "No shared roles have been mapped yet."} To add your own role, open a board, go to its <b>Skills table</b> tab and map it, then share the board. Mapped boards that are already shared count automatically.</p></div></div>${picker}${summary}${grid}${detail || `<p class="hint">Click any tile for detail.</p>`}${mine}<div class="actions"><button type="button" class="btn" data-section="mine">Open my skills table</button></div>`;
+}
+document.addEventListener("click", event => {
+  const s = event.target.closest?.("[data-sc-sel]");
+  if (s) { scSel = scSel === s.dataset.scSel ? "" : s.dataset.scSel; render(); return; }
+  if (event.target.closest?.("[data-section=\"mine\"]") && event.target.closest("[data-pd-community-link]")) return;
+});
+document.addEventListener("change", event => {
+  if (event.target.id === "scRole") { scRole = event.target.value; scSel = ""; render(); }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
