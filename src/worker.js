@@ -1519,7 +1519,7 @@ export class RoleFrameworkStore extends DurableObject {
       .map(r => ({
         id: r.id, role: r.role, category: r.category, author: r.author, authorAvatar: avatars[r.ownerSubject], updatedAt: r.updatedAt, mine: r.ownerSubject === subject,
         views: r.views || 0, uses: r.uses || 0, up: r.up || 0, down: r.down || 0, comments: r.comments || 0, adapted: Boolean(r.basedOn),
-        headers: r.groups.length, focusAreas: r.groups.reduce((n, g) => n + g.activities.length, 0), headerTitles: r.groups.map(g => g.title)
+        skillCount: r.skillMap?.levels ? Object.keys(r.skillMap.levels).length : 0, headers: r.groups.length, focusAreas: r.groups.reduce((n, g) => n + g.activities.length, 0), headerTitles: r.groups.map(g => g.title)
       }));
     return { boards, categories: [...counts.values()].sort((a, b) => a.name.localeCompare(b.name)) };
   }
