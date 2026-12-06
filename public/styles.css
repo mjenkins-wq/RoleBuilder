@@ -356,3 +356,25 @@ tr.mine td{background:var(--peach)}
 .hp-joke { display: block; margin-top: 8px; color: #6b5b4f; font-style: italic; min-height: 16px; }
 @keyframes hp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .hp-hex { animation: none; } .hp-bar { transition: none; } }
+
+.rv-sec { margin: 22px 0 8px; }
+.rv-row { border: 1px solid #ead9c9; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
+.rv-title { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.rv-self { font-size: 13px; color: #6b5b4f; display: inline-flex; gap: 6px; align-items: center; }
+.rv-last { color: #6b5b4f; }
+.rv-note { margin: 6px 0 0; font-size: 14px; }
+.rv-mgr { margin-top: 10px; display: grid; gap: 6px; }
+.rv-mgr textarea { width: 100%; }
+.rv-chips { display: flex; gap: 6px; }
+.rv-chip { width: 38px; height: 34px; border-radius: 8px; border: 2px solid #ead9c9; background: #fff; font-weight: 700; cursor: pointer; color: #32170f; }
+.rv-chip.sel.lv1 { background: #f8d7d0; border-color: #d9480f; } .rv-chip.sel.lv2 { background: #fde5c7; border-color: #e8890c; }
+.rv-chip.sel.lv3 { background: #fff3bf; border-color: #d4a000; } .rv-chip.sel.lv4 { background: #d3f0d8; border-color: #2b8a3e; } .rv-chip.sel.lv5 { background: #b2e3c0; border-color: #1b6b2e; }
+.rv-pill { display: inline-block; min-width: 24px; text-align: center; padding: 1px 7px; border-radius: 999px; font-weight: 700; font-size: 13px; background: #eee; }
+.rv-pill.lv1 { background: #f8d7d0; } .rv-pill.lv2 { background: #fde5c7; } .rv-pill.lv3 { background: #fff3bf; } .rv-pill.lv4 { background: #d3f0d8; } .rv-pill.lv5 { background: #b2e3c0; }
+.rv-comment { margin: 8px 0 0; padding: 8px 10px; background: #fff0e6; border-radius: 8px; }
+.rv-summary { background: #fff0e6; border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
+.rv-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+.rv-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rv-up { color: #2b8a3e; font-size: 12px; font-weight: 700; } .rv-down { color: #d9480f; font-size: 12px; font-weight: 700; }
+.rv-mgrscore { opacity: .8; }
+.rv-progress { margin-top: 18px; }

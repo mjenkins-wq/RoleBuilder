@@ -689,11 +689,21 @@ export default {
           case "/api/groups/helpful": return json(await store.toggleHelpful(subject, gid, String(p?.postId || "")));
         }
       }
+      if (url.pathname === "/api/team/reviews/mine" && request.method === "GET") return json({ reviews: await store.reviewsMine(subject, email) });
+      if (request.method === "POST" && (url.pathname === "/api/team/review/submit" || url.pathname === "/api/team/review/withdraw")) {
+        const text = await request.text();
+        if (text.length > 20_000) return json({ error: "That request is too large." }, 413);
+        const p = JSON.parse(text), tid = String(p?.teamId || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+        if (url.pathname === "/api/team/review/submit") return json(await store.reviewSubmit(subject, email, tid, p?.label, p?.note, url.origin));
+        return json({ withdrawn: await store.reviewWithdraw(subject, email, tid, String(p?.id || "")) });
+      }
       if (url.pathname.startsWith("/api/team/")) {
         const feat = await store.features(email, admin);
         if (request.method === "GET") {
           if (!feat.team) return json({ error: "My Team isn't enabled for your account." }, 403);
           if (url.pathname === "/api/team/list") return json({ teams: await store.teamList(subject) });
+          if (url.pathname === "/api/team/reviews") return json({ reviews: await store.reviewsForTeam(subject, String(url.searchParams.get("teamId") || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60)) });
+          if (url.pathname === "/api/team/review") return json({ review: await store.reviewGet(subject, String(url.searchParams.get("teamId") || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60), String(url.searchParams.get("id") || "")) });
           const teamMatch = url.pathname.match(/^\/api\/team\/([A-Za-z0-9-]{8,60})$/);
           if (teamMatch) return json(await store.teamGet(subject, teamMatch[1]));
         } else if (request.method === "POST") {
@@ -711,6 +721,8 @@ export default {
             case "/api/team/invite": return json(await store.teamInvite(subject, email, tid, p?.people, String(p?.templateId || "")));
             case "/api/team/invites/send": return json(await store.teamSendInvites(subject, email, tid, Array.isArray(p?.emails) ? p.emails.slice(0, 60).map(String) : [], url.origin));
             case "/api/team/assign": return json({ assigned: await store.teamAssign(subject, tid, String(p?.email || ""), String(p?.templateId || "")) });
+            case "/api/team/review/save": return json(await store.reviewManagerSave(subject, email, tid, String(p?.id || ""), p, false, url.origin));
+            case "/api/team/review/return": return json(await store.reviewManagerSave(subject, email, tid, String(p?.id || ""), p, true, url.origin));
             case "/api/team/member/remove": return json({ removed: await store.teamRemoveMember(subject, tid, String(p?.email || "")) });
           }
         }
@@ -1267,6 +1279,13 @@ async function cfQ4(env, data, report, notes = []) {
     if (text) return text.slice(0, 1800);
   } catch (error) { console.error("CF Q4 fallback failed", String(error?.message || "").slice(0, 200)); notes.push("llama: " + String(error?.message || "error").slice(0, 140)); }
   return "";
+}
+
+function reviewMail({ greeting, paragraphs, plain, cta, url }) {
+  const hexes = '<span style="color:#f6821f;font-size:34px;line-height:1">&#11042;</span><span style="color:#fbad41;font-size:34px;line-height:1">&#11042;</span><span style="color:#fdd9a8;font-size:34px;line-height:1">&#11042;</span>';
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#32170f;max-width:580px;margin:0 auto;border:1px solid #e6d8cc;border-radius:14px;overflow:hidden;background:#ffffff"><div style="background:#fff0e6;padding:18px 24px;border-bottom:4px solid #f6821f"><div>${hexes}<span style="font-size:28px;font-weight:bold;vertical-align:8px;margin-left:8px;color:#32170f">Hive</span></div><div style="color:#77665d;font-size:13px;margin-top:2px">Understand the role. Assess yourself. Grow.</div></div><div style="padding:24px"><p style="margin-top:0">${escHtml(greeting)}</p>${paragraphs.map(p => `<p>${p}</p>`).join("")}<p style="margin:22px 0"><a href="${escHtml(url)}" style="background:#f6821f;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px;display:inline-block">${escHtml(cta)}</a></p><p style="color:#5b4a41;font-size:13px">You may need to sign in with your work email. Replying to this email reaches the sender.</p></div><div style="background:#faf6f1;padding:12px 24px;font-size:12px;color:#77665d">${hexes.replace(/34px/g, "14px")} Hive · Understand the role. Assess yourself. Grow.</div></div>`;
+  const text = ["HIVE · Understand the role. Assess yourself. Grow.", "", greeting, "", ...plain.flatMap(p => [p, ""]), `${cta}: ${url}`].join("\n");
+  return { html, text };
 }
 
 export class RoleFrameworkStore extends DurableObject {
@@ -2123,7 +2142,7 @@ export class RoleFrameworkStore extends DurableObject {
 
   async #wipeTeam(id) {
     const storage = this.ctx.storage;
-    for (const prefix of [`tmember:${id}:`, `tboard:${id}:`, `tscore:${id}:`]) {
+    for (const prefix of [`tmember:${id}:`, `tboard:${id}:`, `tscore:${id}:`, `treview:${id}:`, `treviewm:${id}:`]) {
       const found = await storage.list({ prefix });
       if (found.size) await storage.delete([...found.keys()]);
     }
@@ -2263,6 +2282,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
 
   async #dropMember(id, email) {
     await this.ctx.storage.delete([`tmember:${id}:${email}`, `tinvite:${email}:${id}`, `tscore:${id}:${email}`]);
+    for (const [key, rec] of await this.ctx.storage.list({ prefix: `treview:${id}:${email}:` })) await this.ctx.storage.delete([key, `treviewm:${id}:${rec.id}`]);
   }
 
   async teamContext(subject, email, state) {
@@ -2623,6 +2643,139 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const rec = { boardId: id, track: t, level: lv, report: out.report, by: out.by, q4Note, generatedAt: new Date().toISOString(), editedAt: null };
     await this.ctx.storage.put(`cfrep:${subject}:${id}`, rec);
     return rec;
+  }
+
+  // ---- Team reviews: employee submits, manager scores and comments, history over time ----
+  #fullName(profile, fallback) {
+    return [profile?.firstNames, profile?.surname].filter(Boolean).join(" ") || profile?.username || fallback;
+  }
+
+  async #sendReviewMail(to, replyTo, subjectLine, mail) {
+    if (!this.env.EMAIL || !String(this.env.EMAIL_FROM || "").includes("@")) return { sent: false, reason: "Email sending isn't set up yet." };
+    try {
+      await this.env.EMAIL.send({ to, from: { email: String(this.env.EMAIL_FROM).trim(), name: "Hive" }, replyTo, subject: subjectLine, text: mail.text, html: mail.html });
+      return { sent: true };
+    } catch (error) {
+      console.error("Review email failed", error?.code || "", String(error?.message || "").slice(0, 160));
+      return { sent: false, reason: emailReason(error) };
+    }
+  }
+
+  async #findReview(tid, id) {
+    for (const [key, rec] of await this.ctx.storage.list({ prefix: `treview:${tid}:` })) if (rec.id === id) return { key, rec };
+    return null;
+  }
+
+  async reviewsMine(subject, email) {
+    const storage = this.ctx.storage, out = [];
+    for (const [key] of await storage.list({ prefix: `tinvite:${email}:` })) {
+      const tid = key.split(":")[2], team = await storage.get(`team:${tid}`);
+      if (!team) continue;
+      for (const rec of (await storage.list({ prefix: `treview:${tid}:${email}:` })).values()) {
+        const m = rec.status === "returned" ? await storage.get(`treviewm:${tid}:${rec.id}`) : null;
+        const { memberSubject, ...rest } = rec;
+        out.push({ ...rest, teamName: team.name, manager: team.managerUsername || "your manager", mgr: m?.mgr || {}, mgrSummary: m?.summary || "" });
+      }
+    }
+    return out.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  }
+
+  async reviewsForTeam(subject, tid) {
+    await this.#ownedTeam(subject, tid);
+    const storage = this.ctx.storage, out = [];
+    for (const rec of (await storage.list({ prefix: `treview:${tid}:` })).values()) {
+      const m = await storage.get(`treviewm:${tid}:${rec.id}`);
+      const items = {}, mgr = {};
+      for (const [id, v] of Object.entries(rec.items || {})) items[id] = { score: v.score };
+      for (const [id, v] of Object.entries(m?.mgr || {})) if (v.score) mgr[id] = { score: v.score };
+      out.push({ id: rec.id, memberEmail: rec.memberEmail, label: rec.label, status: rec.status, role: rec.role, submittedAt: rec.submittedAt, returnedAt: rec.returnedAt || null, structure: rec.structure, items, mgr });
+    }
+    return out.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  }
+
+  async reviewGet(subject, tid, id) {
+    await this.#ownedTeam(subject, tid);
+    const found = await this.#findReview(tid, String(id || ""));
+    if (!found) throw new TypeError("That review isn't available.");
+    const m = await this.ctx.storage.get(`treviewm:${tid}:${found.rec.id}`);
+    const { memberSubject, ...rest } = found.rec;
+    return { ...rest, mgr: m?.mgr || {}, mgrSummary: m?.summary || "" };
+  }
+
+  async reviewSubmit(subject, email, tid, label, note, origin) {
+    const storage = this.ctx.storage;
+    const m = await storage.get(`tmember:${tid}:${email}`), team = await storage.get(`team:${tid}`);
+    if (!m || !team || m.subject !== subject || !m.templateId || !(m.accepted || []).includes(m.templateId)) throw new TypeError("Start your team assessment before submitting it.");
+    const existing = [...(await storage.list({ prefix: `treview:${tid}:${email}:` })).values()];
+    if (existing.some(r => r.status === "submitted")) throw new TypeError("You already have a review waiting with your manager.");
+    if (existing.length >= 40) throw new TypeError("You've reached the limit of saved reviews for this team.");
+    const record = await storage.get(`user:${subject}`);
+    const b = (record?.state?.boards || []).find(x => x.assignedTeam?.teamId === tid && x.assignedTeam.templateId === m.templateId);
+    if (!b) throw new TypeError("Your team board couldn't be found.");
+    const now = new Date();
+    const lab = cleanLine(label, 60) || `Review ${now.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}`;
+    const msg = String(note || "").trim().slice(0, 800);
+    if (inappropriate(lab) || (msg && inappropriate(msg))) throw new TypeError("The label or note contains wording that isn't appropriate.");
+    const sections = [...b.groups.map(g => ({ title: g.title, areas: g.activities })), ...((b.loose || []).length ? [{ title: "Unsorted", areas: b.loose }] : []), ...((b.skills?.items || []).length ? [{ title: "Top skills", areas: b.skills.items }] : [])];
+    let items = {};
+    for (const n of [500, 250, 100]) {
+      items = {};
+      const clip = (s) => String(s || "").trim().slice(0, n);
+      for (const s of sections) for (const a of s.areas) items[a.id] = { score: /^[1-5]$/.test(String(a.notes?.score || "")) ? String(a.notes.score) : "", done: clip(a.notes?.done), today: clip(a.notes?.today), gap: clip(a.notes?.gap) };
+      if (JSON.stringify(items).length < 90000) break;
+    }
+    const scored = Object.values(items).filter(v => v.score).length;
+    if (!scored) throw new TypeError("Score at least one focus area before submitting.");
+    const id = `${Date.now()}-${uid().slice(0, 8)}`;
+    const rec = { id, teamId: tid, memberEmail: email, memberSubject: subject, templateId: m.templateId, role: b.role, label: lab, note: msg, status: "submitted", submittedAt: now.toISOString(), structure: sections.map(s => ({ title: s.title, areas: s.areas.map(a => ({ id: a.id, title: String(a.title).slice(0, 160) })) })), items };
+    await storage.put(`treview:${tid}:${email}:${id}`, rec);
+    let mail = { sent: false, reason: "You've reached the hourly email limit." };
+    if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
+      const profile = await this.getProfile(subject), name = this.#fullName(profile, email);
+      const content = reviewMail({ greeting: "Hi,", paragraphs: [`<b>${escHtml(name)}</b> has submitted their self-assessment for you to review.`, `${escHtml(lab)} · ${escHtml(b.role)} · ${scored} of ${Object.keys(items).length} focus areas scored.`, ...(msg ? [`Their note: “${escHtml(msg)}”`] : []), "Open Hive, go to My Team, then Reviews. You can add your own score and a comment on each competency, then return the review to them."], plain: [`${name} has submitted their self-assessment for you to review.`, `${lab} - ${b.role} - ${scored} of ${Object.keys(items).length} focus areas scored.`, ...(msg ? [`Their note: "${msg}"`] : []), "Open Hive, go to My Team, then Reviews to add your scores and comments, then return the review to them."], cta: "Review their assessment", url: `${origin}/team` });
+      mail = await this.#sendReviewMail(team.managerEmail, { email, name }, `${name} has submitted their self-assessment for review`, content);
+    }
+    const { memberSubject, ...rest } = rec;
+    return { review: rest, emailed: mail.sent, emailNote: mail.sent ? "" : mail.reason };
+  }
+
+  async reviewWithdraw(subject, email, tid, id) {
+    const found = await this.#findReview(tid, String(id || ""));
+    if (!found || found.rec.memberEmail !== email || found.rec.memberSubject !== subject) throw new TypeError("That review isn't available.");
+    if (found.rec.status !== "submitted") throw new TypeError("Your manager has already returned this review.");
+    await this.ctx.storage.delete([found.key, `treviewm:${tid}:${found.rec.id}`]);
+    return true;
+  }
+
+  async reviewManagerSave(subject, managerEmail, tid, id, input, returnIt, origin) {
+    const team = await this.#ownedTeam(subject, tid);
+    const found = await this.#findReview(tid, String(id || ""));
+    if (!found) throw new TypeError("That review isn't available.");
+    if (found.rec.status !== "submitted") throw new TypeError("This review has already been returned.");
+    const mgr = {};
+    for (const [areaId, v] of Object.entries(input?.mgr && typeof input.mgr === "object" ? input.mgr : {})) {
+      if (!found.rec.items[areaId]) continue;
+      const score = /^[1-5]$/.test(String(v?.score || "")) ? String(v.score) : "";
+      const comment = String(v?.comment || "").trim().slice(0, 700);
+      if (comment && inappropriate(comment)) throw new TypeError("One of your comments contains wording that isn't appropriate.");
+      if (score || comment) mgr[areaId] = { score, comment };
+    }
+    const summary = String(input?.summary || "").trim().slice(0, 1500);
+    if (summary && inappropriate(summary)) throw new TypeError("Your overall comment contains wording that isn't appropriate.");
+    await this.ctx.storage.put(`treviewm:${tid}:${found.rec.id}`, { mgr, summary, updatedAt: new Date().toISOString() });
+    let mail = { sent: true };
+    if (returnIt) {
+      if (!Object.values(mgr).some(v => v.score)) throw new TypeError("Add at least one score before returning the review.");
+      found.rec.status = "returned"; found.rec.returnedAt = new Date().toISOString();
+      await this.ctx.storage.put(found.key, found.rec);
+      mail = { sent: false, reason: "You've reached the hourly email limit." };
+      if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
+        const profile = await this.getProfile(subject), name = this.#fullName(profile, managerEmail);
+        const content = reviewMail({ greeting: "Hi,", paragraphs: [`<b>${escHtml(name)}</b> has reviewed your self-assessment and returned it to you.`, `${escHtml(found.rec.label)} · ${escHtml(found.rec.role)}`, "They have added their own scores and a comment on each competency. Open Hive and go to My Team to see their perspective and how your assessment has changed over time."], plain: [`${name} has reviewed your self-assessment and returned it to you.`, `${found.rec.label} - ${found.rec.role}`, "Open Hive and go to My Team to see their scores and comments, and how your assessment has changed over time."], cta: "See your feedback", url: `${origin}/team` });
+        mail = await this.#sendReviewMail(found.rec.memberEmail, { email: managerEmail, name }, `${name} has returned your review`, content);
+      }
+    }
+    return { ok: true, status: found.rec.status, emailed: mail.sent, emailNote: mail.sent ? "" : mail.reason };
   }
 
   async adminDeleteUser(targetSubject) {

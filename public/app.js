@@ -1606,14 +1606,16 @@ async function adminSetAccess(body) {
 
 // ---- My Team: managers build teams, assign boards and compare self-assessments ----
 var features = {}, assignments = [], myTeams = [], teamsData = null, teamOpen = null, teamTab = "people", teamTpl = "", lastInvite = null;
-const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"]];
+const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["reviews", "Reviews"]];
 async function loadTeams() {
+  if (myTeams.length) await loadReviewsMine();
   if (!features.team) return;
   try { teamsData = (await api("/api/team/list")).teams; } catch (error) { showToast(error.message); teamsData = teamsData || []; }
 }
 async function openTeam(id, tab) {
   try {
     teamOpen = await api("/api/team/" + encodeURIComponent(id));
+    reviewOpen = null; progressMember = ""; await loadTeamReviews(id);
     if (tab && TEAM_TABS.some(t => t[0] === tab)) teamTab = tab;
     if (!teamOpen.templates.some(t => t.id === teamTpl)) teamTpl = teamOpen.templates[0]?.id || "";
   } catch (error) { showToast(error.message); teamOpen = null; }
@@ -1634,7 +1636,7 @@ function teamView() {
   }
   const t = teamOpen;
   const tabs = `<nav class="tabs" aria-label="Team sections">${TEAM_TABS.map(([k, l]) => `<button type="button" class="tab ${teamTab === k ? "active" : ""}" data-team-tab="${k}">${l}</button>`).join("")}</nav>`;
-  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamPeoplePanel(t);
+  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamTab === "reviews" ? teamReviewsPanel(t) : teamPeoplePanel(t);
   return `<section><button class="back" type="button" data-team-back>← All teams</button><div class="section-head"><div><div class="eyebrow">Team</div><h2>${esc(t.team.name)}</h2></div><div class="actions"><button type="button" class="btn danger" data-team-delete="${esc(t.team.id)}">Delete team</button></div></div>${tabs}${body}</section>`;
 }
 function tplOptions(t, selected, blankLabel) {
@@ -1721,7 +1723,7 @@ function assignedBanner(b) {
   if (!b.assignedTeam) return "";
   const mt = myTeams.find(x => x.teamId === b.assignedTeam.teamId);
   const manager = mt?.manager || b.assignedTeam.managerUsername || "your manager";
-  return `<section class="detail assigned-banner"><div><b>Assigned by ${esc(manager)}</b> <small>· team ${esc(b.assignedTeam.teamName || "")}</small></div><p class="hint">This is your team assessment. It is kept separate from your personal boards.</p>${importPanelMarkup(b)}<label class="check"><input type="checkbox" data-my-share="${esc(b.assignedTeam.teamId)}" ${mt?.share !== false ? "checked" : ""}> Share my scores with ${esc(manager)}</label><p class="hint">Only the 1–5 scores are shared, never your reflection notes. Untick to stop sharing.</p></section>`;
+  return `<section class="detail assigned-banner"><div><b>Assigned by ${esc(manager)}</b> <small>· team ${esc(b.assignedTeam.teamName || "")}</small></div><p class="hint">This is your team assessment. It is kept separate from your personal boards.</p>${importPanelMarkup(b)}<label class="check"><input type="checkbox" data-my-share="${esc(b.assignedTeam.teamId)}" ${mt?.share !== false ? "checked" : ""}> Share my scores with ${esc(manager)}</label><p class="hint">Only the 1–5 scores are shared, never your reflection notes. Untick to stop sharing.</p><p class="hint">Finished? <button type="button" class="linklike" data-section="team">Submit it to ${esc(manager)} for review from My Team</button>.</p></section>`;
 }
 function adminLicencesPanel() {
   const rows = adminData.licences;
@@ -1940,7 +1942,7 @@ function memberBoardsPanel() {
     const mt = myTeams.find(m => m.teamId === x.assignedTeam.teamId);
     return `<article class="group-card joined"><div class="eyebrow">Team assessment · ${esc(x.assignedTeam.teamName || "")}</div><h3>${esc(x.role)}</h3><p class="hint">Assigned by ${esc(mt?.manager || x.assignedTeam.managerUsername || "your manager")} · ${scored} of ${items.length} focus areas scored${mt?.share === false ? " · not sharing scores" : ""}</p><div class="actions"><button type="button" class="btn primary" data-team-go="assessment" data-team-board="${esc(x.id)}">${scored ? "Continue self-assessment" : "Start self-assessment"}</button><button type="button" class="btn" data-team-go="review" data-team-board="${esc(x.id)}">Review &amp; reports</button><button type="button" class="btn" data-team-go="framework" data-team-board="${esc(x.id)}">Framework map</button></div></article>`;
   }).join("");
-  return `<section><div class="section-head"><div><h2>Your team assessments</h2><p>Complete the full self-assessment, then review your results and export reports, just like a personal board.</p></div></div><div class="group-grid">${cards}</div></section>`;
+  return `<section><div class="section-head"><div><h2>Your team assessments</h2><p>Complete the full self-assessment, then review your results and export reports, just like a personal board.</p></div></div><div class="group-grid">${cards}</div></section>${memberReviewsAll()}`;
 }
 document.addEventListener("click", async event => {
   const go = event.target.closest?.("[data-team-go]");
@@ -2775,6 +2777,186 @@ function hpStop(token) {
   if (hpActive === token) hpActive = null;
   setTimeout(() => token.box.remove(), 700);
 }
+
+// ---- Team reviews: submit to the manager, manager feedback, and progress over time ----
+var reviewsMine = null, teamReviews = [], reviewOpen = null, progressMember = "", rvViewId = "", rvSaveTimer = null, rvSaving = false;
+async function loadReviewsMine() {
+  try { reviewsMine = (await api("/api/team/reviews/mine")).reviews; } catch (error) { reviewsMine = reviewsMine || []; }
+}
+async function loadTeamReviews(tid) {
+  try { teamReviews = (await api(`/api/team/reviews?teamId=${encodeURIComponent(tid)}`)).reviews; } catch (error) { teamReviews = []; showToast(error.message); }
+}
+const rvDate = iso => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+function rvDefaultLabel() { return "Review " + new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" }); }
+function rvSections(rec) { return rec.structure || []; }
+const rvS = (rec, id) => rec?.items?.[id]?.score || "";
+const rvM = (rec, id) => rec?.mgr?.[id]?.score || "";
+function rvAvg(rec, section, fn) {
+  const v = section.areas.map(a => Number(fn(rec, a.id))).filter(n => n >= 1);
+  return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null;
+}
+function rvChips(areaId, current) {
+  return [1, 2, 3, 4, 5].map(v => `<button type="button" class="rv-chip lv${v} ${String(current) === String(v) ? "sel" : ""}" data-rv-score="${esc(areaId)}" data-v="${v}" aria-pressed="${String(current) === String(v)}" title="${["Developing", "Building", "Competent", "Strong", "Expert"][v - 1]}">${v}</button>`).join("");
+}
+function rvPill(v) { return v ? `<span class="rv-pill lv${v}">${v}</span>` : `<span class="rv-pill none">·</span>`; }
+function rvStatusPill(rec) {
+  return rec.status === "returned" ? `<span class="pill ok">Returned ${esc(rvDate(rec.returnedAt))}</span>` : `<span class="pill wait">Awaiting manager</span>`;
+}
+// A table of every review cycle for one person: self score / manager score, with movement since the last cycle.
+function rvProgress(records, who) {
+  const cycles = [...records].sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  if (!cycles.length) return "";
+  const latest = cycles[cycles.length - 1], prev = cycles[cycles.length - 2];
+  const head = `<tr><th>Focus area</th>${cycles.map(c => `<th title="${esc(rvDate(c.submittedAt))}">${esc(c.label)}<br><small>${esc(rvDate(c.submittedAt))}</small></th>`).join("")}</tr>`;
+  const arrow = (c, i, id) => {
+    const p = cycles[i - 1], a = Number(rvS(c, id)), b = Number(rvS(p, id));
+    if (!p || !a || !b || a === b) return "";
+    return a > b ? `<span class="rv-up"> ▲${a - b}</span>` : `<span class="rv-down"> ▼${b - a}</span>`;
+  };
+  const cell = (c, i, id) => {
+    const s = rvS(c, id), m = rvM(c, id);
+    if (!s && !m) return `<td class="tcell none">·</td>`;
+    return `<td class="tcell lv${s || m}">${s || "–"}${m ? `<small class="rv-mgrscore"> / ${m}</small>` : ""}${arrow(c, i, id)}</td>`;
+  };
+  const body = rvSections(latest).map(sec => {
+    const avgs = cycles.map(c => { const a = rvAvg(c, sec, rvS); return `<td class="tavg">${a ? a.toFixed(1) : "–"}</td>`; }).join("");
+    return `<tr class="tsection"><td>${esc(sec.title)} <small>(average)</small></td>${avgs}</tr>` + sec.areas.map(a => `<tr><td>${esc(a.title)}</td>${cycles.map((c, i) => cell(c, i, a.id)).join("")}</tr>`).join("");
+  }).join("");
+  let movers = "";
+  if (prev) {
+    const moves = rvSections(latest).flatMap(sec => sec.areas.map(a => ({ title: a.title, d: Number(rvS(latest, a.id)) - Number(rvS(prev, a.id)), ok: rvS(latest, a.id) && rvS(prev, a.id) }))).filter(x => x.ok && x.d !== 0);
+    const up = moves.filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 4), down = moves.filter(x => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 4);
+    movers = `<div class="insight-grid"><div class="detail"><h3>Moved up since ${esc(prev.label)}</h3><ul>${up.map(x => `<li><b>${esc(x.title)}</b> <small>+${x.d}</small></li>`).join("") || "<li>No increases.</li>"}</ul></div><div class="detail"><h3>Moved down since ${esc(prev.label)}</h3><ul>${down.map(x => `<li><b>${esc(x.title)}</b> <small>${x.d}</small></li>`).join("") || "<li>No decreases.</li>"}</ul></div></div>`;
+  }
+  return `<h3>Progress over time${who ? ` · ${esc(who)}` : ""}</h3><p class="hint">Each column is one review. The big number is the self-score${cycles.some(c => Object.keys(c.mgr || {}).length) ? ", the smaller one after the slash is the manager's score" : ""}. Arrows show movement in the self-score since the review before.</p>${movers}<div class="tmatrix-wrap"><table class="team-table matrix"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+// ---- Manager side ----
+function memberDisplayName(t, email) { const m = t.members.find(x => x.email === email); return m?.name || m?.username || email; }
+function teamReviewsPanel(t) {
+  if (reviewOpen) return reviewEditor(t);
+  if (progressMember) {
+    const recs = teamReviews.filter(r => r.memberEmail === progressMember);
+    return `<section><button class="back" type="button" data-rv-back>← All reviews</button>${recs.length ? rvProgress(recs, memberDisplayName(t, progressMember)) : `<div class="empty">No reviews yet.</div>`}</section>`;
+  }
+  const people = t.members.filter(m => m.accepted);
+  const rows = people.map(m => {
+    const recs = teamReviews.filter(r => r.memberEmail === m.email), pending = recs.find(r => r.status === "submitted");
+    const last = [...recs].reverse().find(r => r.status === "returned");
+    const status = pending ? `<span class="pill wait">Awaiting your review</span><br><small>${esc(pending.label)} · submitted ${esc(rvDate(pending.submittedAt))}</small>` : last ? `<span class="pill ok">Up to date</span><br><small>${esc(last.label)} returned ${esc(rvDate(last.returnedAt))}</small>` : `<span class="pill">No review yet</span>`;
+    return `<tr><td>${esc(m.name || m.username || m.email)}${m.name || m.username ? `<br><small>${esc(m.email)}</small>` : ""}</td><td>${status}</td><td>${recs.length}</td><td class="actions">${pending ? `<button type="button" class="btn primary small" data-rv-open="${esc(pending.id)}">Review now</button>` : ""}${recs.length ? `<button type="button" class="btn small" data-rv-progress="${esc(m.email)}">Progress over time</button>` : ""}</td></tr>`;
+  }).join("");
+  return `<section><p class="hint">When someone submits their self-assessment, you'll get an email. Add your own score and a comment on each competency, then return it to them. Each review is kept, so you can both see how things change.</p>${people.length ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Status</th><th>Reviews</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one has started their team assessment yet.</div>`}</section>`;
+}
+function reviewEditor(t) {
+  const rec = reviewOpen, name = memberDisplayName(t, rec.memberEmail);
+  const earlier = teamReviews.filter(r => r.memberEmail === rec.memberEmail && r.status === "returned" && r.id !== rec.id && String(r.submittedAt) < String(rec.submittedAt)).pop();
+  const sections = rvSections(rec).map(sec => `<h3 class="rv-sec">${esc(sec.title)}</h3>` + sec.areas.map(a => {
+    const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
+    const notes = [["Outcomes and successes", it.done], ["Where they are today", it.today], ["Gap left to fill", it.gap]].filter(n => n[1]).map(n => `<p class="rv-note"><b>${n[0]}</b> ${esc(n[1])}</p>`).join("");
+    const hist = earlier ? `<small class="rv-last">Last time: self ${rvS(earlier, a.id) || "–"}${rvM(earlier, a.id) ? `, you ${rvM(earlier, a.id)}` : ""}</small>` : "";
+    return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span>${hist}</div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips" data-rv-chips="${esc(a.id)}">${rvChips(a.id, mg.score || "")}</div><textarea class="text" rows="2" maxlength="700" data-rv-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
+  }).join("")).join("");
+  const scored = Object.values(rec.mgr).filter(v => v.score).length, total = Object.keys(rec.items).length;
+  return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}<p class="hint">Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">Return to ${esc(name)}</button><button type="button" class="btn" data-rv-save>Save draft</button><span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
+}
+async function rvPersist(returnIt) {
+  if (!reviewOpen || !teamOpen) return null;
+  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "" };
+  return api(returnIt ? "/api/team/review/return" : "/api/team/review/save", { method: "POST", body: JSON.stringify(body) });
+}
+function rvQueueSave() {
+  clearTimeout(rvSaveTimer);
+  const label = document.querySelector("[data-rv-status]");
+  if (label) label.textContent = "Saving…";
+  rvSaveTimer = setTimeout(async () => {
+    try { await rvPersist(false); const s = Object.values(reviewOpen.mgr).filter(v => v.score).length; const l = document.querySelector("[data-rv-status]"); if (l) l.textContent = `Saved · ${s} of ${Object.keys(reviewOpen.items).length} scored by you`; }
+    catch (error) { showToast(error.message); const l = document.querySelector("[data-rv-status]"); if (l) l.textContent = "Not saved"; }
+  }, 900);
+}
+// ---- Team member side ----
+function reviewReadOnly(rec) {
+  const sections = rvSections(rec).map(sec => `<h3 class="rv-sec">${esc(sec.title)}</h3>` + sec.areas.map(a => {
+    const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
+    return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">You ${rvPill(it.score)}</span><span class="rv-self">${esc(rec.manager)} ${rvPill(mg.score)}</span></div>${mg.comment ? `<p class="rv-comment">${esc(mg.comment)}</p>` : ""}</div>`;
+  }).join("")).join("");
+  return `<section class="detail"><button class="back" type="button" data-rv-back>← Back</button><div class="eyebrow">${esc(rec.label)} · returned ${esc(rvDate(rec.returnedAt))}</div><h3>Feedback from ${esc(rec.manager)}</h3>${rec.mgrSummary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(rec.mgrSummary)}</p></div>` : ""}${sections}</section>`;
+}
+function memberReviewsPanel(mt) {
+  const mine = (reviewsMine || []).filter(r => r.teamId === mt.teamId);
+  const pending = mine.find(r => r.status === "submitted");
+  const viewing = mine.find(r => r.id === rvViewId && r.status === "returned");
+  if (viewing) return reviewReadOnly(viewing);
+  const form = pending ? `<div class="detail"><b>Submitted ${esc(rvDate(pending.submittedAt))}:</b> ${esc(pending.label)}<p class="hint">Waiting for ${esc(mt.manager)} to add their scores and comments. You'll get an email when it's returned.</p><button type="button" class="btn small" data-rv-withdraw="${esc(pending.id)}" data-team-id="${esc(mt.teamId)}">Withdraw this submission</button></div>`
+    : `<form class="detail" data-rv-submit data-team-id="${esc(mt.teamId)}"><h3>Submit to ${esc(mt.manager)}</h3><p class="hint">Finish your self-assessment, then submit it for ${esc(mt.manager)} to review. This sends them your scores <b>and your reflection notes</b> as they are now, and they'll get an email. It's a snapshot, so you can keep editing afterwards, and each submission is kept so you can see how you change over time.</p><div class="rfield"><label class="label" for="rvLabel-${esc(mt.teamId)}">Name this review</label><input class="text" id="rvLabel-${esc(mt.teamId)}" name="label" maxlength="60" value="${esc(rvDefaultLabel())}" placeholder="e.g. H1 2026"></div><div class="rfield"><label class="label">Note to ${esc(mt.manager)} (optional)</label><textarea class="text" name="note" rows="2" maxlength="800" placeholder="Anything you'd like them to focus on"></textarea></div><div class="actions"><button class="btn primary" type="submit">Submit for review</button></div></form>`;
+  const list = mine.length ? `<ul class="rv-list">${[...mine].reverse().map(r => `<li><b>${esc(r.label)}</b> <small>${esc(rvDate(r.submittedAt))}</small> ${rvStatusPill(r)} ${r.status === "returned" ? `<button type="button" class="btn small" data-rv-view="${esc(r.id)}">See feedback</button>` : ""}</li>`).join("")}</ul>` : "";
+  const progress = mine.length ? `<div class="rv-progress">${rvProgress(mine, "")}</div>` : "";
+  return `<section><div class="section-head"><div><h2>Review with ${esc(mt.manager)}</h2><p>Team ${esc(mt.teamName)}</p></div></div>${form}${list}${progress}</section>`;
+}
+function memberReviewsAll() {
+  if (!myTeams.length || !state.boards.some(b => b.assignedTeam)) return "";
+  if (!reviewsMine) return `<div class="empty">Loading your reviews…</div>`;
+  return myTeams.filter(mt => state.boards.some(b => b.assignedTeam?.teamId === mt.teamId && (mt.templateId || true))).map(memberReviewsPanel).join("");
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const open = t.closest?.("[data-rv-open]");
+  if (open && teamOpen) {
+    try { reviewOpen = (await api(`/api/team/review?teamId=${encodeURIComponent(teamOpen.team.id)}&id=${encodeURIComponent(open.dataset.rvOpen)}`)).review; render(); window.scrollTo({ top: 0 }); } catch (error) { showToast(error.message); }
+    return;
+  }
+  const prog = t.closest?.("[data-rv-progress]");
+  if (prog) { progressMember = prog.dataset.rvProgress; render(); window.scrollTo({ top: 0 }); return; }
+  if (t.closest?.("[data-rv-back]")) { reviewOpen = null; progressMember = ""; rvViewId = ""; render(); return; }
+  const view = t.closest?.("[data-rv-view]");
+  if (view) { rvViewId = view.dataset.rvView; render(); window.scrollTo({ top: 0 }); return; }
+  const chip = t.closest?.("[data-rv-score]");
+  if (chip && reviewOpen) {
+    const id = chip.dataset.rvScore, v = chip.dataset.v;
+    const cur = reviewOpen.mgr[id] || (reviewOpen.mgr[id] = { score: "", comment: "" });
+    cur.score = cur.score === v ? "" : v;
+    for (const b of chip.parentElement.children) { const on = b.dataset.v === cur.score; b.classList.toggle("sel", on); b.setAttribute("aria-pressed", String(on)); }
+    rvQueueSave(); return;
+  }
+  if (t.closest?.("[data-rv-save]")) {
+    clearTimeout(rvSaveTimer);
+    try { await rvPersist(false); showToast("Draft saved."); } catch (error) { showToast(error.message); }
+    return;
+  }
+  const ret = t.closest?.("[data-rv-return]");
+  if (ret && reviewOpen) {
+    if (!ret.dataset.armed) { ret.dataset.armed = "1"; ret.textContent = "Click again to return it"; return; }
+    clearTimeout(rvSaveTimer);
+    try {
+      const r = await rvPersist(true);
+      showToast(r.emailed ? "Returned. They've been emailed." : `Returned. ${r.emailNote || "They were not emailed."}`);
+      const tid = teamOpen.team.id; reviewOpen = null; await loadTeamReviews(tid); render(); window.scrollTo({ top: 0 });
+    } catch (error) { showToast(error.message); ret.dataset.armed = ""; ret.textContent = "Return"; }
+    return;
+  }
+  const wd = t.closest?.("[data-rv-withdraw]");
+  if (wd) {
+    if (!wd.dataset.armed) { wd.dataset.armed = "1"; wd.textContent = "Click again to withdraw"; return; }
+    try { await api("/api/team/review/withdraw", { method: "POST", body: JSON.stringify({ teamId: wd.dataset.teamId, id: wd.dataset.rvWithdraw }) }); showToast("Submission withdrawn."); await loadReviewsMine(); render(); } catch (error) { showToast(error.message); }
+  }
+});
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (!reviewOpen) return;
+  if (el.dataset?.rvComment) { const cur = reviewOpen.mgr[el.dataset.rvComment] || (reviewOpen.mgr[el.dataset.rvComment] = { score: "", comment: "" }); cur.comment = el.value; rvQueueSave(); }
+  else if (el.dataset && "rvSummary" in el.dataset) { reviewOpen.mgrSummary = el.value; rvQueueSave(); }
+});
+document.addEventListener("submit", async event => {
+  const form = event.target.closest?.("[data-rv-submit]");
+  if (!form) return;
+  event.preventDefault();
+  const f = new FormData(form), btn = form.querySelector('[type="submit"]');
+  btn.disabled = true; btn.textContent = "Submitting…";
+  try {
+    const r = await api("/api/team/review/submit", { method: "POST", body: JSON.stringify({ teamId: form.dataset.teamId, label: f.get("label"), note: f.get("note") }) });
+    showToast(r.emailed ? "Submitted. Your manager has been emailed." : `Submitted. ${r.emailNote || "Your manager was not emailed."}`);
+    await loadReviewsMine(); render();
+  } catch (error) { showToast(error.message); btn.disabled = false; btn.textContent = "Submit for review"; }
+});
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
