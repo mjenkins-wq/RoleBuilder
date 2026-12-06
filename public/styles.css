@@ -411,3 +411,5 @@ tr.mine td{background:var(--peach)}
 
 .pt.heat.h1 { background: #fde5c7; color: #7a4a00; } .pt.heat.h2 { background: #f9bf76; color: #5a3300; }
 .pt.heat.h3 { background: #f6821f; } .pt.heat.h4 { background: #b84a00; }
+
+.li-link { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 700; color: #0a66c2; text-decoration: none; border: 1px solid #0a66c2; border-radius: 6px; padding: 0 6px; }

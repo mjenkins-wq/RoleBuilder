@@ -1372,6 +1372,14 @@ async function generatePeriodic(env, data) {
   throw new TypeError("The AI couldn't map the skills just now. " + attempts.join(" | ").slice(0, 300));
 }
 
+function normalizeLinkedIn(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  const m = text.match(/^(?:https?:\/\/)?(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/in\/([A-Za-z0-9%_.\-]{3,100})\/?(?:[?#].*)?$/i);
+  if (!m) throw new TypeError("That doesn't look like a LinkedIn profile link. It should look like https://www.linkedin.com/in/your-name");
+  return "https://www.linkedin.com/in/" + m[1];
+}
+
 export class RoleFrameworkStore extends DurableObject {
   async getUserState(subject, email) {
     const key = `user:${subject}`;
@@ -1669,6 +1677,7 @@ export class RoleFrameworkStore extends DurableObject {
     if (!NAME_PATTERN.test(firstNames)) throw new TypeError("Please enter your first name(s) (letters only).");
     if (!COUNTRIES.includes(country)) throw new TypeError("Please choose your country from the list.");
     if (inappropriate(surname) || inappropriate(firstNames)) throw new TypeError("Your name contains wording that isn't appropriate. Please enter your real name.");
+    const linkedin = normalizeLinkedIn(input?.linkedin);
     let username = existing?.username;
     if (!username) {
       username = String(input?.username || "").trim();
@@ -1676,7 +1685,7 @@ export class RoleFrameworkStore extends DurableObject {
       if (!check.ok) throw new TypeError(check.reason);
     }
     const now = new Date().toISOString();
-    const profile = { firstNames, surname, country, username, email, avatarAt: existing?.avatarAt || null, avatarRemoved: existing?.avatarRemoved || null, createdAt: existing?.createdAt || now, updatedAt: now };
+    const profile = { firstNames, surname, country, username, email, linkedin, avatarAt: existing?.avatarAt || null, avatarRemoved: existing?.avatarRemoved || null, createdAt: existing?.createdAt || now, updatedAt: now };
     await this.ctx.storage.put(`profile:${subject}`, profile);
     if (!existing) {
       await this.ctx.storage.put(`username:${username.toLowerCase()}`, subject);
@@ -2210,7 +2219,7 @@ export class RoleFrameworkStore extends DurableObject {
         const found = await storage.get(`tscore:${id}:${m.email}`);
         if (found && found.templateId === m.templateId) sc = found;
       }
-      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), emailedAt: m.emailedAt || null, scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
+      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", linkedin: profile?.linkedin || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), emailedAt: m.emailedAt || null, scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
       if (sc) scores[m.email] = sc.scores;
     }
     members.sort((a, b) => a.email.localeCompare(b.email));
@@ -2783,7 +2792,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!found) throw new TypeError("That review isn't available.");
     const m = await this.ctx.storage.get(`treviewm:${tid}:${found.rec.id}`);
     const { memberSubject, ...rest } = found.rec;
-    return { ...rest, mgr: m?.mgr || {}, mgrSummary: m?.summary || "" };
+    const prof = memberSubject ? await this.ctx.storage.get(`profile:${memberSubject}`) : null;
+    return { ...rest, linkedin: prof?.linkedin || "", mgr: m?.mgr || {}, mgrSummary: m?.summary || "" };
   }
 
   async reviewSubmit(subject, email, tid, label, note, origin) {
