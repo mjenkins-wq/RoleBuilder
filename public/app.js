@@ -3003,13 +3003,13 @@ function periodicView(b) {
   const label = pdBusy ? "Mapping the skills…" : pdRec ? "↻ Re-map this role" : "✨ Map the skills for this role";
   const head = `<div class="section-head"><div><div class="eyebrow">Skills periodic table</div><h2>How many skills does this role need?</h2><p>Every core skill sits in one table, grouped by family. Hive reads <b>${esc(b.role)}</b> and lights up the skills it genuinely requires: <b>core</b> (●●●), <b>important</b> (●●) and <b>helpful</b> (●).</p></div><div class="actions"><button type="button" class="btn ${pdRec ? "" : "primary"}" data-pd-generate ${pdBusy ? "disabled" : ""}>${label}</button></div></div>`;
   if (!pdCat) return head + `<div class="empty">Loading…</div>`;
-  if (!pdRec) return head + `<div class="empty"><h2>Not mapped yet</h2><p>Click “Map the skills for this role” and Hive will build the table from your headers and focus areas.</p></div>${pdGrid(true)}`;
+  if (!pdRec) return head + `<div class="empty"><h2>Not mapped yet</h2><p>Click “Map the skills for this role” and Hive will build the table from your headers and focus areas.</p></div><p class="hint">Or build it yourself: click a tile to add a skill, click again to raise it, and a third time for core.</p>${pdGrid(false)}`;
   const items = pdRec.items, all = pdCat.flatMap(c => c.skills);
   const sel = all.find(s => s.id === pdSel);
-  const detail = sel ? `<div class="detail pd-detail"><div class="eyebrow">#${sel.n} · ${esc(pdCat.find(c => c.skills.includes(sel)).title)}</div><h3>${esc(sel.name)} <small>${items[sel.id] ? esc(PD_LEVEL[items[sel.id].level]) : "Not needed for this role"}</small></h3>${items[sel.id]?.why ? `<p>${esc(items[sel.id].why)}</p>` : `<p class="hint">Hive didn't find a focus area on this board that depends on this skill.</p>`}</div>` : `<p class="hint">Click any tile to see why it is, or isn't, needed.</p>`;
+  const detail = sel ? `<div class="detail pd-detail"><div class="eyebrow">#${sel.n} · ${esc(pdCat.find(c => c.skills.includes(sel)).title)}</div><h3>${esc(sel.name)} <small>${items[sel.id] ? esc(PD_LEVEL[items[sel.id].level]) : "Not needed for this role"}</small></h3>${items[sel.id]?.why ? `<p>${esc(items[sel.id].why)}</p>` : items[sel.id]?.mine ? `<p class="hint">You added this skill.</p>` : `<p class="hint">Click the tile to add it to this role.</p>`}</div>` : `<p class="hint">Click any tile to see why it is, or isn't, needed.</p>`;
   const ranked = all.filter(s => items[s.id]).sort((a, b) => items[b.id].level - items[a.id].level || a.n - b.n);
   const list = ranked.map(s => `<li><span class="pt-mini c${pdCat.findIndex(c => c.skills.includes(s)) + 1}">${esc(s.symbol)}</span><div><b>${esc(s.name)}</b> <small>${PD_LEVEL[items[s.id].level]}</small>${items[s.id].why ? `<br><small>${esc(items[s.id].why)}</small>` : ""}</div></li>`).join("");
-  return `${head}${pdSummary()}<label class="check"><input type="checkbox" data-pd-only ${pdOnly ? "checked" : ""}> Show only the skills this role needs</label>${pdGrid(false)}${detail}<details class="detail"><summary>All ${ranked.length} skills, ranked</summary><ul class="pd-list">${list}</ul></details><div class="actions"><button type="button" class="btn" data-pd-print>Print / save as PDF</button><button type="button" class="btn" data-view="skillstable">Compare with the community skills table</button></div><p class="hint">Mapped ${esc(new Date(pdRec.generatedAt).toLocaleDateString())}${pdRec.by ? " · " + esc(pdRec.by) : ""}. This is an AI estimate from your headers and focus areas, so re-map after you change the board.</p>`;
+  return `${head}${pdSummary()}<label class="check"><input type="checkbox" data-pd-only ${pdOnly ? "checked" : ""}> Show only the skills this role needs</label><p class="hint">Click a tile to add or change a skill: once for ● helpful, again for ●● important, again for ●●● core, and once more to remove it. Changes save automatically.</p>${pdGrid(false)}${detail}<details class="detail"><summary>All ${ranked.length} skills, ranked</summary><ul class="pd-list">${list}</ul></details><div class="actions"><button type="button" class="btn" data-pd-print>Print / save as PDF</button><button type="button" class="btn" data-view="skillstable">Compare with the community skills table</button></div><p class="hint">Mapped ${esc(new Date(pdRec.generatedAt).toLocaleDateString())}${pdRec.by ? " · " + esc(pdRec.by) : ""}. This is an AI estimate from your headers and focus areas, so re-map after you change the board.</p>`;
 }
 function pdPrint() {
   const b = board();
@@ -3033,10 +3033,13 @@ function pdPrint() {
 document.addEventListener("click", async event => {
   const t = event.target;
   const sel = t.closest?.("[data-pd-sel]");
-  if (sel) { pdSel = pdSel === sel.dataset.pdSel ? "" : sel.dataset.pdSel; render(); return; }
+  if (sel) { pdCycle(sel.dataset.pdSel); return; }
   if (t.closest?.("[data-pd-print]")) { pdPrint(); return; }
   if (t.closest?.("[data-pd-generate]")) {
     const b = board(); if (!b || pdBusy) return;
+    const edited = pdRec && Object.values(pdRec.items).some(x => x.mine);
+    const gbtn = t.closest("[data-pd-generate]");
+    if (edited && !gbtn.dataset.armed) { gbtn.dataset.armed = "1"; gbtn.textContent = "Click again: this replaces your changes"; return; }
     pdBusy = true; render();
     try { pdRec = (await api("/api/periodic/generate", { method: "POST", body: JSON.stringify({ boardId: b.id }) })).record; pdBoardId = b.id; pdSel = ""; showToast("Skills table ready."); }
     catch (error) { showToast(error.message); }
@@ -3097,6 +3100,28 @@ document.addEventListener("change", event => {
 
 function liLink(url) {
   return typeof url === "string" && url.startsWith("https://www.linkedin.com/in/") ? ` <a class="li-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Open LinkedIn profile">in&nbsp;LinkedIn ↗</a>` : "";
+}
+
+var pdSaveTimer = null;
+function pdQueueSave() {
+  clearTimeout(pdSaveTimer);
+  const boardId = pdBoardId || board()?.id;
+  pdSaveTimer = setTimeout(async () => {
+    if (!pdRec || !boardId) return;
+    try { await api("/api/periodic/save", { method: "POST", body: JSON.stringify({ boardId, items: pdRec.items }) }); }
+    catch (error) { showToast(error.message || "Your changes couldn't be saved."); }
+  }, 700);
+}
+function pdCycle(id) {
+  const b = board();
+  if (!b) return;
+  if (!pdRec) pdRec = { boardId: b.id, items: {}, by: "Edited by you", generatedAt: new Date().toISOString() };
+  pdBoardId = b.id;
+  const cur = pdRec.items[id]?.level || 0, next = (cur + 1) % 4;
+  if (next === 0) delete pdRec.items[id]; else pdRec.items[id] = { ...(pdRec.items[id] || {}), level: next, mine: true };
+  pdSel = id;
+  render();
+  pdQueueSave();
 }
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----

@@ -750,6 +750,12 @@ export default {
       if (url.pathname.startsWith("/api/periodic")) {
         if (request.method === "GET" && url.pathname === "/api/periodic/community") return json({ catalogue: SKILL_TABLE, ...(await store.periodicCommunity()) });
         if (request.method === "GET") return json({ catalogue: SKILL_TABLE, record: await store.periodicGet(subject, url.searchParams.get("boardId") || "") });
+        if (request.method === "POST" && url.pathname === "/api/periodic/save") {
+          const text = await request.text();
+          if (text.length > 20_000) return json({ error: "That request is too large." }, 413);
+          const p = JSON.parse(text);
+          return json({ record: await store.periodicSave(subject, String(p?.boardId || ""), p?.items) });
+        }
         if (request.method === "POST" && url.pathname === "/api/periodic/generate") {
           const p = JSON.parse(await request.text());
           if (!env.AI || typeof env.AI.run !== "function") return json({ error: "AI generation is not enabled for this app yet." }, 503);
@@ -2895,6 +2901,24 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     }
     boards.sort((x, y) => x.role.localeCompare(y.role));
     return { boards, counts, totalPublic: records.length };
+  }
+
+  async periodicSave(subject, boardId, input) {
+    const id = String(boardId || "").slice(0, 80);
+    const record = await this.ctx.storage.get(`user:${subject}`);
+    if (!(record?.state?.boards || []).some(x => x.id === id)) throw new TypeError("Choose a role board first.");
+    const key = `periodic:${subject}:${id}`, previous = await this.ctx.storage.get(key);
+    const items = {};
+    for (const [sid, v] of Object.entries(input && typeof input === "object" ? input : {})) {
+      if (!SKILL_IDS.has(sid)) continue;
+      const level = Math.min(3, Math.max(1, parseInt(v?.level, 10) || 0));
+      if (!parseInt(v?.level, 10)) continue;
+      const old = previous?.items?.[sid];
+      items[sid] = { level, why: old?.why || "", ...(old && old.level === level && !old.mine ? {} : { mine: true }) };
+    }
+    const rec = { boardId: id, items, by: previous?.by || "Edited by you", generatedAt: previous?.generatedAt || new Date().toISOString(), editedAt: new Date().toISOString() };
+    await this.ctx.storage.put(key, rec);
+    return rec;
   }
 
   async periodicGenerate(subject, boardId) {
