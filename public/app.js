@@ -2988,7 +2988,7 @@ function pdGrid(readonly) {
   return `<div class="pt-wrap"><div class="pt-grid">${pdCat.map((c, ci) => {
     const tiles = c.skills.filter(s => !pdOnly || items[s.id] || readonly).map(s => {
       const lv = items[s.id]?.level || 0;
-      return `<button type="button" class="pt c${ci + 1} ${lv ? "on l" + lv : "off"} ${pdSel === s.id ? "sel" : ""}" ${readonly ? "" : `data-pd-sel="${esc(s.id)}"`} title="${esc(s.name)}${lv ? " · " + PD_LEVEL[lv] : ""}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${lv ? "●".repeat(lv) : ""}</span></button>`;
+      return `<button type="button" class="pt c${ci + 1} ${lv ? "on l" + lv : "off"} ${pdSel === s.id ? "sel" : ""}" ${readonly ? "" : `data-pd-sel="${esc(s.id)}"`} data-tip="${esc(s.name)}${lv ? " (" + PD_LEVEL[lv] + ")" : ""}: ${esc(s.desc || "")}" aria-label="${esc(s.name)}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${lv ? "●".repeat(lv) : ""}</span></button>`;
     }).join("");
     return `<div class="pt-col"><div class="pt-head c${ci + 1}">${esc(c.title)}</div>${tiles}</div>`;
   }).join("")}</div></div>`;
@@ -3068,7 +3068,7 @@ function skillsCommunityView() {
     let cls, extra = "";
     if (role) { const lv = role.levels[s.id] || 0; cls = lv ? `c${ci + 1} on l${lv}` : "off"; extra = lv ? "●".repeat(lv) : ""; }
     else { const n = scData.counts[s.id]?.n || 0, share = mapped ? n / mapped : 0; cls = n ? `heat h${scHeat(share)}` : "off"; extra = n ? Math.round(share * 100) + "%" : ""; }
-    return `<button type="button" class="pt ${cls} ${scSel === s.id ? "sel" : ""}" data-sc-sel="${esc(s.id)}" title="${esc(s.name)}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${extra}</span></button>`;
+    return `<button type="button" class="pt ${cls} ${scSel === s.id ? "sel" : ""}" data-sc-sel="${esc(s.id)}" data-tip="${esc(s.name)}: ${esc(s.desc || "")}" aria-label="${esc(s.name)}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${extra}</span></button>`;
   }).join("")}</div>`).join("")}</div></div>`;
   let summary, detail = "";
   if (role) {
@@ -3145,7 +3145,7 @@ function pubSkillMap(pb) {
     return `<div class="empty">Loading the skills table…</div>`;
   }
   const lv = pb.skillMap, n = Object.keys(lv).length, core = Object.values(lv).filter(x => x === 3).length;
-  const grid = `<div class="pt-wrap"><div class="pt-grid">${pdCat.map((c, ci) => `<div class="pt-col"><div class="pt-head c${ci + 1}">${esc(c.title)}</div>${c.skills.map(s => { const l = lv[s.id] || 0; return `<span class="pt c${ci + 1} ${l ? "on l" + l : "off"}" title="${esc(s.name)}${l ? " · " + PD_LEVEL[l] : ""}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${l ? "●".repeat(l) : ""}</span></span>`; }).join("")}</div>`).join("")}</div></div>`;
+  const grid = `<div class="pt-wrap"><div class="pt-grid">${pdCat.map((c, ci) => `<div class="pt-col"><div class="pt-head c${ci + 1}">${esc(c.title)}</div>${c.skills.map(s => { const l = lv[s.id] || 0; return `<span class="pt c${ci + 1} ${l ? "on l" + l : "off"}" data-tip="${esc(s.name)}${l ? " (" + PD_LEVEL[l] + ")" : ""}: ${esc(s.desc || "")}"><span class="pt-n">${s.n}</span><span class="pt-s">${esc(s.symbol)}</span><span class="pt-name">${esc(s.name)}</span><span class="pt-dots">${l ? "●".repeat(l) : ""}</span></span>`; }).join("")}</div>`).join("")}</div></div>`;
   return `<section class="pub-skills"><h3>Skills this role needs</h3><p class="hint"><b>${n} of ${pdCat.reduce((t, c) => t + c.skills.length, 0)} skills</b>, ${core} of them core. ●●● core, ●● important, ● helpful.</p>${grid}</section>`;
 }
 document.addEventListener("click", async event => {

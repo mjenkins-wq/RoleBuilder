@@ -413,3 +413,10 @@ tr.mine td{background:var(--peach)}
 .pt.heat.h3 { background: #f6821f; } .pt.heat.h4 { background: #b84a00; }
 
 .li-link { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 700; color: #0a66c2; text-decoration: none; border: 1px solid #0a66c2; border-radius: 6px; padding: 0 6px; }
+
+.pt[data-tip]::after { content: attr(data-tip); position: absolute; z-index: 50; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: 190px; padding: 7px 9px; border-radius: 8px; background: #32170f; color: #fff; font-size: 12px; font-weight: 400; line-height: 1.35; text-align: left; letter-spacing: 0; opacity: 0; pointer-events: none; transition: opacity .12s ease; white-space: normal; }
+.pt[data-tip]:hover::after, .pt[data-tip]:focus-visible::after { opacity: 1; }
+.pt-col:nth-child(-n+2) .pt[data-tip]::after { left: 0; transform: none; }
+.pt-col:nth-last-child(-n+2) .pt[data-tip]::after { left: auto; right: 0; transform: none; }
+@media print { .pt[data-tip]::after { display: none; } }
+@media (hover: none) { .pt[data-tip]::after { display: none; } }

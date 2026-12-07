@@ -1318,6 +1318,80 @@ const SKILL_CATS = [
   { id: "personal", title: "Personal effectiveness", skills: ["Adaptability", "Resilience", "Self-awareness", "Curiosity & learning", "Initiative", "Integrity & ethics", "Emotional intelligence", "Confidence", "Composure under pressure"] },
   { id: "technical", title: "Technical & digital", skills: ["Technical aptitude", "Digital fluency", "Tool & systems proficiency", "Security awareness", "Automation & AI fluency", "Reporting & analytics", "Product knowledge", "Domain expertise", "Documentation"] }
 ];
+const SKILL_DESC = {
+  "Strategic thinking": "Seeing the big picture and shaping long-term direction and priorities.",
+  "Analytical thinking": "Breaking complex information into parts to find patterns and causes.",
+  "Critical thinking": "Questioning assumptions and weighing evidence before drawing conclusions.",
+  "Problem solving": "Finding practical, workable answers to difficult or unclear problems.",
+  "Systems thinking": "Understanding how parts of a business or process affect one another.",
+  "Decision making": "Choosing a sound course of action with the information available.",
+  "Creativity & innovation": "Coming up with new ideas and better ways of doing things.",
+  "Research & insight": "Gathering information and turning it into useful understanding.",
+  "Data literacy": "Reading, questioning and using data to support decisions.",
+  "Written communication": "Writing clearly and concisely for the reader.",
+  "Verbal communication": "Explaining ideas clearly and confidently in conversation.",
+  "Presenting": "Delivering clear, engaging talks and presentations to groups.",
+  "Storytelling": "Using narrative to make a message memorable and persuasive.",
+  "Active listening": "Fully understanding what others say, including what is left unsaid.",
+  "Negotiation": "Reaching agreements that work for both sides.",
+  "Influencing": "Winning support and changing minds without relying on authority.",
+  "Facilitation": "Guiding meetings and workshops so groups reach good outcomes.",
+  "Executive presence": "Communicating with credibility and composure to senior leaders.",
+  "Stakeholder management": "Understanding, engaging and aligning the people who have a stake in the work.",
+  "Relationship building": "Creating trusted, lasting working relationships.",
+  "Teamwork": "Working well with others towards shared goals.",
+  "Cross-functional collaboration": "Working effectively with other teams and departments.",
+  "Partnership building": "Developing mutually beneficial relationships with partners and alliances.",
+  "Customer focus": "Putting customer needs and outcomes at the centre of decisions.",
+  "Networking": "Building and using a wide set of professional contacts.",
+  "Conflict resolution": "Handling disagreements constructively and restoring working relationships.",
+  "Empathy": "Understanding and respecting how other people see and feel about things.",
+  "Vision setting": "Defining an inspiring direction that others want to follow.",
+  "Coaching": "Helping people improve through questions, feedback and support.",
+  "Mentoring": "Sharing experience and guidance to support someone's career growth.",
+  "Delegation": "Handing over the right work, with clear expectations and trust.",
+  "Talent development": "Growing people's skills and building a pipeline of future leaders.",
+  "Motivating others": "Energising people and sustaining their commitment.",
+  "Team building": "Creating and shaping a team that works well together.",
+  "Performance management": "Setting expectations, giving feedback and addressing performance fairly.",
+  "Leading change": "Guiding people and organisations through transition.",
+  "Planning": "Working out the steps, resources and timing needed to reach a goal.",
+  "Prioritisation": "Deciding what matters most and focusing effort there.",
+  "Project management": "Delivering projects on time, scope and budget.",
+  "Time management": "Using time well and meeting deadlines.",
+  "Operational excellence": "Running processes consistently, efficiently and to a high standard.",
+  "Process improvement": "Finding and fixing inefficiencies in how work gets done.",
+  "Goal setting & tracking": "Setting clear targets and measuring progress against them.",
+  "Budget management": "Planning and controlling spend against a budget.",
+  "Accountability": "Taking ownership of commitments and results.",
+  "Revenue generation": "Winning new business and growing revenue.",
+  "Pipeline management": "Building and moving opportunities through the sales funnel.",
+  "Forecasting": "Predicting future results from current trends and data.",
+  "Market awareness": "Understanding market trends, customers and where demand is heading.",
+  "Competitive awareness": "Knowing competitors' strengths, weaknesses and moves.",
+  "Deal structuring": "Shaping the commercial terms of an agreement so it works for both sides.",
+  "Financial acumen": "Understanding how financial measures drive business decisions.",
+  "Business planning": "Turning strategy into a practical plan with targets and resources.",
+  "Risk management": "Spotting, assessing and reducing threats to the business.",
+  "Adaptability": "Adjusting quickly and positively when things change.",
+  "Resilience": "Recovering from setbacks and keeping going under pressure.",
+  "Self-awareness": "Understanding your own strengths, limits and impact on others.",
+  "Curiosity & learning": "Actively seeking to learn and improve.",
+  "Initiative": "Spotting what needs doing and acting without being asked.",
+  "Integrity & ethics": "Acting honestly and doing the right thing, even when it's hard.",
+  "Emotional intelligence": "Recognising and managing your own and others' emotions.",
+  "Confidence": "Backing your judgement and speaking up when it matters.",
+  "Composure under pressure": "Staying calm and clear-headed in stressful situations.",
+  "Technical aptitude": "Quickly understanding and applying technical concepts.",
+  "Digital fluency": "Being comfortable working with digital tools and online channels.",
+  "Tool & systems proficiency": "Using the role's key software and systems well.",
+  "Security awareness": "Understanding security risks and protecting data and customers.",
+  "Automation & AI fluency": "Using automation and AI tools to work faster and smarter.",
+  "Reporting & analytics": "Producing and interpreting reports that guide decisions.",
+  "Product knowledge": "Knowing the products and solutions you work with in depth.",
+  "Domain expertise": "Deep knowledge of a specific industry or subject area.",
+  "Documentation": "Recording processes and decisions clearly for others to use."
+};
 const SKILL_TABLE = (() => {
   const used = new Set();
   let n = 0;
@@ -1331,7 +1405,7 @@ const SKILL_TABLE = (() => {
       for (const ch of letters.slice(1).toLowerCase()) { if (!used.has(first + ch)) { symbol = first + ch; break; } }
       if (!symbol) symbol = first + letters.slice(1, 3).toLowerCase() + n;
       used.add(symbol);
-      return { id: name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), symbol, name, n };
+      return { id: name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), symbol, name, n, desc: SKILL_DESC[name] || "" };
     })
   }));
 })();
