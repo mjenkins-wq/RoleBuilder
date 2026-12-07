@@ -51,7 +51,7 @@ const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" f
 function brandBar() {
   const full = !!profile && state?.welcomeComplete !== false;
   const sec = full ? currentSection() : "";
-  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "recruit" ? "active" : ""}" data-section="recruit">Recruit${features.recruit ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "strategy" ? "active" : ""}" data-section="strategy">Strategy${features.strategy ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "recruit" ? "active" : ""}" data-section="recruit">Recruit${features.recruit ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
   return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
 }
 function hubTabs() {
@@ -203,8 +203,8 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "recruit", "company", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "recruit", "company", "profile", "admin"];
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -214,6 +214,8 @@ function currentPath() {
   else if (view === "public" && publicOpen) path += "/" + encodeURIComponent(publicOpen.id);
   else if (view === "recruit" && rPlan && rSaved) path += "/" + encodeURIComponent(rPlan.id) + "/" + rStep;
   else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab;
+  else if (view === "strategy" && stOpenShared) path += "/shared/" + encodeURIComponent(stOpenShared.strategy.id);
+  else if (view === "strategy" && stRec) path += "/" + stStep;
   else if (view === "groups" && groupOpen) path += "/" + encodeURIComponent(groupOpen.id) + (postOpen ? "/" + encodeURIComponent(postOpen.id) : "");
   else if (view === "admin" && adminTab !== "usage") path += "/" + adminTab;
   const boardId = state?.selectedBoardId;
@@ -248,6 +250,7 @@ async function applyLocation() {
   if (view === "skillstable") await loadSkillsCommunity();
   if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); if (features.recruit && parts[1]) await openRPlan(parts[1], parts[2]); }
   if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) await openTeam(parts[1], parts[2]); }
+  if (view === "strategy") { await loadStrategy(); if (parts[1] === "shared" && parts[2]) await stOpenSharedFn(decodeURIComponent(parts[2])); else if (stRec && ST_STEPS_UI.some(x => x[0] === parts[1])) stStep = parts[1]; }
   if (view === "company" && company?.canEdit) await loadCompany();
   if (view === "admin") { adminTab = ["users", "boards", "licences", "companies"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
 }
@@ -274,6 +277,12 @@ function render() {
   }
   if (view === "recruit") {
     root.innerHTML = `${brandBar()}${recruitHeader()}${recruitView()}<p class="foot">Interview plans are private to you. Questions are AI-drafted: review them before use.</p>`;
+    bind();
+    syncUrl();
+    return;
+  }
+  if (view === "strategy") {
+    root.innerHTML = `${brandBar()}${strategyHeader()}${strategyView()}<p class="foot">Strategies are private to you unless you share them. AI drafts are a starting point: edit before you use them.</p>`;
     bind();
     syncUrl();
     return;
@@ -1086,8 +1095,8 @@ document.addEventListener("change", event => {
 });
 // ---- Self-assessment text boxes grow as you type, so there is no scrolling inside them ----
 function autoGrow(el) { if (!el || !el.scrollHeight) return; el.style.height = "auto"; el.style.height = (el.scrollHeight + 2) + "px"; }
-function growAll() { document.querySelectorAll("textarea[data-note]").forEach(autoGrow); }
-document.addEventListener("input", e => { if (e.target.matches?.("textarea[data-note]")) autoGrow(e.target); });
+function growAll() { document.querySelectorAll("textarea[data-note], textarea[data-st]").forEach(autoGrow); }
+document.addEventListener("input", e => { if (e.target.matches?.("textarea[data-note], textarea[data-st]")) autoGrow(e.target); });
 var growQueued = false;
 new MutationObserver(() => { if (growQueued) return; growQueued = true; requestAnimationFrame(() => { growQueued = false; growAll(); }); }).observe(document.body, { childList: true, subtree: true });
 window.addEventListener("resize", growAll);
@@ -1582,6 +1591,7 @@ function currentSection() {
   if (["public", "groups", "feed", "skillstable"].includes(view)) return "community";
   if (view === "team") return "team";
   if (view === "recruit") return "recruit";
+  if (view === "strategy") return "strategy";
   if (view === "company") return "company";
   if (view === "hiring") return "hiring";
   if (view === "admin") return "admin";
@@ -1594,6 +1604,7 @@ async function loadViewData() {
   else if (view === "skillstable") await loadSkillsCommunity();
   else if (view === "team") { teamOpen = null; await loadTeams(); }
   else if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); }
+  else if (view === "strategy") { stStep = "context"; await loadStrategy(); }
   else if (view === "company") { if (company?.canEdit) await loadCompany(); }
   else if (view === "admin" && viewer?.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
 }
@@ -1816,8 +1827,8 @@ function assignedBanner(b) {
 function adminLicencesPanel() {
   const rows = adminData.licences;
   if (!rows) return `<div class="empty">Loading licences…</div>`;
-  const body = rows.map(r => `<tr><td>${esc(r.username || "—")}</td><td>${esc(r.email)}${r.notSignedIn ? " <small>(not signed in yet)</small>" : ""}</td><td><label><input type="checkbox" data-lic="team" data-lic-email="${esc(r.email)}" ${r.team ? "checked" : ""}> My Team</label></td><td><label><input type="checkbox" data-lic="recruit" data-lic-email="${esc(r.email)}" ${r.recruit ? "checked" : ""}> Recruit</label></td></tr>`).join("");
-  return `<section><p class="hint">My Team and Recruit are licensed extras. Administrators always have both. Tick the boxes to provision people; changes apply immediately.</p><label class="check notify-box"><input type="checkbox" id="licNotify" ${adminNotify ? "checked" : ""}> Email people when I give them new access</label><form class="detail inline-form" id="licGrantForm"><label class="label" for="licEmail">Grant by email</label><input class="text" id="licEmail" name="email" type="email" required placeholder="name@company.com"><label><input type="checkbox" name="team" checked> My Team</label><label><input type="checkbox" name="recruit"> Recruit</label><button class="btn primary" type="submit">Grant</button></form><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Email</th><th>My Team</th><th>Recruit</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+  const body = rows.map(r => `<tr><td>${esc(r.username || "—")}</td><td>${esc(r.email)}${r.notSignedIn ? " <small>(not signed in yet)</small>" : ""}</td><td><label><input type="checkbox" data-lic="team" data-lic-email="${esc(r.email)}" ${r.team ? "checked" : ""}> My Team</label></td><td><label><input type="checkbox" data-lic="recruit" data-lic-email="${esc(r.email)}" ${r.recruit ? "checked" : ""}> Recruit</label></td><td><label><input type="checkbox" data-lic="strategy" data-lic-email="${esc(r.email)}" ${r.strategy ? "checked" : ""}> Strategy</label></td></tr>`).join("");
+  return `<section><p class="hint">My Team, Recruit and Strategy are licensed extras. Administrators always have all of them. Tick the boxes to provision people; changes apply immediately.</p><label class="check notify-box"><input type="checkbox" id="licNotify" ${adminNotify ? "checked" : ""}> Email people when I give them new access</label><form class="detail inline-form" id="licGrantForm"><label class="label" for="licEmail">Grant by email</label><input class="text" id="licEmail" name="email" type="email" required placeholder="name@company.com"><label><input type="checkbox" name="team" checked> My Team</label><label><input type="checkbox" name="recruit"> Recruit</label><label><input type="checkbox" name="strategy"> Strategy</label><button class="btn primary" type="submit">Grant</button></form><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Email</th><th>My Team</th><th>Recruit</th><th>Strategy</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
 }
 document.addEventListener("click", async event => {
   const t = event.target;
@@ -1885,7 +1896,7 @@ document.addEventListener("submit", async event => {
   } else if (form.id === "licGrantForm") {
     event.preventDefault();
     const f = new FormData(form);
-    if (await adminSetAccess({ email: f.get("email"), team: f.has("team"), recruit: f.has("recruit") })) await adminRefresh("licences");
+    if (await adminSetAccess({ email: f.get("email"), team: f.has("team"), recruit: f.has("recruit"), strategy: f.has("strategy") })) await adminRefresh("licences");
   }
 });
 document.addEventListener("change", async event => {
@@ -1900,8 +1911,8 @@ document.addEventListener("change", async event => {
     const email = el.dataset.licEmail;
     const row = [...document.querySelectorAll("[data-lic-email]")].filter(x => x.dataset.licEmail === email);
     const has = k => row.find(x => x.dataset.lic === k)?.checked;
-    const result = await adminSetAccess({ email, team: !!has("team"), recruit: !!has("recruit") });
-    if (result) { const u = (adminData.users || []).find(x => String(x.email).toLowerCase() === email); if (u) u.licence = { team: !!has("team"), recruit: !!has("recruit") }; const l = (adminData.licences || []).find(x => x.email === email); if (l) { l.team = !!has("team"); l.recruit = !!has("recruit"); } }
+    const result = await adminSetAccess({ email, team: !!has("team"), recruit: !!has("recruit"), strategy: !!has("strategy") });
+    if (result) { const u = (adminData.users || []).find(x => String(x.email).toLowerCase() === email); if (u) u.licence = { team: !!has("team"), recruit: !!has("recruit"), strategy: !!has("strategy") }; const l = (adminData.licences || []).find(x => x.email === email); if (l) { l.team = !!has("team"); l.recruit = !!has("recruit"); l.strategy = !!has("strategy"); } }
   }
 });
 
@@ -2616,13 +2627,13 @@ function companyView() {
   if (!companyData) return `<div class="empty">Loading your company…</div>`;
   const c = companyData.company, members = companyData.members;
   const rows = members.map(m => `<tr><td>${avatarMarkup(m.username, m.avatarAt, "sm")} <b>${esc(m.username || "—")}</b></td><td>${esc(m.name)}</td><td>${esc(m.email)}${m.admin ? " <small>(administrator)</small>" : ""}</td></tr>`).join("");
-  return `<section><div class="section-head"><div><div class="eyebrow">Company</div><h2>${esc(c.name)}</h2><p class="hint">Your company's own Hive. People who sign in with ${c.domains.map(d => "@" + esc(d)).join(", ")} belong to it automatically and still take part in the global Hive community.</p></div></div><div class="detail"><h3>What's included</h3><p class="hint">My Team: <b>${c.features.team ? "included" : "not included"}</b> · Recruit: <b>${c.features.recruit ? "included" : "not included"}</b>. Ask your Hive administrator to change this.</p></div>${companyEditor(c)}<div class="detail"><h3>People (${members.length})</h3><p class="hint">Administrators: ${c.admins.length ? c.admins.map(esc).join(", ") : "none set"}.</p>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Name</th><th>Email</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="hint">No one from your company has created a profile yet.</p>`}</div></section>`;
+  return `<section><div class="section-head"><div><div class="eyebrow">Company</div><h2>${esc(c.name)}</h2><p class="hint">Your company's own Hive. People who sign in with ${c.domains.map(d => "@" + esc(d)).join(", ")} belong to it automatically and still take part in the global Hive community.</p></div></div><div class="detail"><h3>What's included</h3><p class="hint">My Team: <b>${c.features.team ? "included" : "not included"}</b> · Recruit: <b>${c.features.recruit ? "included" : "not included"}</b> · Strategy: <b>${c.features.strategy ? "included" : "not included"}</b>. Ask your Hive administrator to change this.</p></div>${c.canEdit ? corpEditor(c) : ""}${companyEditor(c)}<div class="detail"><h3>People (${members.length})</h3><p class="hint">Administrators: ${c.admins.length ? c.admins.map(esc).join(", ") : "none set"}.</p>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Name</th><th>Email</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="hint">No one from your company has created a profile yet.</p>`}</div></section>`;
 }
 function adminCompaniesPanel() {
   const list = adminData.companies;
   if (!list) return `<div class="empty">Loading companies…</div>`;
-  const form = (c, idx) => `<form class="co-form" data-co-admin-form data-co-id="${esc(c?.id || "")}"><div class="rfield"><label class="label">Company name</label><input class="text" name="name" required maxlength="60" value="${esc(c?.name || "")}" placeholder="Acme Inc."></div><div class="rfield"><label class="label">Email domains (comma separated)</label><input class="text" name="domains" required value="${esc((c?.domains || []).join(", "))}" placeholder="acme.com"></div><div class="rfield"><label class="label">Company administrators (emails, comma separated)</label><input class="text" name="admins" value="${esc((c?.admins || []).join(", "))}" placeholder="hr.lead@acme.com"></div><div class="actions"><label><input type="checkbox" name="team" ${c?.team ? "checked" : ""}> My Team for everyone at the company</label><label><input type="checkbox" name="recruit" ${c?.recruit ? "checked" : ""}> Recruit for everyone at the company</label><label><input type="checkbox" name="cfReport" ${c?.cfReport ? "checked" : ""}> Cloudflare self-assessment summary</label></div><div class="actions"><button class="btn primary" type="submit">${c ? "Save details" : "Create company"}</button></div></form>`;
-  const cards = list.map(c => `<details class="detail co-card" ${adminCoOpen === c.id ? "open" : ""}><summary>${c.logoAt ? `<img class="co-logo-sm" src="${esc(coLogoUrl(c))}" alt="">` : ""}<b>${esc(c.name)}</b> <small>${c.domains.map(esc).join(", ")} · ${plural(c.members, "person").replace("persons", "people")} · ${c.team ? "My Team" : ""}${c.team && c.recruit ? " + " : ""}${c.recruit ? "Recruit" : ""}${!c.team && !c.recruit ? "no extras" : ""}</small></summary>${form(c)}${companyEditor(c)}<div class="actions"><button type="button" class="btn danger" data-co-delete="${esc(c.id)}">Delete company</button></div></details>`).join("");
+  const form = (c, idx) => `<form class="co-form" data-co-admin-form data-co-id="${esc(c?.id || "")}"><div class="rfield"><label class="label">Company name</label><input class="text" name="name" required maxlength="60" value="${esc(c?.name || "")}" placeholder="Acme Inc."></div><div class="rfield"><label class="label">Email domains (comma separated)</label><input class="text" name="domains" required value="${esc((c?.domains || []).join(", "))}" placeholder="acme.com"></div><div class="rfield"><label class="label">Company administrators (emails, comma separated)</label><input class="text" name="admins" value="${esc((c?.admins || []).join(", "))}" placeholder="hr.lead@acme.com"></div><div class="actions"><label><input type="checkbox" name="team" ${c?.team ? "checked" : ""}> My Team for everyone at the company</label><label><input type="checkbox" name="recruit" ${c?.recruit ? "checked" : ""}> Recruit for everyone at the company</label><label><input type="checkbox" name="strategy" ${c?.strategy ? "checked" : ""}> Strategy for everyone at the company</label><label><input type="checkbox" name="cfReport" ${c?.cfReport ? "checked" : ""}> Cloudflare self-assessment summary</label></div><div class="actions"><button class="btn primary" type="submit">${c ? "Save details" : "Create company"}</button></div></form>`;
+  const cards = list.map(c => `<details class="detail co-card" ${adminCoOpen === c.id ? "open" : ""}><summary>${c.logoAt ? `<img class="co-logo-sm" src="${esc(coLogoUrl(c))}" alt="">` : ""}<b>${esc(c.name)}</b> <small>${c.domains.map(esc).join(", ")} · ${plural(c.members, "person").replace("persons", "people")} · ${c.team ? "My Team" : ""}${c.team && c.recruit ? " + " : ""}${c.recruit ? "Recruit" : ""}${c.strategy ? (c.team || c.recruit ? " + " : "") + "Strategy" : ""}${!c.team && !c.recruit && !c.strategy ? "no extras" : ""}</small></summary>${form(c)}${companyEditor(c)}<div class="actions"><button type="button" class="btn danger" data-co-delete="${esc(c.id)}">Delete company</button></div></details>`).join("");
   return `<section><p class="hint">Each company is its own branded Hive: its own logo and colours, with My Team and Recruit switched on for everyone on its email domain. Company people still use the global Hive community. Personal email domains such as gmail.com can't be companies.</p><div class="detail"><h3>Add a company</h3>${form(null)}</div>${cards || `<div class="empty">No companies yet.</div>`}</section>`;
 }
 function coSaved(patch) {
@@ -2701,7 +2712,7 @@ document.addEventListener("submit", async event => {
   if (!form) return;
   event.preventDefault();
   const f = new FormData(form);
-  const body = { id: form.dataset.coId || undefined, name: f.get("name"), domains: f.get("domains"), admins: f.get("admins"), team: f.has("team"), recruit: f.has("recruit"), cfReport: f.has("cfReport") };
+  const body = { id: form.dataset.coId || undefined, name: f.get("name"), domains: f.get("domains"), admins: f.get("admins"), team: f.has("team"), recruit: f.has("recruit"), strategy: f.has("strategy"), cfReport: f.has("cfReport") };
   try {
     const r = await api("/api/admin/company/save", { method: "POST", body: JSON.stringify(body) });
     adminCoOpen = r.company.id; showToast(body.id ? "Company saved." : "Company created."); await adminRefresh("companies");
@@ -2823,6 +2834,7 @@ document.addEventListener("input", event => {
 
 // ---- Hive progress: a friendly progress bar for the slow AI jobs ----
 var HP_KINDS = [
+  [/^\/api\/strategy\/generate/, "strategy", "Shaping your strategy", ["Surveying the meadow for where to play…", "Asking the hive how to win…", "Weighing capabilities against the comb…", "Stress-testing the honey stores…", "Aligning the pillars of the hive…", "Polishing the roof…"]],
   [/^\/api\/generate-board/, "board", "Building your honeycomb", ["Surveying the meadow for your role…", "Gathering nectar from job descriptions…", "Sorting competencies into cells…", "Colouring each hexagon…", "Checking nothing overlaps in the comb…", "Adding the finishing wax…"]],
   [/^\/api\/generate-skills/, "skills", "Finding your top skills", ["Listening to the buzz around your role…", "Picking out the soft skills that cut across everything…", "Calibrating for your seniority…", "Polishing the ten best…"]],
   [/^\/api\/cf-report\/generate/, "cf", "Drafting your Cloudflare answers", ["Reading your self-assessment cell by cell…", "Matching your evidence to the Cloudflare Capabilities…", "Mapping your role to the right level…", "Drafting question 1: your overall impact…", "Drafting question 2: your key strengths…", "Drafting question 3: where you can grow…", "Drafting question 4: the things worth shouting about…", "Checking every claim comes from your own notes…", "Smoothing out the wax…"]],
@@ -3247,6 +3259,371 @@ document.addEventListener("click", async event => {
     render();
   } catch (error) { showToast(error.message); }
 });
+
+// ---- Strategy: Playing to Win, one page as VSEM or Strategy House ----
+var stRec = null, stBoards = [], stLoaded = false, stShared = [], stOpenShared = null, stSharedLayout = "vsem";
+var stStep = "context", stBusy = "", stArmed = "", stTimer = null, stAlts = [];
+var ST_STEPS_UI = [["context", "Context"], ["aspiration", "Aspiration"], ["where", "Where to play"], ["how", "How to win"], ["capabilities", "Capabilities"], ["themes", "Priorities"], ["systems", "Systems"], ["stress", "Stress test"], ["onepage", "One page"]];
+var ST_META = {
+  context: { q: "Who is this strategy for?", g: ["Pick the role board that describes your job. Hive uses its headers, strengths and development areas as context for every draft.", "Name the team or unit you lead and say who it serves. Strategy starts with the customer, whether they are inside or outside the company."] },
+  aspiration: { q: "What would winning look like for the people you serve?", g: ["One customer-centred sentence about what winning means. It should be ambitious, but it is not a slogan.", "A number is not an aspiration. Metrics come later, under management systems."] },
+  where: { q: "Where will you play, and where will you not?", g: ["Choose the playing field across five dimensions: geography, products or services, customer segments, channels and where you sit in the value chain.", "Strategy means choosing. Say clearly what you will deliberately NOT do or serve."] },
+  how: { q: "How will you win there?", g: ["Win by being different (differentiation) or by being cheaper to serve (cost leadership). Pick one.", "Trying to be both the cheapest and the premium choice is the 'and trap'."] },
+  capabilities: { q: "What must you be great at?", g: ["List the few capabilities (up to 7) that make your how-to-win real. They should reinforce each other.", "Link each one to your role board: a strength to build on, or a development gap to close."] },
+  themes: { q: "What are your 3 to 5 priorities?", g: ["Each priority is a theme that cuts across the team, not a department or a person's job.", "These become the pillars of the Strategy House and the Execution section of VSEM."] },
+  systems: { q: "What makes the strategy real?", g: ["Describe how you plan and review, where resources go, what you reward and how you communicate.", "Add a few measures with targets and owners so you can tell if you are winning."] },
+  stress: { q: "What would have to be true?", g: ["Work backwards: for this strategy to succeed, what must be true about demand, competition, your capabilities and the money?", "Mark each as OK, weak or unknown. Unknowns are the things to test first."] },
+};
+var ST_CATS = { demand: "Customer demand", competition: "Competitive response", capability: "Capability", financial: "Financial", other: "Other" };
+var ST_STATUS = { ok: "✓ OK", weak: "! Weak", unknown: "? Unknown" };
+
+function stBlank() {
+  return { id: "", boardId: (state && state.selectedBoardId) || "", unit: "", period: String(new Date().getFullYear()), serves: "", constraints: "", myValues: [], layout: "vsem", aspiration: { text: "", customer: "" }, where: { geography: "", products: "", segments: "", channels: "", valueChain: "", wontPlay: "" }, how: { approach: "", proposition: "", advantage: "", sustain: "" }, capabilities: [], themes: [], systems: { planning: "", resources: "", incentives: "", communication: "", measures: [] }, stress: [], challenges: {}, sharedWith: [] };
+}
+function stMerge(s) {
+  const b = stBlank();
+  const out = { ...b, ...s };
+  for (const k of ["aspiration", "where", "how", "systems"]) out[k] = { ...b[k], ...(s[k] || {}) };
+  for (const k of ["capabilities", "themes", "stress", "myValues", "sharedWith"]) out[k] = Array.isArray(s[k]) ? s[k] : [];
+  out.systems.measures = Array.isArray(out.systems.measures) ? out.systems.measures : [];
+  out.challenges = s.challenges || {};
+  return out;
+}
+async function loadStrategy() {
+  stLoaded = false; stOpenShared = null;
+  try { stShared = (await api("/api/strategy/shared")).shared || []; } catch { stShared = []; }
+  if (features?.strategy) {
+    try { const r = await api("/api/strategy"); stRec = r.strategy ? stMerge(r.strategy) : null; stBoards = r.boards || []; }
+    catch (error) { showToast(error.message); }
+  }
+  stLoaded = true;
+}
+async function stOpenSharedFn(id) {
+  try { stOpenShared = await api("/api/strategy/shared/" + encodeURIComponent(id)); stSharedLayout = stOpenShared.strategy.layout === "house" ? "house" : "vsem"; return true; }
+  catch (error) { showToast(error.message); stOpenShared = null; return false; }
+}
+
+// ----- paths, saving -----
+function stGet(path) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), stRec); }
+function stSet(path, value) {
+  const parts = path.split("."); let o = stRec;
+  for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]];
+  o[parts[parts.length - 1]] = value;
+}
+function stStatus(text) { const el = document.getElementById("stSaved"); if (el) el.textContent = text; }
+function stQueue() { stStatus("Saving…"); clearTimeout(stTimer); stTimer = setTimeout(stSaveNow, 900); }
+async function stSaveNow() {
+  clearTimeout(stTimer); stTimer = null;
+  if (!stRec) return true;
+  try { const r = await api("/api/strategy/save", { method: "POST", body: JSON.stringify(stRec) }); stStatus("Saved ✓"); return r; }
+  catch (error) { stStatus("Not saved"); showToast(error.message); return false; }
+}
+function stHasData(k) {
+  const v = stRec[k];
+  if (Array.isArray(v)) return v.length > 0;
+  if (k === "systems") return !!(v.planning || v.resources || v.incentives || v.communication || v.measures.length);
+  return Object.values(v).some(Boolean);
+}
+function stDone(k) {
+  if (k === "context") return !!stRec.unit;
+  if (k === "onepage") return false;
+  return stHasData(k);
+}
+
+// ----- role context (from the leader's own board) -----
+function stBoard() { return (state?.boards || []).find(b => b.id === stRec?.boardId) || null; }
+function stRoleCtx() {
+  const b = stBoard(); if (!b) return null;
+  const groups = b.groups || [];
+  const scored = groups.flatMap(g => (g.activities || []).map(a => ({ title: a.title, score: Number(a.notes?.score) || 0 }))).filter(a => a.score);
+  return {
+    role: b.role, headers: groups.length, areas: groups.reduce((n, g) => n + (g.activities || []).length, 0), assessed: scored.length,
+    strengths: scored.filter(a => a.score >= 4).sort((x, y) => y.score - x.score).slice(0, 5).map(a => a.title),
+    gaps: scored.filter(a => a.score <= 2).sort((x, y) => x.score - y.score).slice(0, 5).map(a => a.title),
+    skills: (b.skills?.items || []).map(s => s.title),
+  };
+}
+function stRoleBox() {
+  const r = stRoleCtx();
+  if (!r) return `<p class="hint">No role board selected. Hive will use what you write here instead.</p>`;
+  const chips = (label, list) => list.length ? `<p class="hint"><b>${label}:</b> ${list.map(esc).join(" · ")}</p>` : "";
+  return `<div class="st-role"><b>${esc(r.role)}</b><p class="hint">${plural(r.headers, "header")}, ${plural(r.areas, "focus area")}, ${r.assessed} assessed.</p>${chips("Strengths", r.strengths)}${chips("Development areas", r.gaps)}${chips("Top skills", r.skills)}</div>`;
+}
+function stValues(s, corp) {
+  const out = (corp || []).map(v => ({ name: v.name, text: v.text || "" }));
+  for (const n of s.myValues || []) if (n && !out.some(v => v.name.toLowerCase() === n.toLowerCase())) out.push({ name: n, text: "" });
+  return out;
+}
+
+// ----- field helpers -----
+function stTa(path, label, rows, ph, hint) {
+  return `<div class="rfield"><label class="label">${esc(label)}</label><textarea class="text st-ta" data-st="${path}" rows="${rows}" placeholder="${esc(ph || "")}">${esc(stGet(path) || "")}</textarea>${hint ? `<p class="hint">${esc(hint)}</p>` : ""}</div>`;
+}
+function stIn(path, label, ph) {
+  return `<div class="rfield"><label class="label">${esc(label)}</label><input class="text st-in" data-st="${path}" value="${esc(stGet(path) || "")}" placeholder="${esc(ph || "")}"></div>`;
+}
+function stLinesTa(path, label, rows, ph) {
+  return `<div class="rfield"><label class="label">${esc(label)}</label><textarea class="text st-ta" data-st="${path}" data-st-lines="1" rows="${rows}" placeholder="${esc(ph || "")}">${esc((stGet(path) || []).join("\n"))}</textarea></div>`;
+}
+
+// ----- local challenges (instant, rule-based) -----
+function stLocalChallenges(k) {
+  const out = [], s = stRec;
+  if (k === "aspiration" && /\d|%|\$|£|€/.test(s.aspiration.text)) out.push("That reads like a metric. What does winning feel like for the customer?");
+  if (k === "aspiration" && s.aspiration.text && !s.aspiration.customer) out.push("Who exactly is the customer here?");
+  if (k === "where" && stHasData("where") && !s.where.wontPlay) out.push("You haven't said where you will NOT play. Without a no, it isn't a choice.");
+  if (k === "how" && s.how.proposition && /cheap|lowest cost|low cost/i.test(s.how.proposition) && /premium|best[- ]in[- ]class|superior/i.test(s.how.proposition)) out.push("Cheapest and premium in the same breath is the 'and trap'. Which one is it?");
+  if (k === "capabilities" && s.capabilities.length > 5) out.push("More than 5 capabilities rarely stay focused. Which would you drop?");
+  if (k === "capabilities" && s.capabilities.some(c => !c.link) && stBoard()) out.push("Some capabilities aren't linked to your role board. Is that a strength to build on or a gap to close?");
+  if (k === "themes" && s.themes.length && (s.themes.length < 3 || s.themes.length > 5)) out.push("Aim for 3 to 5 priorities.");
+  if (k === "systems" && stHasData("systems") && !s.systems.measures.length) out.push("How will you know you're winning? Add at least one measure.");
+  if (k === "stress" && s.stress.some(x => x.status !== "ok")) out.push("Pick the weakest or unknown item and decide the cheapest way to test it.");
+  return out;
+}
+function stChallengeBox(k) {
+  const list = [...(stRec.challenges[k] || []), ...stLocalChallenges(k)];
+  if (!list.length) return "";
+  return `<div class="st-challenge"><b>Worth a second look</b><ul>${list.map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>`;
+}
+function stDraftBar(k) {
+  const busy = stBusy === k, armed = stArmed === k;
+  return `<div class="actions st-draft"><button type="button" class="btn primary" data-st-draft="${k}" ${stBusy ? "disabled" : ""}>${busy ? "Drafting…" : armed ? "Replace what I've written?" : "✨ Draft with Hive"}</button><span class="hint">${armed ? "Click again to replace this step with a new draft." : "Hive drafts from your role board and company values. You edit."}</span></div>`;
+}
+
+// ----- steps -----
+function stStepper() {
+  return `<nav class="st-steps" aria-label="Strategy steps">${ST_STEPS_UI.map(([k, label], i) => `<button type="button" class="st-step ${stStep === k ? "active" : ""} ${stDone(k) ? "done" : ""}" data-st-step="${k}"><span class="dot">${stDone(k) ? "✓" : i + 1}</span>${esc(label)}</button>`).join("")}</nav>`;
+}
+function stNav(k) {
+  const i = ST_STEPS_UI.findIndex(x => x[0] === k);
+  const prev = ST_STEPS_UI[i - 1], next = ST_STEPS_UI[i + 1];
+  return `<div class="actions st-nav">${prev ? `<button type="button" class="btn" data-st-step="${prev[0]}">← ${esc(prev[1])}</button>` : ""}${next ? `<button type="button" class="btn primary" data-st-step="${next[0]}">${esc(next[1])} →</button>` : ""}<span class="hint" id="stSaved">Saved ✓</span></div>`;
+}
+function stIntro(k) {
+  const m = ST_META[k];
+  return `<div class="st-guide"><div class="eyebrow">Step ${ST_STEPS_UI.findIndex(x => x[0] === k) + 1} of ${ST_STEPS_UI.length}</div><h2>${esc(m.q)}</h2>${m.g.map(t => `<p>${esc(t)}</p>`).join("")}</div>`;
+}
+function stContextStep() {
+  const boards = (state?.boards || []).filter(b => !b.assignedTeam);
+  const corp = company?.corp;
+  const hasCorp = corp && (corp.mission || corp.values?.length || corp.priorities?.length);
+  const corpBox = hasCorp
+    ? `<div class="st-role"><b>From ${esc(company.name)}</b>${corp.mission ? `<p>${esc(corp.mission)}</p>` : ""}${corp.values?.length ? `<p class="hint"><b>Values:</b> ${corp.values.map(v => esc(v.name)).join(" · ")}</p>` : ""}${corp.priorities?.length ? `<p class="hint"><b>Priorities:</b> ${corp.priorities.map(esc).join(" · ")}</p>` : ""}<p class="hint">These carry through to the foundation of your one page.</p></div>`
+    : company
+      ? `<p class="hint">${esc(company.name)} hasn't added its mission and values yet.${company.canEdit ? ` <button type="button" class="linkish" data-section="company">Add them on the Company page</button>.` : " A company administrator can add them on the Company page."}</p>`
+      : "";
+  return `${stIntro("context")}
+<div class="rfield"><label class="label">Role board</label><select class="select" data-st="boardId"><option value="">No role board</option>${boards.map(b => `<option value="${esc(b.id)}" ${b.id === stRec.boardId ? "selected" : ""}>${esc(b.role)}</option>`).join("")}</select></div>${stRoleBox()}
+${stIn("unit", "Team or unit", "e.g. Partner Solutions, EMEA")}${stIn("period", "Period", "e.g. FY27")}
+${stTa("serves", "Who does your team serve?", 3, "Customers, stakeholders or internal teams that depend on you")}
+${stTa("constraints", "Constraints and context", 3, "Budget, headcount, deadlines, dependencies")}
+${corpBox}
+${stLinesTa("myValues", hasCorp ? "Your team's own values (optional, one per line)" : "Values to guide this strategy (one per line)", 3, "e.g. Customer first")}
+${stNav("context")}`;
+}
+function stAspirationStep() {
+  const alts = stAlts.length ? `<div class="st-alts"><b>Other wordings</b>${stAlts.map((t, i) => `<button type="button" class="st-alt" data-st-alt="${i}">${esc(t)}</button>`).join("")}</div>` : "";
+  return `${stIntro("aspiration")}${stDraftBar("aspiration")}${stTa("aspiration.text", "Our winning aspiration", 3, "e.g. To be the team every product group asks for first")}${stIn("aspiration.customer", "Who is the customer?", "Internal or external")}${alts}${stChallengeBox("aspiration")}${stNav("aspiration")}`;
+}
+function stWhereStep() {
+  return `${stIntro("where")}${stDraftBar("where")}${stTa("where.geography", "Geography", 2, "Regions or sites")}${stTa("where.products", "Products and services", 2, "What you offer")}${stTa("where.segments", "Customer segments", 2, "Who you focus on")}${stTa("where.channels", "Channels", 2, "How you reach them")}${stTa("where.valueChain", "Value-chain stage", 2, "Where in the process you operate")}${stTa("where.wontPlay", "Where we will NOT play", 3, "What you will deliberately not do or serve")}${stChallengeBox("where")}${stNav("where")}`;
+}
+function stHowStep() {
+  const a = stRec.how.approach;
+  const radio = (v, label, hint) => `<label class="st-radio"><input type="radio" name="st-approach" data-st="how.approach" value="${v}" ${a === v ? "checked" : ""}><span><b>${label}</b><small>${hint}</small></span></label>`;
+  return `${stIntro("how")}${stDraftBar("how")}<div class="rfield"><label class="label">Approach</label><div class="st-radios">${radio("differentiation", "Differentiation", "Be different in a way customers value")}${radio("cost", "Cost leadership", "Be the cheapest to deliver and serve")}</div></div>${stTa("how.proposition", "Value proposition", 3, "What the customer gets from you")}${stTa("how.advantage", "Our competitive advantage", 3, "What you do differently or better")}${stTa("how.sustain", "Why it lasts", 3, "Why it's hard to copy")}${stChallengeBox("how")}${stNav("how")}`;
+}
+function stCapabilitiesStep() {
+  const r = stRoleCtx();
+  const hint = r && (r.strengths.length || r.gaps.length) ? `<p class="hint">From your role board. Strengths: ${r.strengths.map(esc).join(", ") || "none yet"}. Gaps: ${r.gaps.map(esc).join(", ") || "none yet"}.</p>` : "";
+  const rows = stRec.capabilities.map((c, i) => `<div class="st-row"><div class="st-row-head"><b>Capability ${i + 1}</b><button type="button" class="btn danger" data-st-del="capabilities.${i}">Remove</button></div>${stIn(`capabilities.${i}.name`, "Name", "e.g. Partner enablement")}${stTa(`capabilities.${i}.why`, "Why it matters", 2, "")}${stIn(`capabilities.${i}.link`, "Where it shows up in your role board", "A header, skill or gap")}</div>`).join("");
+  return `${stIntro("capabilities")}${stDraftBar("capabilities")}${hint}${rows}${stRec.capabilities.length < 7 ? `<div class="actions"><button type="button" class="btn" data-st-add="capabilities">+ Add a capability</button></div>` : ""}${stChallengeBox("capabilities")}${stNav("capabilities")}`;
+}
+function stThemesStep() {
+  const rows = stRec.themes.map((t, i) => `<div class="st-row"><div class="st-row-head"><b>Priority ${i + 1}</b><button type="button" class="btn danger" data-st-del="themes.${i}">Remove</button></div>${stIn(`themes.${i}.title`, "Theme", "e.g. Make onboarding effortless")}${stLinesTa(`themes.${i}.goals`, "Goals (one per line, up to 3)", 3, "")}${stLinesTa(`themes.${i}.initiatives`, "Initiatives (one per line, up to 3)", 3, "")}</div>`).join("");
+  return `${stIntro("themes")}${stDraftBar("themes")}${rows}${stRec.themes.length < 5 ? `<div class="actions"><button type="button" class="btn" data-st-add="themes">+ Add a priority</button></div>` : ""}${stChallengeBox("themes")}${stNav("themes")}`;
+}
+function stSystemsStep() {
+  const rows = stRec.systems.measures.map((m, i) => `<div class="st-measure"><input class="text" data-st="systems.measures.${i}.name" value="${esc(m.name)}" placeholder="Measure"><input class="text" data-st="systems.measures.${i}.target" value="${esc(m.target)}" placeholder="Target"><input class="text" data-st="systems.measures.${i}.owner" value="${esc(m.owner)}" placeholder="Owner"><button type="button" class="btn danger" data-st-del="systems.measures.${i}" aria-label="Remove measure">✕</button></div>`).join("");
+  return `${stIntro("systems")}${stDraftBar("systems")}${stTa("systems.planning", "Planning and review rhythm", 2, "e.g. Quarterly review")}${stTa("systems.resources", "Resources", 2, "People, budget, tools")}${stTa("systems.incentives", "Incentives and recognition", 2, "")}${stTa("systems.communication", "Communication", 2, "")}<div class="rfield"><label class="label">Measures</label>${rows}${stRec.systems.measures.length < 6 ? `<div class="actions"><button type="button" class="btn" data-st-add="systems.measures">+ Add a measure</button></div>` : ""}</div>${stChallengeBox("systems")}${stNav("systems")}`;
+}
+function stStressStep() {
+  const rows = stRec.stress.map((x, i) => `<div class="st-row"><div class="st-row-head"><select class="select" data-st="stress.${i}.category">${Object.entries(ST_CATS).map(([k, l]) => `<option value="${k}" ${x.category === k ? "selected" : ""}>${l}</option>`).join("")}</select><select class="select" data-st="stress.${i}.status">${Object.entries(ST_STATUS).map(([k, l]) => `<option value="${k}" ${x.status === k ? "selected" : ""}>${l}</option>`).join("")}</select><button type="button" class="btn danger" data-st-del="stress.${i}">Remove</button></div>${stIn(`stress.${i}.question`, "What must be true?", "")}${stTa(`stress.${i}.answer`, "What we know so far", 2, "")}</div>`).join("");
+  return `${stIntro("stress")}${stDraftBar("stress")}${rows}${stRec.stress.length < 8 ? `<div class="actions"><button type="button" class="btn" data-st-add="stress">+ Add an item</button></div>` : ""}${stChallengeBox("stress")}${stNav("stress")}`;
+}
+
+// ----- one page -----
+function stPara(t) { return esc(t).replace(/\n/g, "<br>"); }
+function stUl(list) { return list?.length ? `<ul>${list.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""; }
+function stWhereItems(w) { return [["Geography", w.geography], ["Offer", w.products], ["Customers", w.segments], ["Channels", w.channels], ["Value chain", w.valueChain]].filter(x => x[1]); }
+function stHead(s, o) {
+  return `<header class="sx-head"><div class="sx-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div></div>${o.company ? `<div class="sx-co">${o.company.logoAt ? `<img src="${esc(coLogoUrl(o.company))}" alt="">` : ""}<b>${esc(o.company.name)}</b></div>` : ""}<div class="sx-title"><span>Strategy</span><h2>${esc(s.unit || "Untitled strategy")}${s.period ? ` · ${esc(s.period)}` : ""}</h2><small>${esc(o.owner)}</small></div></header>`;
+}
+function stFoot(s, o) {
+  return o.values.length ? `<footer class="sx-foot"><b>Values</b> ${o.values.map(v => esc(v.name)).join(" · ")}</footer>` : "";
+}
+function stMust(s) {
+  const order = { weak: 0, unknown: 1, ok: 2 };
+  return [...s.stress].filter(x => x.question).sort((a, b) => order[a.status] - order[b.status]).slice(0, 4);
+}
+function stRhythm(s) {
+  return [["Planning", s.systems.planning], ["Resources", s.systems.resources], ["Incentives", s.systems.incentives], ["Communication", s.systems.communication]].filter(x => x[1]).map(([l, t]) => `<p><b>${l}:</b> ${esc(t)}</p>`).join("");
+}
+function stMeasureTable(s) {
+  return s.systems.measures.length ? `<table class="sx-table"><thead><tr><th>Measure</th><th>Target</th><th>Owner</th></tr></thead><tbody>${s.systems.measures.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.target)}</td><td>${esc(m.owner)}</td></tr>`).join("")}</tbody></table>` : "";
+}
+function stVsem(s, o) {
+  const wi = stWhereItems(s.where);
+  const how = [s.how.approach ? `<p class="sx-tag">${s.how.approach === "cost" ? "Cost leadership" : "Differentiation"}</p>` : "", s.how.proposition ? `<p><b>Value:</b> ${esc(s.how.proposition)}</p>` : "", s.how.advantage ? `<p><b>Advantage:</b> ${esc(s.how.advantage)}</p>` : "", s.how.sustain ? `<p><b>Why it lasts:</b> ${esc(s.how.sustain)}</p>` : ""].join("");
+  const caps = s.capabilities.length ? `<ul>${s.capabilities.map(c => `<li><b>${esc(c.name)}</b>${c.why ? `: ${esc(c.why)}` : ""}</li>`).join("")}</ul>` : "";
+  const themes = s.themes.map(t => `<div class="sx-theme"><b>${esc(t.title)}</b>${stUl(t.initiatives)}</div>`).join("");
+  const must = stMust(s).map(x => `<li><span class="sx-st sx-${x.status}">${x.status === "ok" ? "✓" : x.status === "weak" ? "!" : "?"}</span> ${esc(x.question)}</li>`).join("");
+  return `<div class="sx-sheet sx-vsem">${stHead(s, o)}
+<div class="sx-row sx-v"><div class="sx-label">Vision</div><div class="sx-cell"><p class="sx-big">${stPara(s.aspiration.text || "Add your winning aspiration")}</p>${s.aspiration.customer ? `<p class="sx-sub">For ${esc(s.aspiration.customer)}</p>` : ""}</div></div>
+<div class="sx-row sx-s"><div class="sx-label">Strategy</div><div class="sx-cell sx-two"><div><h4>Where we play</h4>${wi.map(([l, t]) => `<p><b>${l}:</b> ${esc(t)}</p>`).join("")}${s.where.wontPlay ? `<p class="sx-not"><b>We will not:</b> ${esc(s.where.wontPlay)}</p>` : ""}</div><div><h4>How we win</h4>${how}</div></div></div>
+<div class="sx-row sx-e"><div class="sx-label">Execution</div><div class="sx-cell sx-two"><div><h4>Capabilities</h4>${caps}</div><div><h4>Priorities and initiatives</h4>${themes}</div></div></div>
+<div class="sx-row sx-m"><div class="sx-label">Metrics</div><div class="sx-cell sx-two"><div><h4>Measures</h4>${stMeasureTable(s)}${stRhythm(s)}</div><div><h4>What must be true</h4>${must ? `<ul class="sx-must">${must}</ul>` : ""}</div></div></div>
+${stFoot(s, o)}</div>`;
+}
+function stHouse(s, o) {
+  const wi = stWhereItems(s.where);
+  const pillars = s.themes.map(t => `<div class="sx-pillar"><h4>${esc(t.title)}</h4>${t.goals.length ? `<p class="sx-k">Goals</p>${stUl(t.goals)}` : ""}${t.initiatives.length ? `<p class="sx-k">Initiatives</p>${stUl(t.initiatives)}` : ""}</div>`).join("") || `<div class="sx-pillar"><h4>Add your priorities</h4></div>`;
+  const caps = s.capabilities.length ? `<ul>${s.capabilities.map(c => `<li>${esc(c.name)}</li>`).join("")}</ul>` : "";
+  return `<div class="sx-sheet sx-house">${stHead(s, o)}
+<div class="sx-roof"><span class="sx-k">Winning aspiration</span><p>${stPara(s.aspiration.text || "Add your winning aspiration")}</p></div>
+<div class="sx-band"><div><h4>Where we play</h4>${wi.map(([l, t]) => `<p><b>${l}:</b> ${esc(t)}</p>`).join("")}${s.where.wontPlay ? `<p class="sx-not"><b>We will not:</b> ${esc(s.where.wontPlay)}</p>` : ""}</div><div><h4>How we win</h4>${s.how.proposition ? `<p>${esc(s.how.proposition)}</p>` : ""}${s.how.advantage ? `<p><b>Advantage:</b> ${esc(s.how.advantage)}</p>` : ""}</div></div>
+<div class="sx-pillars">${pillars}</div>
+<div class="sx-base"><div><h4>Values</h4>${stUl(o.values.map(v => v.text ? `${v.name}: ${v.text}` : v.name))}</div><div><h4>Capabilities</h4>${caps}</div><div><h4>Management systems</h4>${stRhythm(s)}${s.systems.measures.length ? `<p><b>Measures:</b> ${s.systems.measures.map(m => esc(m.name + (m.target ? " (" + m.target + ")" : ""))).join("; ")}</p>` : ""}</div></div></div>`;
+}
+function stOnePage(s, o, layout) { return layout === "house" ? stHouse(s, o) : stVsem(s, o); }
+function stOwnerName() { return [profile?.firstNames, profile?.surname].filter(Boolean).join(" ") || viewer?.email || ""; }
+function stOwnOpts() { return { company, owner: stOwnerName(), values: stValues(stRec, company?.corp?.values) }; }
+function stSharedOpts() { const d = stOpenShared; return { company: d.company, owner: d.owner, values: stValues(d.strategy, d.company?.values) }; }
+function stChecks(s) {
+  return [["Team and context", s.unit], ["Winning aspiration", s.aspiration.text], ["Where to play and where not", s.where.segments && s.where.wontPlay], ["How to win", s.how.proposition || s.how.advantage], ["At least one capability", s.capabilities.length], ["3 to 5 priorities", s.themes.length >= 3], ["At least one measure", s.systems.measures.length], ["Stress test started", s.stress.length]];
+}
+function stOnePageStep() {
+  const checks = stChecks(stRec);
+  const layoutBtn = (k, l) => `<button type="button" class="btn ${stRec.layout === k ? "primary" : ""}" data-st-layout="${k}">${l}</button>`;
+  return `<div class="st-guide"><div class="eyebrow">Step 9 of 9</div><h2>Your one page</h2><p>Choose a layout. Both are built from the same answers, so you can switch at any time.</p></div>
+<div class="actions st-layouts">${layoutBtn("vsem", "VSEM")}${layoutBtn("house", "Strategy House")}<button type="button" class="btn primary" data-st-print="1">Print / Save as PDF</button></div>
+<ul class="st-checks">${checks.map(([l, ok]) => `<li class="${ok ? "ok" : ""}">${ok ? "✓" : "○"} ${esc(l)}</li>`).join("")}</ul>
+<div class="sx-wrap">${stOnePage(stRec, stOwnOpts(), stRec.layout)}</div>
+<div class="detail"><h3>Share with your team</h3><p class="hint">Private by default. Colleagues you list here (same company email domain) can view the one page, read-only.</p><textarea class="text st-ta" id="stShareBox" rows="3" placeholder="name@company.com, one per line">${esc((stRec.sharedWith || []).join("\n"))}</textarea><div class="actions"><button type="button" class="btn primary" data-st-share-save="1">Save sharing</button></div></div>
+<div class="actions"><button type="button" class="btn danger" data-st-delete="1">${stArmed === "delete" ? "Click again to delete this strategy" : "Delete this strategy"}</button></div>
+${stNav("onepage")}`;
+}
+function stPrint(s, o, layout) {
+  const html = `<section class="pr-sec pr-first pr-wide">${stOnePage(s, o, layout)}</section>`;
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = `Strategy - ${s.unit || "Hive"}`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  setTimeout(() => window.print(), 300);
+}
+
+// ----- page -----
+function strategyHeader() {
+  return `<header class="top"><div><div class="eyebrow">Strategy</div><h1 class="title">Build your team's strategy on one page</h1><p class="sub">Work through the Playing to Win choices with your role and company as context, then print a one-page VSEM or Strategy House.</p></div></header>`;
+}
+function stSharedCards() {
+  if (!stShared.length) return "";
+  return `<section><div class="section-head"><div><h2>Shared with me</h2><p class="hint">Strategies colleagues have shared with you. Read-only.</p></div></div><div class="group-grid">${stShared.map(p => `<article class="group-card"><div class="eyebrow">${esc(p.period || "Strategy")}</div><h3>${esc(p.unit || "Untitled strategy")}</h3><p class="hint">Shared by ${esc(p.owner)}</p><div class="actions"><button type="button" class="btn primary" data-st-shared-open="${esc(p.id)}">Open</button></div></article>`).join("")}</div></section>`;
+}
+function stSharedView() {
+  const s = stOpenShared.strategy;
+  return `<section><div class="actions"><button type="button" class="btn" data-st-shared-back="1">← Back</button><button type="button" class="btn ${stSharedLayout === "vsem" ? "primary" : ""}" data-st-slayout="vsem">VSEM</button><button type="button" class="btn ${stSharedLayout === "house" ? "primary" : ""}" data-st-slayout="house">Strategy House</button><button type="button" class="btn" data-st-sprint="1">Print / Save as PDF</button></div><div class="sx-wrap">${stOnePage(s, stSharedOpts(), stSharedLayout)}</div></section>`;
+}
+function stStart() {
+  return `${stSharedCards()}<section class="detail"><h2>Start your strategy</h2><p>Hive walks you through the five Playing to Win choices (winning aspiration, where to play, how to win, capabilities and management systems), adds a simple stress test, and turns the answers into one page.</p><p class="hint">One strategy per leader. Private until you share it.</p><div class="actions"><button type="button" class="btn primary" data-st-start="1">Start my strategy</button></div></section>`;
+}
+function strategyView() {
+  if (stOpenShared) return stSharedView();
+  if (!features?.strategy) return stSharedCards() + lockedPage("Strategy", "Strategy guides a team leader through the Playing to Win choices and produces a one-page VSEM or Strategy House.");
+  if (!stLoaded) return `<div class="empty">Loading…</div>`;
+  if (!stRec) return stStart();
+  const bodies = { context: stContextStep, aspiration: stAspirationStep, where: stWhereStep, how: stHowStep, capabilities: stCapabilitiesStep, themes: stThemesStep, systems: stSystemsStep, stress: stStressStep, onepage: stOnePageStep };
+  return `${stSharedCards()}<div class="st-wrap">${stStepper()}<div class="st-main">${(bodies[stStep] || stContextStep)()}</div></div>`;
+}
+
+// ----- events -----
+var ST_BLANKS = { capabilities: () => ({ name: "", why: "", link: "" }), themes: () => ({ title: "", goals: [], initiatives: [] }), "systems.measures": () => ({ name: "", target: "", owner: "" }), stress: () => ({ category: "demand", question: "", answer: "", status: "unknown" }) };
+var ST_MAX = { capabilities: 7, themes: 5, "systems.measures": 6, stress: 8 };
+async function stDraft(k) {
+  if (stBusy) return;
+  if (stHasData(k) && stArmed !== k) { stArmed = k; render(); return; }
+  await stSaveNow();
+  stBusy = k; stArmed = ""; render();
+  try {
+    const r = await api("/api/strategy/generate", { method: "POST", body: JSON.stringify({ step: k }) });
+    stRec[k] = k === "stress" || k === "capabilities" || k === "themes" ? r.draft : { ...stRec[k], ...r.draft };
+    stRec.challenges[k] = r.challenges || [];
+    if (k === "aspiration") stAlts = r.alternatives || [];
+    await stSaveNow();
+    showToast("Draft ready. Edit anything, it's yours.");
+  } catch (error) { showToast(error.message); }
+  stBusy = ""; render();
+}
+document.addEventListener("input", event => {
+  const el = event.target.closest?.("[data-st]");
+  if (!el || !stRec) return;
+  stSet(el.dataset.st, el.dataset.stLines ? el.value.split("\n") : el.value);
+  stQueue();
+});
+document.addEventListener("change", event => {
+  const el = event.target.closest?.("[data-st]");
+  if (el && stRec && el.dataset.st === "boardId") render();
+});
+document.addEventListener("click", async event => {
+  const t = event.target, q = sel => t.closest?.(sel);
+  let el;
+  if ((el = q("[data-st-start]"))) { stRec = stBlank(); stStep = "context"; await stSaveNow(); render(); return; }
+  if ((el = q("[data-st-step]"))) { await stSaveNow(); stStep = el.dataset.stStep; stArmed = ""; render(); syncUrl(); window.scrollTo({ top: 0 }); return; }
+  if ((el = q("[data-st-add]"))) {
+    const path = el.dataset.stAdd, list = stGet(path);
+    if (list.length < ST_MAX[path]) { list.push(ST_BLANKS[path]()); stQueue(); render(); }
+    return;
+  }
+  if ((el = q("[data-st-del]"))) {
+    const parts = el.dataset.stDel.split("."), i = Number(parts.pop());
+    stGet(parts.join(".")).splice(i, 1); stQueue(); render(); return;
+  }
+  if ((el = q("[data-st-draft]"))) { await stDraft(el.dataset.stDraft); return; }
+  if ((el = q("[data-st-alt]"))) { stRec.aspiration.text = stAlts[Number(el.dataset.stAlt)] || stRec.aspiration.text; stQueue(); render(); return; }
+  if ((el = q("[data-st-layout]"))) { stRec.layout = el.dataset.stLayout; stQueue(); render(); return; }
+  if (q("[data-st-print]")) { stPrint(stRec, stOwnOpts(), stRec.layout); return; }
+  if (q("[data-st-share-save]")) {
+    const lines = document.getElementById("stShareBox").value.split("\n");
+    try { const r = await api("/api/strategy/save", { method: "POST", body: JSON.stringify({ ...stRec, sharedWith: lines }) }); stRec.sharedWith = r.saved.sharedWith || []; showToast(stRec.sharedWith.length ? `Shared with ${stRec.sharedWith.length} ${stRec.sharedWith.length === 1 ? "person" : "people"}.` : "Not shared with anyone."); render(); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  if (q("[data-st-delete]")) {
+    if (stArmed !== "delete") { stArmed = "delete"; render(); return; }
+    try { await api("/api/strategy/delete", { method: "POST", body: "{}" }); stRec = null; stStep = "context"; stArmed = ""; showToast("Strategy deleted."); render(); syncUrl(); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  if ((el = q("[data-st-shared-open]"))) { if (await stOpenSharedFn(el.dataset.stSharedOpen)) { render(); syncUrl(); window.scrollTo({ top: 0 }); } return; }
+  if (q("[data-st-shared-back]")) { stOpenShared = null; render(); syncUrl(); return; }
+  if ((el = q("[data-st-slayout]"))) { stSharedLayout = el.dataset.stSlayout; render(); return; }
+  if (q("[data-st-sprint]")) { stPrint(stOpenShared.strategy, stSharedOpts(), stSharedLayout); return; }
+  if ((el = q("[data-corp-save]"))) {
+    const box = el.closest("[data-corp-box]"), val = k => box.querySelector(`[data-corp="${k}"]`).value;
+    const values = val("values").split("\n").map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf(":"); return i > 0 ? { name: l.slice(0, i).trim(), text: l.slice(i + 1).trim() } : { name: l, text: "" }; });
+    try {
+      const r = await api("/api/company/corporate", { method: "POST", body: JSON.stringify({ companyId: box.dataset.coId, mission: val("mission"), values, priorities: val("priorities").split("\n") }) });
+      coSaved(r.company); showToast("Corporate context saved."); render();
+    } catch (error) { showToast(error.message); }
+  }
+});
+function corpEditor(c) {
+  const k = c.corp || {};
+  const vals = (k.values || []).map(v => v.text ? `${v.name}: ${v.text}` : v.name).join("\n");
+  return `<div class="detail" data-corp-box data-co-id="${esc(c.id)}"><h3>Corporate context for Strategy</h3><p class="hint">Hive pulls this into every team leader's strategy: values form the foundation of the one page, and the mission and priorities guide the drafts. Add to it as you go.</p><div class="rfield"><label class="label">Mission or purpose</label><textarea class="text" data-corp="mission" rows="2" maxlength="400">${esc(k.mission || "")}</textarea></div><div class="rfield"><label class="label">Company values (one per line, optionally "Name: what it means")</label><textarea class="text" data-corp="values" rows="5">${esc(vals)}</textarea></div><div class="rfield"><label class="label">Strategic priorities this year (one per line)</label><textarea class="text" data-corp="priorities" rows="4">${esc((k.priorities || []).join("\n"))}</textarea></div><div class="actions"><button type="button" class="btn primary" data-corp-save="1">Save corporate context</button></div></div>`;
+}
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
