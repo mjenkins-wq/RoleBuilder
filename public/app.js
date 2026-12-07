@@ -3418,7 +3418,7 @@ function stContextStep() {
       : "";
   const bl = stRec.baseline;
   const metrics = bl.metrics.length ? `<div class="st-chips">${bl.metrics.map((m, i) => `<span class="st-chip"><b>${esc(m.name)}</b> ${esc(m.value)}${m.trend ? ` <small>${esc(m.trend)}</small>` : ""}<button type="button" data-st-del="baseline.metrics.${i}" aria-label="Remove">✕</button></span>`).join("")}</div>` : "";
-  const baseline = `<div class="detail"><h3>Where you are today (baseline)</h3><p class="hint">Summarise last year in your own words, or upload or paste a full-year dashboard and let Hive summarise it. Hive uses this to keep drafts and targets realistic.</p>${stTa("baseline.summary", "Baseline summary", 5, "What went well, what fell short, the numbers that matter")}${metrics}<div class="rfield"><label class="label">Upload a dashboard export (CSV, TSV, TXT, MD or JSON)</label><input type="file" data-st-file="1" accept=".csv,.tsv,.txt,.md,.json,text/*">${bl.fileName ? `<p class="hint">Loaded: ${esc(bl.fileName)}</p>` : ""}<p class="hint">Hive can't read Excel, PDF or image dashboards yet. Export the sheet as CSV, or paste the key numbers below.</p></div><div class="rfield"><label class="label">Dashboard data to summarise</label><textarea class="text st-ta" id="stBaseText" rows="4" placeholder="Paste numbers or a table here">${esc(stBaseText)}</textarea></div><div class="actions"><button type="button" class="btn primary" data-st-baseline="1" ${stBusy ? "disabled" : ""}>${stBusy === "baseline" ? "Reading…" : "✨ Summarise with Hive"}</button><span class="hint">The raw data isn't stored, only the summary.</span></div></div>`;
+  const baseline = `<div class="detail"><h3>Where you are today (baseline)</h3><p class="hint">Summarise last year in your own words, or upload or paste a full-year dashboard and let Hive summarise it. Hive uses this to keep drafts and targets realistic.</p>${stTa("baseline.summary", "Baseline summary", 5, "What went well, what fell short, the numbers that matter")}${metrics}<div class="rfield"><label class="label">Upload last year's dashboard</label><input type="file" data-st-file="1" accept=".pptx,.pdf,.xlsx,.xls,.docx,.ods,.csv,.tsv,.txt,.md,.json,.png,.jpg,.jpeg,.webp">${stBaseFile ? `<p class="hint">Ready: ${esc(stBaseFile.name)} (${(stBaseFile.size / 1048576).toFixed(1)} MB). Choose “Summarise with Hive”.</p>` : bl.fileName ? `<p class="hint">Last file: ${esc(bl.fileName)}</p>` : ""}<p class="hint">Works with PowerPoint (.pptx), PDF, Excel, Word, CSV, text and images, up to 9 MB. For Google Slides use File, Download, then PowerPoint or PDF. Hive reads the text, tables and chart values. Pictures of charts are only described roughly, so check any numbers that come from them.</p></div><div class="rfield"><label class="label">Or paste numbers or a table</label><textarea class="text st-ta" id="stBaseText" rows="4" placeholder="Paste numbers or a table here">${esc(stBaseText)}</textarea></div><div class="actions"><button type="button" class="btn primary" data-st-baseline="1" ${stBusy ? "disabled" : ""}>${stBusy === "baseline" ? "Reading…" : "✨ Summarise with Hive"}</button><span class="hint">The raw data isn't stored, only the summary.</span></div></div>`;
   return `${stIntro("context")}
 <div class="rfield"><label class="label">Role board</label><select class="select" data-st="boardId"><option value="">No role board</option>${boards.map(b => `<option value="${esc(b.id)}" ${b.id === stRec.boardId ? "selected" : ""}>${esc(b.role)}</option>`).join("")}</select></div>${stRoleBox()}
 ${stIn("unit", "Team or unit", "e.g. Partner Solutions, EMEA")}${stIn("period", "Period", "e.g. FY27")}
@@ -3588,15 +3588,18 @@ async function stCondense(kind) {
   } catch (error) { showToast(error.message); }
   stBusy = ""; render();
 }
+var stBaseFile = null;
 async function stBaseline() {
   if (stBusy) return;
   const text = stBaseText.trim();
-  if (text.length < 20) { showToast("Paste or upload the dashboard data first."); return; }
+  if (!stBaseFile && text.length < 20) { showToast("Upload a dashboard or paste the numbers first."); return; }
   stBusy = "baseline"; render();
   try {
-    const r = await api("/api/strategy/baseline", { method: "POST", body: JSON.stringify({ text }) });
-    stRec.baseline.summary = r.summary; stRec.baseline.metrics = r.metrics || []; stBaseText = "";
-    await stSaveNow(); showToast("Baseline summarised. Edit it as you like.");
+    const r = stBaseFile
+      ? await api("/api/strategy/baseline-file", { method: "POST", body: JSON.stringify({ name: stBaseFile.name, data: stBaseFile.data }) })
+      : await api("/api/strategy/baseline", { method: "POST", body: JSON.stringify({ text }) });
+    stRec.baseline.summary = r.summary; stRec.baseline.metrics = r.metrics || []; stBaseText = ""; stBaseFile = null;
+    await stSaveNow(); showToast(r.note ? `Baseline summarised (${r.note}). Edit it as you like.` : "Baseline summarised. Edit it as you like.");
   } catch (error) { showToast(error.message); }
   stBusy = ""; render();
 }
@@ -3605,10 +3608,20 @@ document.addEventListener("change", async e => {
   const el = e.target.closest?.("[data-st-file]");
   if (!el || !el.files?.[0] || !stRec) return;
   const f = el.files[0];
-  if (!/\.(csv|tsv|txt|md|json)$/i.test(f.name) && !/^text\//.test(f.type)) { showToast("Hive can read CSV, TSV, TXT, MD or JSON. For Excel or PDF, export as CSV or paste the numbers."); el.value = ""; return; }
-  const t = await f.text();
-  stBaseText = t.slice(0, 45000); stRec.baseline.fileName = f.name.slice(0, 120);
-  if (t.length > 45000) showToast("Large file: Hive will read the first part.");
+  el.value = "";
+  if (/\.(csv|tsv|txt|md|json)$/i.test(f.name) || /^text\//.test(f.type)) {
+    const t = await f.text();
+    stBaseFile = null; stBaseText = t.slice(0, 45000); stRec.baseline.fileName = f.name.slice(0, 120);
+    if (t.length > 45000) showToast("Large file: Hive will read the first part.");
+    stQueue(); render(); return;
+  }
+  if (!/\.(pptx|pdf|xlsx|xls|xlsm|docx|ods|odt|png|jpe?g|webp)$/i.test(f.name)) { showToast("Hive can read PowerPoint (.pptx), PDF, Excel, Word, CSV, text and image files. For Google Slides use File, Download, then PowerPoint or PDF."); return; }
+  if (f.size > 9000000) { showToast("That file is over 9 MB. Export fewer slides or pages, or paste the key numbers."); return; }
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  stBaseFile = { name: f.name.slice(0, 120), data: btoa(bin), size: f.size };
+  stBaseText = ""; stRec.baseline.fileName = f.name.slice(0, 120);
   stQueue(); render();
 });
 document.addEventListener("click", event => {

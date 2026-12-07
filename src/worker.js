@@ -777,8 +777,9 @@ export default {
       if (request.method === "GET" && url.pathname === "/api/strategy") return json(await store.strategyGet(subject));
       if (request.method === "POST") {
         const text = await request.text();
-        if (text.length > 80_000) return json({ error: "That's too large." }, 413);
+        if (text.length > (url.pathname === "/api/strategy/baseline-file" ? 14_000_000 : 80_000)) return json({ error: "That's too large." }, 413);
         const p = JSON.parse(text || "{}");
+        if (url.pathname === "/api/strategy/baseline-file") { if (!env.AI) return json({ error: "AI isn't available." }, 503); return json(await store.strategyBaselineFile(subject, String(p?.name || ""), String(p?.data || ""))); }
         if (url.pathname === "/api/strategy/save") return json({ saved: await store.strategySave(subject, email, p) });
         if (url.pathname === "/api/strategy/condense") { if (!env.AI) return json({ error: "AI isn't available." }, 503); return json(await store.strategyCondense(subject, email, String(p?.kind || ""))); }
         if (url.pathname === "/api/strategy/baseline") { if (!env.AI) return json({ error: "AI isn't available." }, 503); return json(await store.strategyBaseline(subject, p?.text)); }
@@ -1571,6 +1572,159 @@ const STRATEGY_SYSTEM = [
   "Also return 1 to 3 'challenges': pointed, constructive questions or warnings about weaknesses in this draft or the leader's earlier choices (for example an aspiration that is only a metric, a team trying to serve everyone, a capability with no link to the choices). Phrase them as an honest colleague would.",
   "Return the result through the tool as {draft, challenges}.",
 ].join("\n\n");
+// ---- Reading dashboards: PowerPoint (own parser), PDF / Excel / Word / images (Workers AI toMarkdown) ----
+const ST_XML_ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const stXmlText = (s) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+  if (e[0] === "#") { const n = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ""; }
+  return ST_XML_ENT[e.toLowerCase()] ?? m;
+});
+const stTexts = (xml, tag) => [...xml.matchAll(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "g"))].map((m) => stXmlText(m[1]));
+async function stInflateRaw(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function stUnzip(buf, want) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf.buffer ? buf.buffer : buf, buf.byteOffset || 0, u8.length);
+  let e = u8.length - 22;
+  for (; e >= Math.max(0, u8.length - 65557); e--) if (dv.getUint32(e, true) === 0x06054b50) break;
+  if (e < 0 || dv.getUint32(e, true) !== 0x06054b50) throw new TypeError("That file isn't a valid .pptx. In PowerPoint or Google Slides, save or download it as .pptx and try again.");
+  const count = dv.getUint16(e + 10, true);
+  let p = dv.getUint32(e + 16, true);
+  const files = {};
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (!want(name, usize) || usize > 30_000_000) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+    const data = u8.subarray(start, start + csize);
+    if (method === 0) files[name] = data;
+    else if (method === 8) { try { files[name] = await stInflateRaw(data); } catch { /* skip unreadable entry */ } }
+  }
+  return files;
+}
+function stSlideText(xml) {
+  const lines = [];
+  for (const m of xml.matchAll(/<a:tbl>[\s\S]*?<\/a:tbl>|<a:p(?:\s[^>]*)?>[\s\S]*?<\/a:p>/g)) {
+    const chunk = m[0];
+    if (chunk.startsWith("<a:tbl>")) {
+      for (const row of chunk.matchAll(/<a:tr(?:\s[^>]*)?>([\s\S]*?)<\/a:tr>/g)) {
+        const cells = [...row[1].matchAll(/<a:tc(?:\s[^>]*)?>([\s\S]*?)<\/a:tc>/g)].map((c) => stTexts(c[1], "a:t").join("").trim());
+        if (cells.some(Boolean)) lines.push("| " + cells.join(" | ") + " |");
+      }
+    } else {
+      const t = stTexts(chunk, "a:t").join("").trim();
+      if (t) lines.push(t);
+    }
+  }
+  return lines;
+}
+function stChartText(xml) {
+  const out = [];
+  const title = stTexts((xml.match(/<c:title>[\s\S]*?<\/c:title>/) || [""])[0], "a:t").join("").trim();
+  if (title) out.push(`Chart: ${title}`);
+  for (const ser of xml.matchAll(/<c:ser>([\s\S]*?)<\/c:ser>/g)) {
+    const body = ser[1];
+    const pts = (tag) => {
+      const b = (body.match(new RegExp(`<c:${tag}>[\\s\\S]*?</c:${tag}>`)) || [""])[0];
+      return [...b.matchAll(/<c:pt idx="(\d+)"[^>]*>\s*<c:v>([\s\S]*?)<\/c:v>/g)].map((m) => [Number(m[1]), stXmlText(m[2])]);
+    };
+    const name = (pts("tx")[0] || [0, "Series"])[1];
+    const cats = Object.fromEntries(pts("cat"));
+    const vals = pts("val");
+    if (vals.length) out.push(`${name}: ` + vals.map(([i, v]) => `${cats[i] ?? i + 1}=${v}`).join(", "));
+  }
+  return out;
+}
+function stRels(xml, baseDir) {
+  const out = [];
+  for (const m of xml.matchAll(/<Relationship\b[^>]*>/g)) {
+    const type = (m[0].match(/Type="[^"]*\/([a-zA-Z]+)"/) || [])[1];
+    const target = (m[0].match(/Target="([^"]+)"/) || [])[1];
+    if (!type || !target || /TargetMode="External"/.test(m[0])) continue;
+    const stack = [];
+    for (const x of (target.startsWith("/") ? target.slice(1) : baseDir + "/" + target).split("/")) {
+      if (x === "..") stack.pop(); else if (x && x !== ".") stack.push(x);
+    }
+    out.push({ type, path: stack.join("/") });
+  }
+  return out;
+}
+const stImgMime = (p) => (/png$/i.test(p) ? "image/png" : /webp$/i.test(p) ? "image/webp" : /gif$/i.test(p) ? "image/gif" : "image/jpeg");
+async function stReadPptx(env, buf) {
+  const media = [];
+  const files = await stUnzip(buf, (name, usize) =>
+    /^ppt\/(slides|notesSlides|charts)\/[^/]+\.xml$/.test(name) || /^ppt\/slides\/_rels\/[^/]+\.rels$/.test(name) ||
+    (/^ppt\/media\/[^/]+\.(png|jpe?g|webp|gif)$/i.test(name) && usize >= 15000 && usize <= 4_000_000 && media.push(name) <= 40));
+  const slideNames = Object.keys(files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/(\d+)\.xml/)[1], 10) - parseInt(b.match(/(\d+)\.xml/)[1], 10));
+  if (!slideNames.length) throw new TypeError("I couldn't find any slides in that file.");
+  const dec = new TextDecoder(), parts = [], pics = [];
+  let charts = 0;
+  for (const [i, name] of slideNames.entries()) {
+    const relXml = files[`ppt/slides/_rels/${name.split("/").pop()}.rels`];
+    const rels = relXml ? stRels(dec.decode(relXml), "ppt/slides") : [];
+    const lines = [`## Slide ${i + 1}`, ...stSlideText(dec.decode(files[name]))];
+    for (const r of rels) {
+      if (r.type === "chart" && files[r.path]) { charts++; lines.push(...stChartText(dec.decode(files[r.path]))); }
+      if (r.type === "image" && files[r.path]) pics.push({ slide: i + 1, path: r.path, size: files[r.path].length });
+    }
+    const note = rels.find((r) => r.type === "notesSlide" && files[r.path]);
+    if (note) {
+      const nt = stSlideText(dec.decode(files[note.path])).filter((t) => !/^\d+$/.test(t));
+      if (nt.length) lines.push("Speaker notes: " + nt.join(" "));
+    }
+    parts.push(lines.join("\n"));
+  }
+  const textOnly = parts.join("\n").replace(/^## Slide \d+$/gm, "").trim();
+  let described = 0;
+  const top = [...new Map(pics.map((p) => [p.path, p])).values()].sort((a, b) => b.size - a.size).slice(0, 6);
+  if (top.length && env.AI?.toMarkdown) {
+    try {
+      const res = await env.AI.toMarkdown(top.map((p) => ({ name: p.path.split("/").pop(), blob: new Blob([files[p.path]], { type: stImgMime(p.path) }) })));
+      (Array.isArray(res) ? res : [res]).forEach((r, k) => {
+        if (r && r.format !== "error" && r.data && top[k]) { described++; parts[top[k].slide - 1] += `\n[Picture on this slide, machine description, approximate: ${String(r.data).replace(/\s+/g, " ").slice(0, 700)}]`; }
+      });
+    } catch (error) { console.error("Picture description failed", String(error?.message || error).slice(0, 120)); }
+  }
+  return { text: parts.join("\n\n").slice(0, 60000), textLength: textOnly.length, note: `${slideNames.length} slides, ${charts} charts and ${described} pictures read` };
+}
+const ST_DOC_MIME = {
+  pdf: "application/pdf",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", xlsm: "application/vnd.ms-excel.sheet.macroenabled.12",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ods: "application/vnd.oasis.opendocument.spreadsheet", odt: "application/vnd.oasis.opendocument.text",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
+};
+async function stExtractFile(env, name, b64) {
+  const clean = String(name || "file").replace(/[^\w.\- ]/g, "").slice(0, 80) || "file";
+  const ext = ((clean.match(/\.([a-z0-9]+)$/i) || [])[1] || "").toLowerCase();
+  if (ext === "ppt" || ext === "key") throw new TypeError("Hive can't read that older presentation format. In PowerPoint, Google Slides or Keynote, save or download it as .pptx or PDF and try again.");
+  if (ext !== "pptx" && !ST_DOC_MIME[ext]) throw new TypeError("Hive can read PowerPoint (.pptx), PDF, Excel, Word, CSV, text and image files. For Google Slides use File, Download, then PowerPoint or PDF.");
+  let bytes;
+  try {
+    const bin = atob(String(b64 || ""));
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  } catch { throw new TypeError("That upload didn't arrive intact. Please try again."); }
+  if (bytes.length < 100) throw new TypeError("That file looks empty.");
+  if (bytes.length > 10_000_000) throw new TypeError("That file is over 10 MB. Export fewer slides or pages, or paste the key numbers.");
+  if (ext === "pptx") {
+    const r = await stReadPptx(env, bytes);
+    if (r.textLength < 40 && !/Picture on this slide/.test(r.text)) throw new TypeError("I couldn't find readable text in that deck. If the slides are screenshots, upload them as images or paste the key numbers.");
+    return r;
+  }
+  if (!env.AI?.toMarkdown) throw new TypeError("File reading isn't available right now.");
+  const res = await env.AI.toMarkdown({ name: clean, blob: new Blob([bytes], { type: ST_DOC_MIME[ext] }) });
+  const r = Array.isArray(res) ? res[0] : res;
+  if (!r || r.format === "error") throw new TypeError("Hive couldn't read that file: " + String(r?.error || "unknown problem").slice(0, 120));
+  const text = String(r.data || "").slice(0, 60000);
+  const image = ["png", "jpg", "jpeg", "webp"].includes(ext);
+  if (text.trim().length < 40) throw new TypeError("I couldn't find readable text in that file. If it's a scan or screenshots, upload the pages as images or paste the key numbers.");
+  return { text, textLength: text.length, note: image ? "Picture read as a machine description, so check the numbers" : `${ext.toUpperCase()} read` };
+}
+
 const ST_ORDERS = { vsem: ["v", "s", "e", "m"], houseBand: ["where", "how"], houseBase: ["values", "capabilities", "systems"] };
 function stOrder(v) {
   const out = {};
@@ -1644,7 +1798,7 @@ const PAGE_SHAPE = '{"page":{"vision":"","forWhom":"","play":[""],"wontPlay":[""
 const BRIEF_SYSTEM = "You are an executive communications editor writing a strategy briefing for a team leader to give to their senior leader or executive sponsor: a business and executive summary of the overall team plan. " + ST_EDITOR_RULES + " Lead with the point: 'headline' is the single sentence the executive should remember; 'summary' is 3 to 5 sentences (at most 140 words) covering where the team is today (use the baseline), the focus and why, how it will win, what it will deliver and what is needed, with line breaks between short paragraphs if useful. Then: title (e.g. '<team> strategy <period>'); baseline up to 4 factual bullets from the baseline data (omit if none supplied); aspiration; play up to 3 focus bullets; wontPlay up to 2; win up to 3; priorities up to 5 each with a one-line expected outcome and up to 3 key actions; measures up to 6 with name, target, owner; risks up to 4 drawn from weak or unknown stress-test items and capability gaps; asks up to 3 decisions, resources or support the leader proposes to request from leadership, derived from the data and clearly framed as proposals; next90 up to 4 concrete first steps taken from the initiatives. Return via the tool as {briefing}.";
 const BRIEF_TOOL = { name: "submit_briefing", description: "Submit the strategy briefing.", input_schema: { type: "object", properties: { briefing: { type: "object" } }, required: ["briefing"] } };
 const BRIEF_SHAPE = '{"briefing":{"title":"","headline":"","summary":"","baseline":[""],"aspiration":"","play":[""],"wontPlay":[""],"win":[""],"priorities":[{"title":"","outcome":"","actions":[""]}],"measures":[{"name":"","target":"","owner":""}],"risks":[""],"asks":[""],"next90":[""]}}';
-const BASELINE_SYSTEM = "You read a team's full-year performance dashboard or written summary, supplied as pasted text or a CSV/TSV export, and produce a concise baseline for strategy work. " + ST_EDITOR_RULES + " 'summary' is at most 150 words: what went well, what fell short, notable trends and anything that looks unusual, using only figures present in the data. 'metrics' is up to 8 of the most important measures, each {name, value, trend} where trend is a few words such as 'up 12% on last year' only if the data shows it. If the input is unreadable or unrelated to team performance, say so briefly in the summary and return no metrics. Return via the tool as {baseline}.";
+const BASELINE_SYSTEM = "You read a team's full-year performance dashboard or written summary, supplied as text extracted from a slide deck, PDF, spreadsheet or image (slides appear in order, charts as series and values, and picture descriptions are rough machine descriptions to be treated with caution) or as pasted data, and produce a concise baseline for strategy work. " + ST_EDITOR_RULES + " 'summary' is at most 150 words: what went well, what fell short, notable trends and anything that looks unusual, using only figures present in the data. 'metrics' is up to 8 of the most important measures, each {name, value, trend} where trend is a few words such as 'up 12% on last year' only if the data shows it. If the input is unreadable or unrelated to team performance, say so briefly in the summary and return no metrics. Return via the tool as {baseline}.";
 const BASELINE_TOOL = { name: "submit_baseline", description: "Submit the baseline summary.", input_schema: { type: "object", properties: { baseline: { type: "object" } }, required: ["baseline"] } };
 const BASELINE_SHAPE = '{"baseline":{"summary":"","metrics":[{"name":"","value":"","trend":""}]}}';
 const STRATEGY_TOOL = {
@@ -3399,6 +3553,12 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       max: 2000,
       fail: "The AI couldn't read this just now.",
     });
+  }
+
+  async strategyBaselineFile(subject, name, data) {
+    const { text, note } = await stExtractFile(this.env, name, data);
+    const result = await this.strategyBaseline(subject, text);
+    return { ...result, note };
   }
 
   async strategySharedList(email) {
