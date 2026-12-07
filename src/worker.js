@@ -1500,7 +1500,12 @@ function normalizeLinkedIn(raw) {
 
 // ---- Strategy: Playing to Win cascade, rendered as a one-page VSEM or Strategy House ----
 const ST_STEPS = ["aspiration", "where", "how", "capabilities", "themes", "systems", "stress"];
-const stClip = (v, n) => String(v ?? "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim().slice(0, n);
+const stClip = (v, n) => {
+  const s = String(v ?? "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+  if (s.length <= n) return s;
+  const cut = s.slice(0, n - 1), sp = cut.search(/\s\S*$/);
+  return (sp > n * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,;:\-]+$/, "") + "…";
+};
 const stLines = (v, n, each) => (Array.isArray(v) ? v : String(v ?? "").split("\n")).map((x) => stClip(x, each).replace(/\n/g, " ")).filter(Boolean).slice(0, n);
 const stList = (v) => (Array.isArray(v) ? v : []);
 const ST_NORM = {
@@ -1740,12 +1745,12 @@ function stNormBaseline(b) {
 function stNormPage(p) {
   if (!p || typeof p !== "object") return null;
   const out = {
-    vision: stClip(p.vision, 160), forWhom: stClip(p.forWhom, 100),
-    play: stLines(p.play, 4, 100), wontPlay: stLines(p.wontPlay, 3, 80), win: stLines(p.win, 3, 110),
-    capabilities: stList(p.capabilities).slice(0, 6).map((c) => ({ name: stClip(c?.name, 40), line: stClip(c?.line, 80) })).filter((c) => c.name),
-    themes: stList(p.themes).slice(0, 5).map((t) => ({ title: stClip(t?.title, 50), goal: stClip(t?.goal, 100), initiatives: stLines(t?.initiatives, 3, 80) })).filter((t) => t.title),
+    vision: stClip(p.vision, 220), forWhom: stClip(p.forWhom, 120),
+    play: stLines(p.play, 4, 130), wontPlay: stLines(p.wontPlay, 3, 110), win: stLines(p.win, 3, 150),
+    capabilities: stList(p.capabilities).slice(0, 6).map((c) => ({ name: stClip(c?.name, 40), line: stClip(c?.line, 110) })).filter((c) => c.name),
+    themes: stList(p.themes).slice(0, 5).map((t) => ({ title: stClip(t?.title, 60), goal: stClip(t?.goal, 140), initiatives: stLines(t?.initiatives, 3, 110) })).filter((t) => t.title),
     measures: stList(p.measures).slice(0, 6).map((m) => ({ name: stClip(m?.name, 60), target: stClip(m?.target, 40) })).filter((m) => m.name),
-    rhythm: stLines(p.rhythm, 3, 80), mustBeTrue: stLines(p.mustBeTrue, 4, 100),
+    rhythm: stLines(p.rhythm, 3, 110), mustBeTrue: stLines(p.mustBeTrue, 4, 140),
     sig: stClip(p.sig, 40), at: stClip(p.at, 40),
   };
   return out.vision || out.themes.length ? out : null;
@@ -1753,7 +1758,7 @@ function stNormPage(p) {
 function stNormBrief(p) {
   if (!p || typeof p !== "object") return null;
   const out = {
-    title: stClip(p.title, 100), headline: stClip(p.headline, 240), summary: stClip(p.summary, 1200),
+    title: stClip(p.title, 100), headline: stClip(p.headline, 240), summary: stClip(p.summary, 1600),
     baseline: stLines(p.baseline, 4, 170), aspiration: stClip(p.aspiration, 240),
     play: stLines(p.play, 3, 160), wontPlay: stLines(p.wontPlay, 2, 140), win: stLines(p.win, 3, 160),
     priorities: stList(p.priorities).slice(0, 5).map((t) => ({ title: stClip(t?.title, 60), outcome: stClip(t?.outcome, 160), actions: stLines(t?.actions, 3, 120) })).filter((t) => t.title),
