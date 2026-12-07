@@ -138,6 +138,7 @@ function tableView(b) {
 }
 function assessmentView(b) {
   if (!b) return `<div class="empty">Choose or create a role board to begin your assessment.</div>`;
+  skAutoLink(b);
   const sections = [
     ...(b.groups || []).map(group => ({ id: group.id, title: group.title, items: group.activities.map(item => ({ ...item, groupTitle: group.title })) })),
     ...((b.loose || []).length ? [{ id: "__unsorted", title: "Unsorted", items: b.loose.map(item => ({ ...item, groupTitle: "Unsorted" })) }] : []),
@@ -150,6 +151,7 @@ function assessmentView(b) {
   return `<div class="section-head"><div><div class="eyebrow">Self-assessment · section ${assessmentStepIndex + 1} of ${sections.length}</div><h2>${esc(step.title)}</h2><p>Your scores and reflections are private. Scores and notes are kept as you go, and when you move between sections.</p></div><div class="actions"><button class="btn" data-export="assessment">⇩ Export full report</button></div></div><nav class="assessment-sections" aria-label="Assessment sections">${sections.map((section, index) => `<button type="button" class="assessment-section-tab ${index === assessmentStepIndex ? "active" : ""}" data-assessment-step="${index}" aria-current="${index === assessmentStepIndex ? "step" : "false"}"><span>${String(index + 1).padStart(2, "0")}</span><b>${esc(section.title)}</b><small>${section.items.length} item${section.items.length === 1 ? "" : "s"}</small></button>`).join("")}</nav>${step.items.length ? `<div class="assessment-list">${cards}</div>` : `<div class="empty">No focus areas in this section yet.</div>`}<div class="assessment-step-actions"><button type="button" class="btn" data-assessment-step="${assessmentStepIndex - 1}" ${assessmentStepIndex === 0 ? "disabled" : ""}>← Previous section</button><span class="hint">Section ${assessmentStepIndex + 1} of ${sections.length}</span>${assessmentStepIndex < sections.length - 1 ? `<button type="button" class="btn primary" data-assessment-step="${assessmentStepIndex + 1}">Next section →</button>` : `<span class="hint final-step">Final section</span>`}</div>`;
 }
 function reviewView(b) {
+  skAutoLink(b);
   const items = allItems(b);
   const rated = items.filter(a => Number(a.notes?.score) >= 1 && Number(a.notes?.score) <= 5);
   const strengths = [...rated].filter(a => Number(a.notes.score) >= 4).length;
@@ -958,18 +960,74 @@ document.addEventListener("click", async event => {
   }
 });
 
-// ---- Top 10 skills ----
-var skillsBusy = false;
+// ---- Top 10 skills: drawn from the skills table ----
+var skillsBusy = false, skillsLinked = {};
+function skFlat() { return (pdCat || []).flatMap(c => c.skills.map(s => ({ id: s.id, name: s.name, desc: s.desc || "", cat: c.title }))); }
+function skItem(s, old) { return { id: s.id, title: s.name, description: s.desc, category: s.cat, notes: old?.notes || {} }; }
+function skHasWork(s) { return Boolean(Number(s.notes?.score) || ["today", "done", "gap"].some(k => String(s.notes?.[k] || "").trim())); }
+function skSuggest(b) {
+  if (!pdCat || !pdRec || pdBoardId !== b.id) return null;
+  const flat = new Map(skFlat().map(s => [s.id, s]));
+  return Object.entries(pdRec.items || {}).filter(([id]) => flat.has(id))
+    .map(([id, v], i) => ({ s: flat.get(id), level: Number(v.level) || 1, i }))
+    .sort((x, y) => y.level - x.level || x.i - y.i).slice(0, 10).map(x => x.s);
+}
+var SK_STOP = new Set(["and", "the", "for", "with", "skills", "skill", "ability"]);
+var SK_SYN = { speak: "presenting", present: "presenting", writ: "written-communication", influenc: "influencing", collaborat: "cross-functional-collaboration", strateg: "strategic-thinking", analyt: "analytical-thinking", analys: "analytical-thinking", negotiat: "negotiation", stakeholder: "stakeholder-management", relationship: "relationship-building", customer: "customer-focus", adapt: "adaptability", resilien: "resilience", emotional: "emotional-intelligence", coach: "coaching", mentor: "mentoring", plan: "planning", prioriti: "prioritisation", problem: "problem-solving", decision: "decision-making", creativ: "creativity-and-innovation", innovat: "creativity-and-innovation", curios: "curiosity-and-learning", learn: "curiosity-and-learning", ownership: "accountability", accountab: "accountability", listen: "active-listening", storytell: "storytelling", time: "time-management", commercial: "financial-acumen", financ: "financial-acumen", communicat: "verbal-communication", teamwork: "teamwork", empath: "empathy", conflict: "conflict-resolution", delegat: "delegation", initiativ: "initiative", integrit: "integrity-and-ethics", ethic: "integrity-and-ethics", confiden: "confidence", pressure: "composure-under-pressure", composure: "composure-under-pressure" };
+function skTokens(t) { return String(t || "").toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2 && !SK_STOP.has(w)).map(w => w.replace(/(ing|ion|ive|ed|es|s)$/, "")); }
+function skLink(b) {
+  const items = b.skills?.items || [];
+  if (!pdCat || !items.length) return 0;
+  const flat = skFlat(), ids = new Map(flat.map(s => [s.id, s]));
+  const used = new Set(items.filter(s => ids.has(s.id)).map(s => s.id));
+  let n = 0;
+  const out = items.map(item => {
+    if (ids.has(item.id)) return item;
+    const cands = [];
+    const title = String(item.title || "").toLowerCase().trim();
+    const exact = flat.find(s => s.name.toLowerCase() === title);
+    if (exact) cands.push(exact);
+    const toks = skTokens(item.title);
+    for (const t of toks) for (const k of Object.keys(SK_SYN)) if (t.startsWith(k) && ids.has(SK_SYN[k])) cands.push(ids.get(SK_SYN[k]));
+    let best = null, bs = 0; const set = new Set(toks);
+    for (const s of flat) { const c = skTokens(s.name).filter(w => set.has(w)).length; if (c > bs) { bs = c; best = s; } }
+    if (best) cands.push(best);
+    const pick = cands.find(s => !used.has(s.id));
+    if (!pick) return item;
+    used.add(pick.id); n++;
+    return skItem(pick, item);
+  });
+  if (n) b.skills.items = out;
+  return n;
+}
+function skAutoLink(b) {
+  if (!b?.skills?.items?.length || b.assignedTeam || skillsLinked[b.id]) return;
+  if (!pdCat) {
+    if (!pdCatLoading) { pdCatLoading = true; api("/api/periodic?boardId=-").then(r => { pdCat = r.catalogue; }).catch(() => {}).finally(() => { pdCatLoading = false; skAutoLink(board()); }); }
+    return;
+  }
+  skillsLinked[b.id] = true;
+  const n = skLink(b);
+  if (n) save().then(() => { render(); showToast(`${n} of your top skills now match the skills table. Your scores and notes were kept.`); });
+}
 function skillsView(b) {
   if (!b) return `<div class="empty">Choose or create a role board first.</div>`;
+  if (pdBoardId !== b.id && !pdLoading) pdLoad(b.id);
+  skAutoLink(b);
   const items = b.skills?.items || [];
   const areaCount = (b.groups || []).reduce((n, g) => n + g.activities.length, 0) + (b.loose || []).length;
-  const label = skillsBusy ? "Analysing the role…" : items.length ? "↻ Regenerate top 10 skills" : "✨ Generate top 10 skills";
+  const mapped = Boolean(pdRec && pdBoardId === b.id && Object.keys(pdRec.items || {}).length);
+  const label = skillsBusy ? "Picking your skills…" : !mapped ? "✨ Map my skills and pick the top 10" : items.length ? "↻ Re-pick from my skills table" : "✨ Pick my top 10 from my skills table";
   const by = b.skills?.by ? ` · ${esc(b.skills.by)}` : "";
-  const done = items.filter(s => Number(s.notes?.score) || ["today", "done", "gap"].some(k => String(s.notes?.[k] || "").trim())).length;
-  const warn = done ? `<div class="detail skills-warn" role="alert"><b>⚠ Regenerating will affect your self-assessment.</b> You have already assessed ${done} of these ${items.length} skills. A new list replaces them, and your scores and notes are kept only for skills whose name stays exactly the same. Everything else is removed from the Self-assessment, the Review and your reports.</div>` : "";
-  const list = items.length ? `<ol class="skills-list">${items.map((s, i) => `<li class="skill-card"><span class="skill-rank">${i + 1}</span><div class="skill-body"><h3>${esc(s.title)}${s.category ? ` <small class="skill-cat">${esc(s.category)}</small>` : ""}</h3>${s.description ? `<p>${esc(s.description)}</p>` : ""}${Number(s.notes?.score) ? `<p class="hint">Your self-assessment: ${Number(s.notes.score)}/5</p>` : ""}</div><button type="button" class="linklike" data-remove-skill="${esc(s.id)}">Remove</button></li>`).join("")}</ol><div class="actions"><button type="button" class="btn primary" data-view="assessment">Assess yourself on these skills →</button></div><p class="hint">Generated ${esc(new Date(b.skills.generatedAt || Date.now()).toLocaleDateString())}${by}. These skills are the last section of your Self-assessment and appear in the Review. They are shared with the board if you share it publicly; your scores and notes never are.</p>` : `<div class="empty"><h2>No skills yet</h2><p>${areaCount < 3 ? "Add a few focus areas on the Framework map first, then come back." : "Hive will read every header and focus area on this board and rank the ten soft skills that cut across the role, calibrated to its seniority."}</p></div>`;
-  return `<div class="section-head"><div><div class="eyebrow">Top 10 skills</div><h2>The soft skills this role relies on most</h2><p>Analysed by AI from the headers and focus areas on “${esc(b.role)}”: the behavioural and interpersonal skills that support many areas of the role at once, such as strategic thinking or public speaking.</p></div><div class="actions"><button type="button" class="btn ${items.length ? "" : "primary"}" data-generate-skills ${skillsBusy || areaCount < 3 ? "disabled" : ""}>${label}</button></div></div>${warn}${list}`;
+  const sug = skSuggest(b);
+  const dropped = sug ? items.filter(s => skHasWork(s) && !sug.some(x => x.id === s.id)) : [];
+  const warn = dropped.length ? `<div class="detail skills-warn" role="alert"><b>⚠ Re-picking would change your self-assessment.</b> Skills that stay in your Top 10 keep their scores and notes. ${dropped.length} assessed skill${dropped.length === 1 ? "" : "s"} would drop out and be removed from the Self-assessment, Review and reports: ${dropped.map(s => esc(s.title)).join(", ")}.</div>` : "";
+  const linked = new Set(skFlat().map(s => s.id));
+  const list = items.length ? `<ol class="skills-list">${items.map((s, i) => { const lv = pdRec && pdBoardId === b.id ? pdRec.items?.[s.id]?.level : 0; return `<li class="skill-card"><span class="skill-rank">${i + 1}</span><div class="skill-body"><h3>${esc(s.title)}${s.category ? ` <small class="skill-cat">${esc(s.category)}</small>` : ""}${lv ? ` <small class="skill-cat">${esc(PD_LEVEL[lv])}</small>` : ""}</h3>${s.description ? `<p>${esc(s.description)}</p>` : ""}${Number(s.notes?.score) ? `<p class="hint">Your self-assessment: ${Number(s.notes.score)}/5</p>` : ""}${pdCat && !linked.has(s.id) ? `<p class="hint">Not in the skills table. Remove it and add the closest match below.</p>` : ""}</div><button type="button" class="linklike" data-remove-skill="${esc(s.id)}">Remove</button></li>`; }).join("")}</ol>` : `<div class="empty"><h2>No skills yet</h2><p>${areaCount < 3 ? "Add a few focus areas on the Framework map first, then come back." : "Hive maps the skills this role needs onto the skills table, then takes the ten that matter most: core skills first, then important ones."}</p></div>`;
+  const taken = new Set(items.map(s => s.id));
+  const add = pdCat ? (items.length < 10 ? `<div class="inline-form"><label class="label" for="addSkill">Swap one in</label><select class="select" id="addSkill" data-add-skill><option value="">+ Add a skill from the table…</option>${pdCat.map(c => { const opts = c.skills.filter(s => !taken.has(s.id)); return opts.length ? `<optgroup label="${esc(c.title)}">${opts.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</optgroup>` : ""; }).join("")}</select></div>` : `<p class="hint">Your Top 10 is full. Remove a skill to swap in another.</p>`) : "";
+  const foot = items.length ? `<div class="actions"><button type="button" class="btn primary" data-view="assessment">Assess yourself on these skills →</button><button type="button" class="btn" data-view="periodic">See them in the skills table</button></div><p class="hint">Picked ${esc(new Date(b.skills.generatedAt || Date.now()).toLocaleDateString())}${by}. These skills are the last section of your Self-assessment and appear in the Review. They are shared with the board if you share it publicly; your scores and notes never are.</p>` : "";
+  return `<div class="section-head"><div><div class="eyebrow">Top 10 skills</div><h2>The skills this role relies on most</h2><p>Your ten most important skills for “${esc(b.role)}”, taken from your Skills table: core skills first, then important ones. Change the table and re-pick, or swap skills in and out by hand. Scores and notes follow each skill.</p></div><div class="actions"><button type="button" class="btn ${items.length ? "" : "primary"}" data-generate-skills ${skillsBusy || areaCount < 3 ? "disabled" : ""}>${label}</button></div></div>${warn}${list}${add}${foot}`;
 }
 function pubSkills(pb) {
   const items = pb.skills || [];
@@ -993,22 +1051,47 @@ document.addEventListener("click", async event => {
   if (!gen) return;
   const b = board();
   if (!b || skillsBusy) return;
-  if (b.skills?.items?.length && !gen.dataset.armed) { gen.dataset.armed = "1"; gen.textContent = (b.skills.items.some(s => Number(s.notes?.score) || ["today", "done", "gap"].some(k => String(s.notes?.[k] || "").trim())) ? "Click again to replace skills and lose assessed ones" : "Click again to replace these skills"); return; }
+  const before = b.skills?.items || [];
+  const sug = skSuggest(b);
+  const dropped = sug ? before.filter(s => skHasWork(s) && !sug.some(x => x.id === s.id)) : [];
+  if (dropped.length && !gen.dataset.armed) { gen.dataset.armed = "1"; gen.textContent = `Click again: ${dropped.length} assessed skill${dropped.length === 1 ? "" : "s"} will be removed`; return; }
   skillsBusy = true; render();
   try {
-    const result = await api("/api/generate-skills", { method: "POST", body: JSON.stringify({ role: b.role, context: b.aiContext || "", groups: (b.groups || []).map(g => ({ title: g.title, activities: g.activities.map(a => a.title) })) }) });
-    const old = new Map((b.skills?.items || []).map(s => [s.title.toLowerCase(), s]));
-    const by = result.by;
-    b.skills = {
-      generatedAt: new Date().toISOString(),
-      by: by ? `${by.route === "workers-ai" ? "Workers AI" : "Claude"} · ${by.model}` : "",
-      items: result.skills.map(s => ({ id: makeId(), title: s.title, description: s.description, category: s.category, notes: old.get(s.title.toLowerCase())?.notes || {} }))
-    };
+    if (pdBoardId !== b.id || !pdCat || !pdRec || !Object.keys(pdRec.items || {}).length) {
+      if (pdBoardId !== b.id || !pdCat) { const r = await api(`/api/periodic?boardId=${encodeURIComponent(b.id)}`); pdCat = r.catalogue; pdRec = r.record || null; pdPub = r.published || null; pdBoardId = b.id; }
+      if (!pdRec || !Object.keys(pdRec.items || {}).length) { pdRec = (await api("/api/periodic/generate", { method: "POST", body: JSON.stringify({ boardId: b.id }) })).record; pdBoardId = b.id; pdSel = ""; }
+    }
+    const pick = skSuggest(b);
+    if (!pick || !pick.length) throw new Error("The skills table is empty, so there is nothing to pick from.");
+    const byId = new Map(before.map(s => [s.id, s])), byTitle = new Map(before.map(s => [String(s.title).toLowerCase(), s]));
+    b.skills = { generatedAt: new Date().toISOString(), by: "Picked from your skills table", items: pick.map(s => skItem(s, byId.get(s.id) || byTitle.get(s.name.toLowerCase()))) };
+    skillsLinked[b.id] = true;
     await save();
-    showToast("Top 10 skills ready. They are now the last section of your Self-assessment.");
-  } catch (error) { showToast(error.message || "The skills could not be generated."); }
+    showToast("Top 10 skills ready. They are the last section of your Self-assessment.");
+  } catch (error) { showToast(error.message || "The skills could not be picked."); }
   finally { skillsBusy = false; render(); }
 });
+document.addEventListener("change", event => {
+  const sel = event.target.closest?.("[data-add-skill]");
+  if (!sel || !sel.value) return;
+  const b = board(); if (!b) return;
+  const s = skFlat().find(x => x.id === sel.value);
+  if (!s) return;
+  const items = b.skills?.items || [];
+  if (items.length >= 10) { showToast("Your Top 10 is full. Remove one first."); return; }
+  if (items.some(x => x.id === s.id)) return;
+  if (!b.skills) b.skills = { generatedAt: new Date().toISOString(), by: "Chosen by you", items: [] };
+  b.skills.items.push(skItem(s));
+  save().then(() => render());
+});
+// ---- Self-assessment text boxes grow as you type, so there is no scrolling inside them ----
+function autoGrow(el) { if (!el || !el.scrollHeight) return; el.style.height = "auto"; el.style.height = (el.scrollHeight + 2) + "px"; }
+function growAll() { document.querySelectorAll("textarea[data-note]").forEach(autoGrow); }
+document.addEventListener("input", e => { if (e.target.matches?.("textarea[data-note]")) autoGrow(e.target); });
+var growQueued = false;
+new MutationObserver(() => { if (growQueued) return; growQueued = true; requestAnimationFrame(() => { growQueued = false; growAll(); }); }).observe(document.body, { childList: true, subtree: true });
+window.addEventListener("resize", growAll);
+
 
 // Copy whatever is typed in the visible assessment boxes into the board, so re-drawing the page never loses it.
 function captureNotes() {
@@ -2975,7 +3058,7 @@ async function pdLoad(boardId) {
     pdCat = r.catalogue; pdRec = r.record || null; pdPub = r.published || null; pdBoardId = boardId; pdSel = "";
   } catch (error) { pdBoardId = boardId; pdRec = null; showToast(error.message); }
   pdLoading = false;
-  if (view === "periodic") render();
+  if (view === "periodic" || view === "skills") render();
 }
 function pdStats() {
   const items = pdRec?.items || {};

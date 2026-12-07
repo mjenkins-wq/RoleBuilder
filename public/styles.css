@@ -420,3 +420,5 @@ tr.mine td{background:var(--peach)}
 .pt-col:nth-last-child(-n+2) .pt[data-tip]::after { left: auto; right: 0; transform: none; }
 @media print { .pt[data-tip]::after { display: none; } }
 @media (hover: none) { .pt[data-tip]::after { display: none; } }
+
+textarea[data-note] { resize: none; overflow: hidden; min-height: 75px; }
