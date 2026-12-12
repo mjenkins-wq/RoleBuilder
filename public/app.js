@@ -247,7 +247,7 @@ async function applyLocation() {
   if (boardId && state.boards.some(x => x.id === boardId)) state.selectedBoardId = boardId;
   newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
   view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "hive";
-  { const iv = new URLSearchParams(location.search).get("invite"); if (iv) { try { inviteInfo = await api("/api/invite/" + encodeURIComponent(iv)); } catch { inviteInfo = null; } } }
+  { const iv = new URLSearchParams(location.search).get("invite"); if (iv) { inviteRef = iv; try { inviteInfo = await api("/api/invite/" + encodeURIComponent(iv)); } catch { inviteInfo = null; } } }
   if (view === "invite") { invData = null; invResults = null; }
   if (view === "give") await loadGive(parts[1]);
   if (view === "evaluation") { evKey = ""; evData = null; evArm = false; const sp = new URLSearchParams(location.search); if (sp.get("evError")) showToast(sp.get("evError")); else if (sp.get("connected")) showToast("Google connected. Choose how far back to look, then run your evaluation."); }
@@ -876,8 +876,8 @@ document.addEventListener("submit", async event => {
   const creating = !profile;
   error.textContent = ""; button.disabled = true;
   try {
-    const result = await api("/api/profile", { method: "POST", body: JSON.stringify({ surname: form.get("surname"), firstNames: form.get("firstNames"), country: form.get("country"), linkedin: form.get("linkedin"), linkedinPublic: form.has("linkedinPublic"), username: form.get("username") }) });
-    profile = result.profile; viewer.username = profile.username;
+    const result = await api("/api/profile", { method: "POST", body: JSON.stringify({ surname: form.get("surname"), firstNames: form.get("firstNames"), country: form.get("country"), linkedin: form.get("linkedin"), linkedinPublic: form.has("linkedinPublic"), username: form.get("username"), invite: inviteRef }) });
+    profile = result.profile; viewer.username = profile.username; inviteRef = ""; inviteInfo = null;
     if (pendingAvatar) { try { await uploadAvatar(pendingAvatar); } catch (problem) { showToast("Profile saved, but the picture could not be uploaded."); } }
     if (!creating) { view = "hive"; hiveData = null; showToast("Profile saved."); }
     render();
@@ -4680,11 +4680,11 @@ function evaluationView(b) {
 }
 
 // ---- Invite people to create a Hive profile ----
-var invData = null, invLoading = false, invText = "", invNote = "", invBusy = false, invResults = null, inviteInfo = null;
+var invLink = null, inviteRef = "", invData = null, invLoading = false, invText = "", invNote = "", invBusy = false, invResults = null, inviteInfo = null;
 function invEnsure() {
   if (invData || invLoading) return;
   invLoading = true;
-  api("/api/invites").then(d => { invData = d; }).catch(e => { invData = { error: e.message, invites: [] }; }).finally(() => { invLoading = false; if (view === "invite") render(); });
+  Promise.all([api("/api/invites"), api("/api/invites/link").catch(() => null)]).then(([d, l]) => { invData = d; invLink = l; }).catch(e => { invData = { error: e.message, invites: [] }; }).finally(() => { invLoading = false; if (view === "invite") render(); });
 }
 function invParse(text) {
   const out = [], seen = new Set();
@@ -4703,11 +4703,19 @@ function invitePanel() {
   const d = invData;
   const rows = (d?.invites || []).map(i => `<div class="inv-row"><span class="inv-who"><b>${esc(i.name || i.email)}</b>${i.name ? `<small>${esc(i.email)}</small>` : ""}<small>Invited ${esc(timeAgo(i.invitedAt))}${i.status === "waiting" && i.sends > 1 ? ` · reminded ${esc(timeAgo(i.lastSentAt))}` : ""}</small></span><span class="pill ${i.status === "joined" ? "ok" : "wait"}">${i.status === "joined" ? "Joined" : "Waiting"}</span>${i.status === "waiting" ? `<button type="button" class="btn small" data-inv="remind" data-id="${esc(i.id)}">Remind</button><button type="button" class="btn small" data-inv="cancel" data-id="${esc(i.id)}">Remove</button>` : ""}</div>`).join("");
   const res = invResults ? `<ul class="inv-results">${invResults.map(r => `<li class="${r.status === "skipped" ? "bad" : "ok"}"><b>${esc(r.email)}</b> · ${esc(r.message)}${r.url ? ` <button type="button" class="btn small" data-inv="copy" data-url="${esc(r.url)}">Copy link</button>` : ""}</li>`).join("")}</ul>` : "";
-  return `<section class="detail inv"><p class="hint">Send a colleague or friend an email inviting them to create their own free Hive profile. Their role maps and scores stay private to them.</p>
+  return `<section class="detail inv"><h3>Invite by email</h3><p class="hint">Send a colleague or friend an email inviting them to create their own free Hive profile. Their role maps and scores stay private to them.</p>
     <label class="label" for="invEmails">Email addresses</label><textarea class="text" id="invEmails" rows="3" maxlength="1200" placeholder="One per line, or separated by commas. Up to 10 at a time.">${esc(invText)}</textarea>
     <label class="label" for="invNote">A short note (optional)</label><textarea class="text" id="invNote" rows="2" maxlength="400" placeholder="Why you think Hive would help them">${esc(invNote)}</textarea>
-    <div class="actions"><button type="button" class="btn primary" data-inv="send">Send invitations</button><span class="hint">Emails come from Hive and replies reach you.</span></div>${res}
+    <div class="actions"><button type="button" class="btn primary" data-inv="send">Send invitations</button><span class="hint">Emails come from Hive and replies reach you.</span></div>${res}${linkPanel()}
     ${d?.error ? `<p class="empty">${esc(d.error)}</p>` : rows ? `<h3>Your invitations</h3><div class="inv-list">${rows}</div>` : ""}</section>`;
+}
+function linkPanel() {
+  const l = invLink;
+  if (!l) return "";
+  const body = l.active
+    ? `<p class="hint">Anyone with this link can create a Hive profile. Share it in a message, chat or document.</p><input class="text inv-link" type="text" readonly value="${esc(l.url)}" aria-label="Your registration link"><div class="actions"><button type="button" class="btn primary" data-inv="copy" data-url="${esc(l.url)}">Copy link</button><button type="button" class="btn" data-inv="linkreset">Make a new link</button><button type="button" class="btn" data-inv="linkoff">Turn off</button></div><p class="hint">${l.joined ? plural(l.joined, "person") + " joined through your link." : "Nobody has joined through your link yet."} A new link stops the old one working.</p>`
+    : `<p class="hint">Create a link that anyone can use to register for Hive, to share in a message, chat or document. You can turn it off at any time.${l.joined ? " " + plural(l.joined, "person") + " joined through your last link." : ""}</p><div class="actions"><button type="button" class="btn primary" data-inv="linkcreate">Create a link</button></div>`;
+  return `<h3>Or share a link</h3>${body}`;
 }
 function inviteHeader() {
   return `<header class="top hub-top"><div><button type="button" class="back" data-section="mine">← My Hive</button><div class="eyebrow">My Hive</div><h1 class="title">Invite people to Hive</h1><p class="sub">Invite colleagues or friends to create their own free profile, and see who has joined.</p></div></header>`;
@@ -4743,6 +4751,9 @@ document.addEventListener("click", async (event) => {
       const r = await api("/api/invites/remind", { method: "POST", body: JSON.stringify({ id: el.dataset.id }) });
       invData = r.list; showToast(r.message); if (r.url) { try { await navigator.clipboard.writeText(r.url); showToast(r.message + " The link was copied instead."); } catch { /* shown above */ } }
       render();
+    } else if (act === "linkcreate" || act === "linkreset" || act === "linkoff") {
+      const r = await api("/api/invites/link", { method: "POST", body: JSON.stringify({ action: act === "linkcreate" ? "create" : act === "linkreset" ? "reset" : "off" }) });
+      invLink = r.link; showToast(act === "linkoff" ? "Link turned off." : "Link ready."); render();
     } else if (act === "cancel") {
       const r = await api("/api/invites/cancel", { method: "POST", body: JSON.stringify({ id: el.dataset.id }) });
       invData = r.list; render();

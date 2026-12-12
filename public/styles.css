@@ -679,3 +679,6 @@ button.fb-pt:hover{opacity:1}
 .hive-invite h2{margin:0 0 4px}
 .hive-invite .hint{margin:0}
 .inv{margin-top:0}
+
+.inv>h3:first-child{margin-top:0}
+.inv-link{width:100%;max-width:620px;display:block;margin:8px 0}

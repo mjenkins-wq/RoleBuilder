@@ -768,6 +768,7 @@ export default {
           return json({ record: await store.periodicGenerate(subject, String(p?.boardId || "")) });
         }
       }
+      if (url.pathname === "/api/invites/link" && request.method === "GET") return json(await store.inviteLink(subject, url.origin));
       if (url.pathname === "/api/invites" && request.method === "GET") return json(await store.inviteList(subject));
       if (url.pathname.startsWith("/api/invite/") && request.method === "GET") return json(await store.inviteLookup(decodeURIComponent(url.pathname.slice(12))));
       if (url.pathname.startsWith("/api/invites/") && request.method === "POST") {
@@ -776,6 +777,7 @@ export default {
         const p = JSON.parse(text || "{}");
         if (url.pathname === "/api/invites/send") return json(await store.inviteSend(subject, email, p, url.origin));
         if (url.pathname === "/api/invites/remind") return json(await store.inviteRemind(subject, email, p?.id, url.origin));
+        if (url.pathname === "/api/invites/link") return json(await store.inviteLinkSet(subject, url.origin, String(p?.action || "")));
         if (url.pathname === "/api/invites/cancel") return json(await store.inviteCancel(subject, p?.id));
         return json({ error: "Not found." }, 404);
       }
@@ -2499,6 +2501,11 @@ export class RoleFrameworkStore extends DurableObject {
     const profile = { firstNames, surname, country, username, email, linkedin, linkedinPublic: !!linkedin && input?.linkedinPublic === true, avatarAt: existing?.avatarAt || null, avatarRemoved: existing?.avatarRemoved || null, createdAt: existing?.createdAt || now, updatedAt: now };
     await this.ctx.storage.put(`profile:${subject}`, profile);
     if (!existing) {
+      const ref = fbId(input?.invite);
+      if (ref) {
+        const via = await this.ctx.storage.get(`hinvid:${ref}`);
+        if (via && via.subject !== subject) await this.ctx.storage.put(`hjoin:${via.subject}:${subject}`, { at: now, via: via.link ? "link" : "email" });
+      }
       await this.ctx.storage.put(`username:${username.toLowerCase()}`, subject);
       // Show the username, not an email-derived name, on anything this person already shared.
       for (const [key, record] of await this.ctx.storage.list({ prefix: "public:" })) {
@@ -4499,6 +4506,32 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const key = `hinv:${subject}:${fbId(id)}`, rec = await this.ctx.storage.get(key);
     if (rec) await this.ctx.storage.delete([key, `hinvid:${rec.id}`]);
     return { list: await this.inviteList(subject) };
+  }
+
+  async #linkInfo(subject, origin) {
+    const storage = this.ctx.storage, rec = await storage.get(`hlink:${subject}`);
+    const joined = [...(await storage.list({ prefix: `hjoin:${subject}:` })).values()].filter((j) => j.via === "link").length;
+    return { active: !!rec?.active, url: rec?.active ? `${origin}/hive?invite=${rec.code}` : "", createdAt: rec?.createdAt || "", joined };
+  }
+
+  async inviteLink(subject, origin) {
+    return this.#linkInfo(subject, origin);
+  }
+
+  async inviteLinkSet(subject, origin, action) {
+    const storage = this.ctx.storage, key = `hlink:${subject}`, rec = await storage.get(key);
+    if (!(await this.getProfile(subject))) throw new TypeError("Please complete your profile first.");
+    if (action === "off") {
+      if (rec) { await storage.delete(`hinvid:${rec.code}`); await storage.put(key, { ...rec, active: false }); }
+    } else if (action === "create" || action === "reset") {
+      if (action === "create" && rec?.active) return { link: await this.#linkInfo(subject, origin) };
+      if (!(await this.consumeAllowance(`hlinkset:${subject}`, 10))) throw new TypeError("You've changed your link too often. Please try again later.");
+      if (rec?.code) await storage.delete(`hinvid:${rec.code}`);
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+      await storage.put(key, { code, active: true, createdAt: new Date().toISOString() });
+      await storage.put(`hinvid:${code}`, { subject, email: "", link: true });
+    } else throw new TypeError("Unknown action.");
+    return { link: await this.#linkInfo(subject, origin) };
   }
 
   async inviteLookup(id) {
