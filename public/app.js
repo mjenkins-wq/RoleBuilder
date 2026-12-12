@@ -4252,11 +4252,60 @@ function fbIntro(d) {
   const team = d.team ? (owner ? `<p class="hint">This is a team board. When you or ${esc(d.team.managerName)} ask for feedback, the person giving it chooses whether you, ${esc(d.team.managerName)} or both can read it.</p>` : `<p class="hint">${esc(d.ownerName)} can see that you have asked. Anything shared with you is the giver's choice, and some people will share only with ${esc(d.ownerName.split(" ")[0])}.</p>`) : "";
   return `<section class="detail fb-intro"><h2>${owner ? "Feedback on " + esc(d.boardRole) : "Feedback on " + esc(d.ownerName) + (d.boardRole ? " · " + esc(d.boardRole) : "")}</h2><p>${owner ? "Ask people who see you work how you are doing in this role. They score each competency from 1 to 5, say what you do well and could improve in each section, and add an overall summary. When the replies are in, Hive builds them into one report for a proper review." : "Ask colleagues, stakeholders and others for feedback on this role. When the replies are in, build them into one report for your review conversation."}</p>${team}</section>`;
 }
+var fbPeople = null, fbMsg = "";
+function fbOpenForm(d) {
+  fbPeople = [{ name: "", email: "", rel: "Peer" }];
+  fbMsg = d.role === "manager"
+    ? `Hi, I'm gathering feedback on ${d.ownerName} in their role as ${d.boardRole}, and I'd value your honest view. It takes about ten minutes.`
+    : `Hi, I'd really value your honest feedback on how I'm doing as ${d.boardRole}. It takes about ten minutes, and what you tell me will help me grow.`;
+}
 function fbRequestForm(d) {
   if (!d.ready) return `<section class="detail"><p class="hint">${d.role === "manager" ? "You can ask for feedback once this person has joined Hive and started their team board." : "This board isn't available."}</p></section>`;
   if (!fbReqOpen) return `<div class="actions fb-ask"><button type="button" class="btn primary" data-fb-req-toggle>＋ Ask for feedback</button></div>`;
-  return `<form class="detail fb-form" id="fbRequestForm"><h3>Who would you like to hear from?</h3><label class="label" for="fbWho">Email addresses (one per line, add a name after a comma if you like)</label><textarea class="text" id="fbWho" name="invitees" rows="4" required placeholder="alex@example.com, Alex Smith&#10;sam@example.com"></textarea><div class="fb-form-row"><div><label class="label" for="fbRel">They are my…</label><select class="select" id="fbRel" name="relationship">${FB_RELS.map(r => `<option>${esc(r)}</option>`).join("")}</select></div><label class="check"><input type="checkbox" name="send" checked> Email them the request now</label></div><label class="label" for="fbNote">A short note (optional)</label><textarea class="text" id="fbNote" name="note" rows="2" maxlength="300" placeholder="e.g. I'd value your honest view ahead of my review in March."></textarea><p class="hint">They will create a free Hive profile before giving feedback, and their name and relationship are shown with what they write. ${d.mailReady ? "" : "Email sending isn't set up yet, so copy each link below and send it yourself."}</p><div class="actions"><button class="btn primary" type="submit">Send request</button><button class="btn" type="button" data-fb-req-toggle>Cancel</button></div></form>`;
+  if (!fbPeople) fbOpenForm(d);
+  const rows = fbPeople.map((p, i) => `<div class="fb-prow"><input class="text fb-pname" data-fbp="name:${i}" value="${esc(p.name)}" maxlength="60" placeholder="Name" aria-label="Name of person ${i + 1}"><input class="text fb-pemail" type="email" data-fbp="email:${i}" value="${esc(p.email)}" maxlength="120" placeholder="name@company.com" aria-label="Email of person ${i + 1}"><select class="select fb-prel" data-fbp="rel:${i}" aria-label="Relationship of person ${i + 1}">${FB_RELS.map(r => `<option ${r === p.rel ? "selected" : ""}>${esc(r)}</option>`).join("")}</select><button type="button" class="btn small fb-pdel" data-fbp-del="${i}" title="Remove this person" aria-label="Remove person ${i + 1}" ${fbPeople.length === 1 ? "disabled" : ""}>✕</button></div>`).join("");
+  return `<form class="detail fb-form" id="fbRequestForm">
+<div class="fb-step"><span class="fb-stepno">1</span><div><h3>Who would you like to hear from?</h3><p class="hint">Add each person and choose how you work with them. Everyone can have a different relationship.</p></div></div>
+<div class="fb-people"><div class="fb-prow fb-phead"><span>Name</span><span>Email</span><span>They are my…</span><span></span></div>${rows}</div>
+<div class="actions"><button type="button" class="btn" data-fbp-add>＋ Add another person</button></div>
+<details class="fb-paste"><summary>Paste a list of email addresses instead</summary><textarea class="text" id="fbPaste" rows="3" placeholder="alex@example.com, sam@example.com&#10;pat@example.com"></textarea><button type="button" class="btn small" data-fbp-paste>Add these to the list</button></details>
+<div class="fb-step"><span class="fb-stepno">2</span><div><h3>Your message to them</h3><p class="hint">Hive adds the link and explains how the form works. Say why their view matters to you.</p></div></div>
+<textarea class="text fb-msg" data-fbp-msg rows="5" maxlength="600" aria-label="Your message">${esc(fbMsg)}</textarea>
+<p class="hint">They will create a free Hive profile before giving feedback, and their name and relationship are shown with what they write. ${d.mailReady ? "" : "Email sending isn't set up yet, so copy each link from the list afterwards and send it yourself."}</p>
+<label class="check"><input type="checkbox" name="send" ${d.mailReady ? "checked" : ""}> Email them the request now</label>
+<div class="actions"><button class="btn primary" type="submit">Send requests</button><button class="btn" type="button" data-fb-req-toggle>Cancel</button></div></form>`;
 }
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (!fbPeople) return;
+  if (el.dataset?.fbp) { const [f, i] = el.dataset.fbp.split(":"); if (fbPeople[Number(i)]) fbPeople[Number(i)][f] = el.value; }
+  else if (el.dataset?.fbpMsg !== undefined) fbMsg = el.value;
+});
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (fbPeople && el.dataset?.fbp?.startsWith("rel:")) fbPeople[Number(el.dataset.fbp.split(":")[1])].rel = el.value;
+});
+document.addEventListener("click", event => {
+  const t = event.target;
+  if (t.closest?.("[data-fbp-add]") && fbPeople) {
+    if (fbPeople.length >= 15) { showToast("You can ask up to 15 people at once."); return; }
+    fbPeople.push({ name: "", email: "", rel: fbPeople[fbPeople.length - 1]?.rel || "Peer" }); render();
+    document.querySelector(`[data-fbp="name:${fbPeople.length - 1}"]`)?.focus(); return;
+  }
+  const del = t.closest?.("[data-fbp-del]");
+  if (del && fbPeople && fbPeople.length > 1) { fbPeople.splice(Number(del.dataset.fbpDel), 1); render(); return; }
+  if (t.closest?.("[data-fbp-paste]") && fbPeople) {
+    const box = document.getElementById("fbPaste");
+    const found = [...String(box?.value || "").matchAll(/[^\s,;<>]+@[^\s,;<>]+/g)].map(m => m[0].toLowerCase());
+    if (!found.length) { showToast("No email addresses found in that text."); return; }
+    const rel = fbPeople[fbPeople.length - 1]?.rel || "Peer";
+    fbPeople = fbPeople.filter(p => p.name.trim() || p.email.trim());
+    let added = 0;
+    for (const email of found) if (fbPeople.length < 15 && !fbPeople.some(p => p.email.trim().toLowerCase() === email)) { fbPeople.push({ name: "", email, rel }); added++; }
+    if (!fbPeople.length) fbPeople.push({ name: "", email: "", rel });
+    render(); showToast(`${plural(added, "person", "people")} added. Check each relationship.`);
+  }
+});
 function fbRequestList(d) {
   if (!d.requests.length) return "";
   const other = d.role === "owner" ? (d.team ? d.team.managerName : "someone else") : "them";
@@ -4351,11 +4400,11 @@ function giveView() {
   const d = giveDraft;
   const sections = r.structure.map(g => {
     const s = d.sections[g.id] || {};
-    return `<section class="detail fb-group"><h3>${esc(g.title)}</h3>${g.areas.map(a => `<div class="fb-row"><span class="fb-area">${esc(a.title)}</span><span class="fb-scale" role="group" aria-label="Score for ${esc(a.title)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fb-pt fb-s${n} ${d.scores[a.id] === n ? "on" : ""}" data-g-score="${esc(a.id)}:${n}" aria-pressed="${d.scores[a.id] === n}" title="${FB_SCALE[n - 1]}">${n}</button>`).join("")}</span></div>`).join("")}<label class="label" for="gw-${esc(g.id)}">What does ${esc(first)} do well in this area?</label><textarea class="text" id="gw-${esc(g.id)}" data-g-well="${esc(g.id)}" rows="2" maxlength="800">${esc(s.well || "")}</textarea><label class="label" for="gi-${esc(g.id)}">What could ${esc(first)} improve?</label><textarea class="text" id="gi-${esc(g.id)}" data-g-improve="${esc(g.id)}" rows="2" maxlength="800">${esc(s.improve || "")}</textarea></section>`;
+    return `<section class="detail fb-group"><h3>${esc(g.title)}</h3>${g.areas.map(a => `<div class="fb-row"><span class="fb-area">${esc(a.title)}</span><span class="fb-scale" role="group" aria-label="Score for ${esc(a.title)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fb-pt fb-s${n} ${d.scores[a.id] === n ? "on" : ""}" data-g-score="${esc(a.id)}:${n}" aria-pressed="${d.scores[a.id] === n}" title="${FB_SCALE[n - 1]}">${n}</button>`).join("")}</span></div>`).join("")}<label class="label" for="gw-${esc(g.id)}">What does ${esc(first)} do well in this area?</label><textarea class="text" id="gw-${esc(g.id)}" data-g-well="${esc(g.id)}" rows="4" maxlength="800">${esc(s.well || "")}</textarea><label class="label" for="gi-${esc(g.id)}">What could ${esc(first)} improve?</label><textarea class="text" id="gi-${esc(g.id)}" data-g-improve="${esc(g.id)}" rows="4" maxlength="800">${esc(s.improve || "")}</textarea></section>`;
   }).join("");
   const mgr = r.team?.managerName || "the manager";
   const shareBox = r.team ? `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["both", `${esc(first)} and ${esc(mgr)}`], ["manager", `Only ${esc(mgr)}`], ["person", `Only ${esc(first)}`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${d.share === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">${r.requestedBy === "manager" ? esc(mgr) + " asked for this feedback." : esc(first) + " asked for this feedback."} Your name and relationship are shown with it either way.</p></section>` : `<p class="hint">Only ${esc(first)} will read this. Your name and relationship are shown with it.</p>`;
-  return `<header class="top"><div><div class="eyebrow">Feedback for ${esc(r.ownerName)}</div><h1 class="title">${esc(r.role)}</h1><p class="sub">${esc(r.requesterName)} ${r.requestedBy === "manager" ? "is gathering feedback on " + esc(first) : "has asked how you see them in this role"}. Score each competency, add a few comments, then finish with an overall summary.</p></div></header>${r.note ? `<section class="detail"><p>“${esc(r.note)}”<br><small>${esc(r.requesterName)}</small></p></section>` : ""}<section class="detail fb-legend"><b>Score from 1 to 5:</b> ${FB_SCALE.map((l, i) => `<span><span class="fb-pt fb-s${i + 1} on">${i + 1}</span> ${l}</span>`).join("")}<p class="hint">Not sure or haven't seen it? Leave it unscored. You are giving feedback as their ${esc(r.relationship)}. Your answers are kept only when you press send.</p></section>${sections}<section class="detail fb-group"><h3>Overall summary</h3><label class="label" for="gOverall">Anything else you'd like ${esc(first)} to hear? A summary of how you see them in this role.</label><textarea class="text" id="gOverall" data-g-overall rows="4" maxlength="1500">${esc(d.overall)}</textarea></section>${shareBox}<div class="actions fb-send"><button type="button" class="btn primary big" data-g-submit>${giveData.response ? "Update my feedback" : "Send feedback"}</button><span class="hint" id="gMsg"></span></div>`;
+  return `<header class="top"><div><div class="eyebrow">Feedback for ${esc(r.ownerName)}</div><h1 class="title">${esc(r.role)}</h1><p class="sub">${esc(r.requesterName)} ${r.requestedBy === "manager" ? "is gathering feedback on " + esc(first) : "has asked how you see them in this role"}. Score each competency, add a few comments, then finish with an overall summary.</p></div></header>${r.note ? `<section class="detail"><p>“${esc(r.note)}”<br><small>${esc(r.requesterName)}</small></p></section>` : ""}<section class="detail fb-legend"><b>Score from 1 to 5:</b> ${FB_SCALE.map((l, i) => `<span><span class="fb-pt fb-s${i + 1} on">${i + 1}</span> ${l}</span>`).join("")}<p class="hint">Not sure or haven't seen it? Leave it unscored. You are giving feedback as their ${esc(r.relationship)}. Your answers are kept only when you press send.</p></section>${sections}<section class="detail fb-group"><h3>Overall summary</h3><label class="label" for="gOverall">Anything else you'd like ${esc(first)} to hear? A summary of how you see them in this role.</label><textarea class="text" id="gOverall" data-g-overall rows="7" maxlength="1500">${esc(d.overall)}</textarea></section>${shareBox}<div class="actions fb-send"><button type="button" class="btn primary big" data-g-submit>${giveData.response ? "Update my feedback" : "Send feedback"}</button><span class="hint" id="gMsg"></span></div>`;
 }
 
 // ----- events -----
@@ -4377,11 +4426,16 @@ document.addEventListener("submit", async event => {
   if (event.target.id !== "fbRequestForm") return;
   event.preventDefault();
   const form = new FormData(event.target), button = event.target.querySelector('[type="submit"]');
+  const filled = (fbPeople || []).filter(p => p.email.trim() || p.name.trim());
+  if (!filled.length) { showToast("Add at least one person first."); return; }
+  const bad = filled.find(p => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim()));
+  if (bad) { showToast(bad.name.trim() ? "Add an email address for " + bad.name.trim() + "." : "One of the email addresses isn't valid."); return; }
+  fbPeople = filled.map(p => ({ name: p.name.trim(), email: p.email.trim(), rel: p.rel }));
   button.disabled = true;
   try {
-    const r = await api("/api/feedback/request", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), invitees: form.get("invitees"), relationship: form.get("relationship"), note: form.get("note"), send: form.has("send") }) });
+    const r = await api("/api/feedback/request", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), people: fbPeople, note: fbMsg, send: form.has("send") }) });
     const failed = (r.emails || []).filter(e => !e.sent), skipped = r.skipped || [];
-    fbReqOpen = false;
+    fbReqOpen = false; fbPeople = null;
     showToast(`${plural(r.created.length, "request")} created${r.created.length && form.has("send") ? (failed.length ? `. ${failed.length} email${failed.length === 1 ? "" : "s"} couldn't be sent (${failed[0].reason}). Use “Copy link”.` : ", emails sent") : ""}${skipped.length ? `. Skipped: ${skipped.map(s => s.email + " (" + s.reason + ")").join("; ")}` : ""}`);
     await fbRefresh();
   } catch (error) { showToast(error.message); button.disabled = false; }
@@ -4415,7 +4469,7 @@ document.addEventListener("click", async event => {
     if (hf.dataset.hiveFp) await fpOpenBoard(hf.dataset.hiveFp); else fpNew = true;
     render(); window.scrollTo({ top: 0 }); return;
   }
-  if (t.closest?.("[data-fb-req-toggle]")) { fbReqOpen = !fbReqOpen; render(); return; }
+  if (t.closest?.("[data-fb-req-toggle]")) { fbReqOpen = !fbReqOpen; fbPeople = null; render(); return; }
   const cp = t.closest?.("[data-fb-copy]");
   if (cp) {
     const link = location.origin + "/give/" + cp.dataset.fbCopy;

@@ -3811,11 +3811,10 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const sc = await this.#fbScope(subject, p);
     if (!sc.board) throw new TypeError("They need to start their team board before you can ask for feedback.");
     if (sc.role === "manager" && (!sc.member.subject || sc.member.status !== "joined")) throw new TypeError("They need to join Hive first.");
-    const note = fbTxt(p?.note, 300);
+    const note = fbTxt(p?.note, 600);
     if (note && inappropriate(note)) throw new TypeError("Please keep your note appropriate.");
-    const relationship = FB_RELS.includes(p?.relationship) ? p.relationship : "Other";
-    const lines = String(p?.invitees || "").split(/[\n;]+/).map((l) => l.trim()).filter(Boolean).slice(0, 12);
-    if (!lines.length) throw new TypeError("Enter at least one email address.");
+    const people = (Array.isArray(p?.people) ? p.people : []).slice(0, 15).map((x) => ({ email: emailLower(x?.email), name: cleanLine(x?.name, 60), relationship: FB_RELS.includes(x?.relationship) ? x.relationship : "Other" })).filter((x) => x.email || x.name);
+    if (!people.length) throw new TypeError("Add at least one person to ask.");
     const structure = fbStructure(sc.board);
     if (!structure.length) throw new TypeError("This board has no focus areas to ask about yet.");
     if (!(await this.consumeAllowance(`fbreq:${subject}`, 30))) throw new TypeError("You've reached the hourly limit for feedback requests. Please try again later.");
@@ -3824,10 +3823,9 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (sc.team) managerName = this.#fullName(await this.getProfile(sc.team.managerSubject), sc.team.managerUsername || "your manager");
     const created = [], skipped = [], emails = [], now = new Date().toISOString();
     let total = sc.reqs.length;
-    for (const line of lines) {
-      const match = line.match(/^<?([^\s,<>]+@[^\s,<>]+)>?\s*[,\s]?\s*(.*)$/);
-      const inv = emailLower(match?.[1]), name = cleanLine(match?.[2], 60);
-      if (!EMAIL_RE.test(inv)) { skipped.push({ email: line.slice(0, 80), reason: "Not a valid email address" }); continue; }
+    for (const person of people) {
+      const inv = person.email, name = person.name, relationship = person.relationship;
+      if (!EMAIL_RE.test(inv)) { skipped.push({ email: String(inv || name).slice(0, 80), reason: "Not a valid email address" }); continue; }
       if (inv === sc.ownerEmail) { skipped.push({ email: inv, reason: "That's the person the feedback is about" }); continue; }
       if (name && inappropriate(name)) { skipped.push({ email: inv, reason: "The name isn't appropriate" }); continue; }
       if (sc.reqs.some((r) => r.invitee.email === inv && r.status === "pending") || created.some((c) => c.email === inv)) { skipped.push({ email: inv, reason: "Already asked, still waiting" }); continue; }
