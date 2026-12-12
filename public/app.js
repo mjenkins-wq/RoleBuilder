@@ -158,6 +158,7 @@ function assessmentView(b) {
 }
 function reviewView(b) {
   skAutoLink(b);
+  if (pdBoardId !== b.id && !pdLoading) pdLoad(b.id);
   const items = allItems(b);
   const rated = items.filter(a => Number(a.notes?.score) >= 1 && Number(a.notes?.score) <= 5);
   const strengths = [...rated].filter(a => Number(a.notes.score) >= 4).length;
@@ -167,9 +168,9 @@ function reviewView(b) {
   if (!items.length) return `${summary}<div class="empty">Add focus areas and score them on the Self-assessment tab.</div>`;
   if (reviewMode === "topbottom") {
     const card = (a, i) => `<div class="rank-item"><span>${i + 1}. ${esc(a.title)} <small>· ${esc(a.groupTitle)}</small></span><b class="${scoreClass(a.notes.score)}">${Number(a.notes.score)}/5</b></div>`;
-    return `${summary}<div class="topbottom"><section class="rank"><h3>Top strengths</h3>${[...rated].sort((a,b) => Number(b.notes.score)-Number(a.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section><section class="rank"><h3>Growth priorities</h3>${[...rated].sort((a,b) => Number(a.notes.score)-Number(b.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section></div>`;
+    return `${summary}<div class="topbottom"><section class="rank"><h3>Top strengths</h3>${[...rated].sort((a,b) => Number(b.notes.score)-Number(a.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section><section class="rank"><h3>Growth priorities</h3>${[...rated].sort((a,b) => Number(a.notes.score)-Number(b.notes.score)).slice(0,5).map(card).join("") || `<p class="hint">No scores yet.</p>`}</section></div>${pdReviewSection(b)}`;
   }
-  return `${summary}<div class="segmented"><button class="active" data-review-mode="heatmap">Full heatmap</button><button data-review-mode="topbottom">Top 5 / bottom 5</button></div>${heatmapMarkup(b)}`;
+  return `${summary}<div class="segmented"><button class="active" data-review-mode="heatmap">Full heatmap</button><button data-review-mode="topbottom">Top 5 / bottom 5</button></div>${heatmapMarkup(b)}${pdReviewSection(b)}`;
 }
 function heroMarkup(mode) {
   const welcome = mode === "welcome";
@@ -589,12 +590,16 @@ const REPORTS = {
   map: ["Framework map", [secMap]],
   table: ["Table view", [secTable]],
   assessment: ["Self-assessment report", [secAssess]],
-  heatmap: ["Review heatmap", [secHeat]],
-  full: ["Full report", [secIntro, secSummary, secMap, secTable, secSkills, secAssess, secReview]]
+  heatmap: ["Review heatmap", [secHeat, secPeriodic]],
+  full: ["Full report", [secIntro, secSummary, secMap, secTable, secSkills, secAssess, secReview, secPeriodic]]
 };
-function runExport(kind) {
+async function runExport(kind) {
   const b = board(); const report = REPORTS[kind];
   if (!b || !report) return;
+  if ((kind === "heatmap" || kind === "full") && pdBoardId !== b.id) {
+    if (!pdLoading) pdLoad(b.id);
+    for (let i = 0; i < 30 && pdLoading; i++) await new Promise(r => setTimeout(r, 100));
+  }
   const [label, builders] = report;
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
   const head = `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div>${company ? `<div class="pr-co">${company.logoAt ? `<img src="${esc(coLogoUrl(company))}" alt="">` : ""}<b>${esc(company.name)}</b></div>` : ""}</div><div class="pr-eyebrow">${esc(label)}</div><h1>${esc(b.role)}</h1><p>${esc(viewer?.email || "")} · ${esc(date)}</p></header>`;
@@ -3124,7 +3129,7 @@ async function pdLoad(boardId) {
     pdCat = r.catalogue; pdRec = r.record || null; pdPub = r.published || null; pdBoardId = boardId; pdSel = "";
   } catch (error) { pdBoardId = boardId; pdRec = null; showToast(error.message); }
   pdLoading = false;
-  if (view === "periodic" || view === "skills") render();
+  if (view === "periodic" || view === "skills" || view === "review") render();
 }
 function pdStats() {
   const items = pdRec?.items || {};
@@ -3146,6 +3151,24 @@ function pdSummary() {
   const s = pdStats(), items = pdRec.items;
   const cats = pdCat.map((c, ci) => { const n = c.skills.filter(x => items[x.id]).length; return `<div class="pd-cat"><span class="pd-dot c${ci + 1}"></span><span>${esc(c.title)}</span><b>${n}/${c.skills.length}</b></div>`; }).join("");
   return `<div class="pd-sum"><div class="pd-big"><b>${s.have}</b><span>of ${s.total} skills</span></div><div class="pd-split"><span><b>${s.core}</b> core</span><span><b>${s.important}</b> important</span><span><b>${s.helpful}</b> helpful</span></div></div><div class="pd-cats">${cats}</div>`;
+}
+function pdDone(b) {
+  return !!(b && pdBoardId === b.id && pdCat && pdRec && Object.keys(pdRec.items || {}).length);
+}
+function pdReviewSection(b) {
+  if (!pdDone(b)) return "";
+  const s = pdStats();
+  const keep = pdSel, onlyKeep = pdOnly; pdSel = ""; pdOnly = false;
+  const grid = pdGrid(true); pdSel = keep; pdOnly = onlyKeep;
+  return `<section class="detail review-pd"><div class="eyebrow">Skills periodic table</div><h3>The skills this role needs</h3><p class="hint"><b>${s.have} of ${s.total} skills</b>: ${s.core} core, ${s.important} important and ${s.helpful} helpful. Brighter tiles matter more. Edit them on the Skills table tab.</p>${grid}</section>`;
+}
+function secPeriodic(b) {
+  if (!pdDone(b)) return "";
+  const items = pdRec.items, s = pdStats(), all = pdCat.flatMap(c => c.skills);
+  const keep = pdSel, onlyKeep = pdOnly; pdSel = ""; pdOnly = false;
+  const grid = pdGrid(true); pdSel = keep; pdOnly = onlyKeep;
+  const core = all.filter(x => items[x.id]?.level === 3).sort((x, y) => x.n - y.n);
+  return `<section class="pr-sec pr-wide"><h2>Skills periodic table</h2><p class="pr-sub">${esc(b.role)}</p><p><b>${s.have} of ${s.total} skills</b> are needed in this role: ${s.core} core, ${s.important} important and ${s.helpful} helpful.</p>${grid}${core.length ? `<h3 class="pr-group">Core skills</h3>${core.map(x => `<p class="pr-note"><b>${esc(x.name)}</b>${items[x.id].why ? ` — ${esc(items[x.id].why)}` : ""}</p>`).join("")}` : ""}</section>`;
 }
 function periodicView(b) {
   if (pdBoardId !== b.id && !pdLoading) pdLoad(b.id);
