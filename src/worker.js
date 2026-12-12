@@ -768,6 +768,17 @@ export default {
           return json({ record: await store.periodicGenerate(subject, String(p?.boardId || "")) });
         }
       }
+      if (url.pathname === "/api/invites" && request.method === "GET") return json(await store.inviteList(subject));
+      if (url.pathname.startsWith("/api/invite/") && request.method === "GET") return json(await store.inviteLookup(decodeURIComponent(url.pathname.slice(12))));
+      if (url.pathname.startsWith("/api/invites/") && request.method === "POST") {
+        const text = await request.text();
+        if (text.length > 20_000) return json({ error: "That's too large." }, 413);
+        const p = JSON.parse(text || "{}");
+        if (url.pathname === "/api/invites/send") return json(await store.inviteSend(subject, email, p, url.origin));
+        if (url.pathname === "/api/invites/remind") return json(await store.inviteRemind(subject, email, p?.id, url.origin));
+        if (url.pathname === "/api/invites/cancel") return json(await store.inviteCancel(subject, p?.id));
+        return json({ error: "Not found." }, 404);
+      }
       if (url.pathname === "/api/hive" && request.method === "GET") return json(await store.hiveHome(subject, email));
       if (url.pathname.startsWith("/api/feedback")) {
         if (request.method === "GET") {
@@ -4419,6 +4430,82 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     res.insight = { ...out, at: new Date().toISOString() };
     await storage.put(`evres:${subject}:${id}`, res);
     return { insight: res.insight };
+  }
+
+  // ---- Invitations to create a Hive profile ----
+  async #joinedEmails() {
+    return new Set([...(await this.ctx.storage.list({ prefix: "profile:" })).values()].map((p) => emailLower(p.email)).filter(Boolean));
+  }
+
+  async inviteList(subject) {
+    const recs = [...(await this.ctx.storage.list({ prefix: `hinv:${subject}:` })).values()];
+    if (!recs.length) return { invites: [] };
+    const joined = await this.#joinedEmails();
+    return { invites: recs.sort((a, b) => String(b.invitedAt).localeCompare(String(a.invitedAt))).map((r) => ({ id: r.id, email: r.email, name: r.name || "", invitedAt: r.invitedAt, lastSentAt: r.lastSentAt, sends: r.sends || 1, status: joined.has(r.email) ? "joined" : "waiting" })) };
+  }
+
+  async #inviteMail(subject, rec, inviterName, inviterEmail, origin) {
+    if (!(await this.consumeAllowance(`hinvmail:${subject}`, 40))) return { sent: false, reason: "You've reached the hourly email limit." };
+    const first = rec.name ? rec.name.split(" ")[0] : "";
+    const greeting = first ? `Hi ${first},` : "Hi,";
+    const url = `${origin}/hive?invite=${rec.id}`;
+    const about = `${inviterName} has invited you to join Hive, a tool for understanding your role, assessing yourself honestly and planning how to grow.`;
+    const how = "Create your free Hive profile in about a minute: your name, country and a username. Then map your role as a honeycomb of skills and focus areas, score yourself with evidence, and ask people you trust for feedback.";
+    const noteLine = rec.note ? `Their note: "${rec.note}"` : "";
+    const mail = reviewMail({ greeting, paragraphs: [`<b>${escHtml(inviterName)}</b>${escHtml(about.slice(inviterName.length))}`, escHtml(noteLine), escHtml(how)].filter((x) => x), plain: [about, ...(noteLine ? [noteLine] : []), how], cta: "Create your profile", url });
+    return this.#sendReviewMail(rec.email, { email: inviterEmail, name: inviterName }, `${inviterName} has invited you to Hive`, mail);
+  }
+
+  async inviteSend(subject, email, p, origin) {
+    const storage = this.ctx.storage, profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile first.");
+    const note = fbTxt(p?.note, 400);
+    if (note && inappropriate(note)) throw new TypeError("Please keep your note appropriate.");
+    const people = (Array.isArray(p?.people) ? p.people : []).slice(0, 10).map((x) => ({ email: emailLower(x?.email), name: cleanLine(x?.name, 60) })).filter((x) => x.email);
+    if (!people.length) throw new TypeError("Add at least one email address.");
+    if (!(await this.consumeAllowance(`hinv:${subject}`, 20))) throw new TypeError("You've reached the hourly limit for invitations. Please try again later.");
+    const existing = [...(await storage.list({ prefix: `hinv:${subject}:` })).values()], joined = await this.#joinedEmails();
+    const inviterName = this.#fullName(profile, email), results = [], now = new Date().toISOString(), seen = new Set();
+    for (const person of people) {
+      const to = person.email, shown = to.slice(0, 80);
+      if (!EMAIL_RE.test(to)) { results.push({ email: shown, status: "skipped", message: "Not a valid email address" }); continue; }
+      if (to === email) { results.push({ email: shown, status: "skipped", message: "That's your own address" }); continue; }
+      if (person.name && inappropriate(person.name)) { results.push({ email: shown, status: "skipped", message: "The name isn't appropriate" }); continue; }
+      if (joined.has(to)) { results.push({ email: shown, status: "skipped", message: "Already on Hive" }); continue; }
+      if (seen.has(to) || existing.some((r) => r.email === to)) { results.push({ email: shown, status: "skipped", message: "Already invited. Use Remind in the list below." }); continue; }
+      if (existing.length >= 200) { results.push({ email: shown, status: "skipped", message: "You've reached the limit of 200 invitations" }); continue; }
+      seen.add(to);
+      const rec = { id: uid(), email: to, name: person.name, note, invitedAt: now, lastSentAt: now, sends: 1 };
+      await storage.put(`hinv:${subject}:${rec.id}`, rec);
+      await storage.put(`hinvid:${rec.id}`, { subject, email: to });
+      existing.push(rec);
+      const sent = await this.#inviteMail(subject, rec, inviterName, email, origin);
+      results.push(sent.sent ? { email: to, status: "sent", message: "Invitation sent" } : { email: to, status: "link", message: `The email couldn't be sent (${sent.reason}). Share this link instead.`, url: `${origin}/hive?invite=${rec.id}` });
+    }
+    return { results, list: await this.inviteList(subject) };
+  }
+
+  async inviteRemind(subject, email, id, origin) {
+    const storage = this.ctx.storage, key = `hinv:${subject}:${fbId(id)}`, rec = await storage.get(key), profile = await this.getProfile(subject);
+    if (!rec || !profile) throw new TypeError("That invitation isn't available.");
+    if ((await this.#joinedEmails()).has(rec.email)) throw new TypeError("They've already joined Hive.");
+    if (Date.now() - Date.parse(rec.lastSentAt) < 86400000) throw new TypeError("You've already reminded them in the last day.");
+    const sent = await this.#inviteMail(subject, rec, this.#fullName(profile, email), email, origin);
+    if (sent.sent) { rec.lastSentAt = new Date().toISOString(); rec.sends = (rec.sends || 1) + 1; await storage.put(key, rec); }
+    return { sent: sent.sent, message: sent.sent ? "Reminder sent." : `The email couldn't be sent (${sent.reason}).`, url: sent.sent ? "" : `${origin}/hive?invite=${rec.id}`, list: await this.inviteList(subject) };
+  }
+
+  async inviteCancel(subject, id) {
+    const key = `hinv:${subject}:${fbId(id)}`, rec = await this.ctx.storage.get(key);
+    if (rec) await this.ctx.storage.delete([key, `hinvid:${rec.id}`]);
+    return { list: await this.inviteList(subject) };
+  }
+
+  async inviteLookup(id) {
+    const link = await this.ctx.storage.get(`hinvid:${fbId(id)}`);
+    if (!link) return { inviterName: "" };
+    const profile = await this.getProfile(link.subject);
+    return { inviterName: profile ? this.#fullName(profile, "") : "" };
   }
 
   async fpRevise(subject, email, id, feedback) {

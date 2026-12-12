@@ -662,3 +662,15 @@ button.fb-pt:hover{opacity:1}
 .ev-insight { background: var(--peach); border: 1px solid var(--line); border-radius: 14px; padding: 12px 18px; margin: 10px 0; }
 .ev-insight h3 { margin-top: 6px; }
 .ev-table td { vertical-align: top; }
+
+/* ---- Invitations ---- */
+.inv{margin-top:18px}
+.inv .text{width:100%;max-width:620px;display:block;margin-bottom:10px}
+.inv h3{margin:18px 0 6px}
+.inv-list{display:flex;flex-direction:column}
+.inv-row{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.inv-who{flex:1;min-width:180px;display:flex;flex-direction:column}
+.inv-who small{color:var(--muted)}
+.inv-results{list-style:none;padding:0;margin:12px 0}
+.inv-results li{padding:6px 10px;border-radius:8px;margin-bottom:4px;background:var(--peach)}
+.inv-results li.bad{background:#fdecea}

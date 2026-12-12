@@ -247,6 +247,8 @@ async function applyLocation() {
   if (boardId && state.boards.some(x => x.id === boardId)) state.selectedBoardId = boardId;
   newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
   view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "hive";
+  { const iv = new URLSearchParams(location.search).get("invite"); if (iv) { try { inviteInfo = await api("/api/invite/" + encodeURIComponent(iv)); } catch { inviteInfo = null; } } }
+  if (view === "hive") { invData = null; invResults = null; }
   if (view === "give") await loadGive(parts[1]);
   if (view === "evaluation") { evKey = ""; evData = null; evArm = false; const sp = new URLSearchParams(location.search); if (sp.get("evError")) showToast(sp.get("evError")); else if (sp.get("connected")) showToast("Google connected. Choose how far back to look, then run your evaluation."); }
   if (view === "feedback" || view === "hive") { fbPanelKey = ""; hiveData = null; fbMember = ""; }
@@ -269,7 +271,7 @@ async function applyLocation() {
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
-  if (!profile) { root.innerHTML = `${brandBar()}${view === "give" ? giveBanner() : ""}${profileForm(true)}`; return; }
+  if (!profile) { root.innerHTML = `${brandBar()}${view === "give" ? giveBanner() : ""}${view !== "give" && inviteInfo ? inviteBanner() : ""}${profileForm(true)}`; return; }
   if (view === "give") { root.innerHTML = `${brandBar()}${giveView()}`; bind(); syncUrl(); growAll?.(); return; }
   if (assignments.length) { root.innerHTML = `${brandBar()}${assignmentView()}`; bind(); return; }
   if (state.welcomeComplete === false) {
@@ -4222,7 +4224,7 @@ function hiveView() {
     cards.push(hiveCard("🧭", "Strategy", features.strategy ? (d.strategy ? "In progress · updated " + esc(timeAgo(d.strategy.updatedAt)) : "Not started") : "🔒 Not enabled", `<p class="hint">${features.strategy ? (d.strategy ? esc(d.strategy.unit || "Your team strategy") : "Build a one-page team strategy with Playing to Win.") : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.strategy ? "primary" : ""}" data-section="strategy">${d.strategy ? "Continue strategy" : "Open Strategy"}</button>`));
     cards.push(hiveCard("🎯", "Recruit", features.recruit ? plural(d.recruit, "interview plan") : "🔒 Not enabled", `<p class="hint">${features.recruit ? "Design the whole interview process from a role map." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.recruit ? "primary" : ""}" data-section="recruit">Open Recruit</button>`));
   }
-  return `${todo}<div class="hive-grid">${cards.join("")}</div>`;
+  return `${todo}<div class="hive-grid">${cards.join("")}</div>${invitePanel()}`;
 }
 
 // ----- shared panel loading -----
@@ -4663,6 +4665,75 @@ function evaluationView(b) {
     <p class="hint">A busy mailbox can take a few minutes. Keep this page open while it runs.</p>
     <div class="actions"><button type="button" class="btn primary" data-ev="run">Run my evaluation</button></div></div>${disc}</section>`;
 }
+
+// ---- Invite people to create a Hive profile ----
+var invData = null, invLoading = false, invText = "", invNote = "", invBusy = false, invResults = null, inviteInfo = null;
+function invEnsure() {
+  if (invData || invLoading) return;
+  invLoading = true;
+  api("/api/invites").then(d => { invData = d; }).catch(e => { invData = { error: e.message, invites: [] }; }).finally(() => { invLoading = false; if (view === "hive") render(); });
+}
+function invParse(text) {
+  const out = [], seen = new Set();
+  for (const part of String(text || "").split(/[\n,;]+/)) {
+    const raw = part.trim();
+    if (!raw) continue;
+    const m = raw.match(/^(.*?)<\s*([^<>\s]+)\s*>$/);
+    const email = (m ? m[2] : raw).trim().toLowerCase(), name = m ? m[1].replace(/["']/g, "").trim() : "";
+    if (seen.has(email)) continue;
+    seen.add(email); out.push({ email, name });
+  }
+  return out.slice(0, 10);
+}
+function invitePanel() {
+  invEnsure();
+  const d = invData;
+  const rows = (d?.invites || []).map(i => `<div class="inv-row"><span class="inv-who"><b>${esc(i.name || i.email)}</b>${i.name ? `<small>${esc(i.email)}</small>` : ""}<small>Invited ${esc(timeAgo(i.invitedAt))}${i.status === "waiting" && i.sends > 1 ? ` · reminded ${esc(timeAgo(i.lastSentAt))}` : ""}</small></span><span class="pill ${i.status === "joined" ? "ok" : "wait"}">${i.status === "joined" ? "Joined" : "Waiting"}</span>${i.status === "waiting" ? `<button type="button" class="btn small" data-inv="remind" data-id="${esc(i.id)}">Remind</button><button type="button" class="btn small" data-inv="cancel" data-id="${esc(i.id)}">Remove</button>` : ""}</div>`).join("");
+  const res = invResults ? `<ul class="inv-results">${invResults.map(r => `<li class="${r.status === "skipped" ? "bad" : "ok"}"><b>${esc(r.email)}</b> · ${esc(r.message)}${r.url ? ` <button type="button" class="btn small" data-inv="copy" data-url="${esc(r.url)}">Copy link</button>` : ""}</li>`).join("")}</ul>` : "";
+  return `<section class="detail inv"><h2>Invite people to Hive</h2><p class="hint">Send a colleague or friend an email inviting them to create their own free Hive profile. Their role maps and scores stay private to them.</p>
+    <label class="label" for="invEmails">Email addresses</label><textarea class="text" id="invEmails" rows="3" maxlength="1200" placeholder="One per line, or separated by commas. Up to 10 at a time.">${esc(invText)}</textarea>
+    <label class="label" for="invNote">A short note (optional)</label><textarea class="text" id="invNote" rows="2" maxlength="400" placeholder="Why you think Hive would help them">${esc(invNote)}</textarea>
+    <div class="actions"><button type="button" class="btn primary" data-inv="send">Send invitations</button><span class="hint">Emails come from Hive and replies reach you.</span></div>${res}
+    ${d?.error ? `<p class="empty">${esc(d.error)}</p>` : rows ? `<h3>Your invitations</h3><div class="inv-list">${rows}</div>` : ""}</section>`;
+}
+function inviteBanner() {
+  return `<section class="detail give-banner"><h2>${inviteInfo?.inviterName ? esc(inviteInfo.inviterName) + " has invited you to Hive" : "You've been invited to Hive"}</h2><p>Hive helps you understand your role, assess yourself honestly and plan how to grow. Create your free profile to get started. It takes about a minute.</p></section>`;
+}
+document.addEventListener("input", (event) => {
+  if (event.target?.id === "invEmails") invText = event.target.value;
+  else if (event.target?.id === "invNote") invNote = event.target.value;
+});
+document.addEventListener("click", async (event) => {
+  const el = event.target.closest?.("[data-inv]");
+  if (!el || invBusy) return;
+  const act = el.dataset.inv;
+  if (act === "copy") {
+    const url = el.dataset.url || "";
+    try { await navigator.clipboard.writeText(url); showToast("Link copied."); } catch { showToast(url); }
+    return;
+  }
+  invBusy = true;
+  try {
+    if (act === "send") {
+      const people = invParse(invText);
+      if (!people.length) { showToast("Add at least one email address."); return; }
+      const r = await api("/api/invites/send", { method: "POST", body: JSON.stringify({ people, note: invNote }) });
+      invResults = r.results; invData = r.list;
+      invText = r.results.filter(x => x.status === "skipped").map(x => x.email).join("\n");
+      const n = r.results.filter(x => x.status === "sent").length;
+      showToast(n ? `${plural(n, "invitation")} sent.` : "Nothing was sent. See the notes below.");
+      render();
+    } else if (act === "remind") {
+      const r = await api("/api/invites/remind", { method: "POST", body: JSON.stringify({ id: el.dataset.id }) });
+      invData = r.list; showToast(r.message); if (r.url) { try { await navigator.clipboard.writeText(r.url); showToast(r.message + " The link was copied instead."); } catch { /* shown above */ } }
+      render();
+    } else if (act === "cancel") {
+      const r = await api("/api/invites/cancel", { method: "POST", body: JSON.stringify({ id: el.dataset.id }) });
+      invData = r.list; render();
+    }
+  } catch (error) { showToast(error.message); }
+  finally { invBusy = false; }
+});
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
