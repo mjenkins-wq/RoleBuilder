@@ -4188,8 +4188,9 @@ function hiveEnsure() {
   hiveLoading = true;
   api("/api/hive").then(d => { hiveData = d; }).catch(e => { hiveData = { error: e.message }; }).finally(() => { hiveLoading = false; if (view === "hive") render(); });
 }
+function myFirstName() { return String(profile?.firstNames || "").trim().split(/\s+/)[0] || ""; }
 function hiveHeader() {
-  return `<header class="top hub-top"><div><div class="eyebrow">My Hive</div><h1 class="title">Welcome back${profile?.username ? ", " + esc(profile.username) : ""}</h1><p class="sub">Everything you have built in Hive, in one place. Pick up where you left off, or start something new.</p></div></header>`;
+  return `<header class="top hub-top"><div><div class="eyebrow">My Hive</div><h1 class="title">Welcome back${myFirstName() ? ", " + esc(myFirstName()) : ""}</h1><p class="sub">Everything you have built in Hive, in one place. Pick up where you left off, or start something new.</p></div></header>`;
 }
 function hiveCard(icon, title, stat, body, actions) {
   return `<article class="hive-card"><div class="hive-card-head"><span class="hive-ico" aria-hidden="true">${icon}</span><div><h3>${esc(title)}</h3><small>${stat}</small></div></div><div class="hive-card-body">${body}</div><div class="actions">${actions}</div></article>`;

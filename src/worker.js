@@ -2819,6 +2819,11 @@ export class RoleFrameworkStore extends DurableObject {
     return { saved: true, gained, emailed, emailMessage };
   }
 
+  #greet(profile) {
+    const first = String(profile?.firstNames || "").trim().split(/\s+/)[0];
+    return first ? `Hi ${first},` : "Hi,";
+  }
+
   async #profileByEmail(email) {
     for (const p of (await this.ctx.storage.list({ prefix: "profile:" })).values()) if (emailLower(p.email) === email) return p;
     return null;
@@ -3492,7 +3497,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     let mail = { sent: false, reason: "You've reached the hourly email limit." };
     if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
       const profile = await this.getProfile(subject), name = this.#fullName(profile, email);
-      const content = reviewMail({ greeting: "Hi,", paragraphs: [`<b>${escHtml(name)}</b> has submitted their self-assessment for you to review.`, `${escHtml(lab)} · ${escHtml(b.role)} · ${scored} of ${Object.keys(items).length} focus areas scored.`, ...(msg ? [`Their note: “${escHtml(msg)}”`] : []), "Open Hive, go to My Team, then Reviews. You can add your own score and a comment on each competency, then return the review to them."], plain: [`${name} has submitted their self-assessment for you to review.`, `${lab} - ${b.role} - ${scored} of ${Object.keys(items).length} focus areas scored.`, ...(msg ? [`Their note: "${msg}"`] : []), "Open Hive, go to My Team, then Reviews to add your scores and comments, then return the review to them."], cta: "Review their assessment", url: `${origin}/team` });
+      const content = reviewMail({ greeting: this.#greet(await this.getProfile(team.managerSubject)), paragraphs: [`<b>${escHtml(name)}</b> has submitted their self-assessment for you to review.`, `${escHtml(lab)} · ${escHtml(b.role)} · ${scored} of ${Object.keys(items).length} focus areas scored.`, ...(msg ? [`Their note: “${escHtml(msg)}”`] : []), "Open Hive, go to My Team, then Reviews. You can add your own score and a comment on each competency, then return the review to them."], plain: [`${name} has submitted their self-assessment for you to review.`, `${lab} - ${b.role} - ${scored} of ${Object.keys(items).length} focus areas scored.`, ...(msg ? [`Their note: "${msg}"`] : []), "Open Hive, go to My Team, then Reviews to add your scores and comments, then return the review to them."], cta: "Review their assessment", url: `${origin}/team` });
       mail = await this.#sendReviewMail(team.managerEmail, { email, name }, `${name} has submitted their self-assessment for review`, content);
     }
     const { memberSubject, ...rest } = rec;
@@ -3531,7 +3536,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       mail = { sent: false, reason: "You've reached the hourly email limit." };
       if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
         const profile = await this.getProfile(subject), name = this.#fullName(profile, managerEmail);
-        const content = reviewMail({ greeting: "Hi,", paragraphs: [`<b>${escHtml(name)}</b> has reviewed your self-assessment and returned it to you.`, `${escHtml(found.rec.label)} · ${escHtml(found.rec.role)}`, "They have added their own scores and a comment on each competency. Open Hive and go to My Team to see their perspective and how your assessment has changed over time."], plain: [`${name} has reviewed your self-assessment and returned it to you.`, `${found.rec.label} - ${found.rec.role}`, "Open Hive and go to My Team to see their scores and comments, and how your assessment has changed over time."], cta: "See your feedback", url: `${origin}/team` });
+        const content = reviewMail({ greeting: this.#greet(await this.getProfile(found.rec.memberSubject)), paragraphs: [`<b>${escHtml(name)}</b> has reviewed your self-assessment and returned it to you.`, `${escHtml(found.rec.label)} · ${escHtml(found.rec.role)}`, "They have added their own scores and a comment on each competency. Open Hive and go to My Team to see their perspective and how your assessment has changed over time."], plain: [`${name} has reviewed your self-assessment and returned it to you.`, `${found.rec.label} - ${found.rec.role}`, "Open Hive and go to My Team to see their scores and comments, and how your assessment has changed over time."], cta: "See your feedback", url: `${origin}/team` });
         mail = await this.#sendReviewMail(found.rec.memberEmail, { email: managerEmail, name }, `${name} has returned your review`, content);
       }
     }
@@ -3902,7 +3907,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
         const sees = fbVisible(role, share);
         const url = role === "manager" && r.teamId ? `${origin}/team/${r.teamId}/feedback` : `${origin}/feedback?board=${r.boardId}`;
         const subjectName = role === "owner" ? "you" : r.ownerName;
-        const mail = reviewMail({ greeting: "Hi,", paragraphs: [`<b>${escHtml(r.response.name)}</b> (${escHtml(r.invitee.relationship)}) has sent feedback about ${escHtml(subjectName)} as ${escHtml(r.role)}.`, sees ? "Open Hive and go to Feedback to read it. When everyone has replied you can build the combined report." : "They chose to share it directly with someone else, so you can see that it arrived but not what it says."], plain: [`${r.response.name} (${r.invitee.relationship}) has sent feedback about ${subjectName} as ${r.role}.`, sees ? "Open Hive and go to Feedback to read it." : "They chose to share it with someone else, so the content isn't visible to you."], cta: "Open Hive", url });
+        const mail = reviewMail({ greeting: this.#greet(await this.#profileByEmail(addr)), paragraphs: [`<b>${escHtml(r.response.name)}</b> (${escHtml(r.invitee.relationship)}) has sent feedback about ${escHtml(subjectName)} as ${escHtml(r.role)}.`, sees ? "Open Hive and go to Feedback to read it. When everyone has replied you can build the combined report." : "They chose to share it directly with someone else, so you can see that it arrived but not what it says."], plain: [`${r.response.name} (${r.invitee.relationship}) has sent feedback about ${subjectName} as ${r.role}.`, sees ? "Open Hive and go to Feedback to read it." : "They chose to share it with someone else, so the content isn't visible to you."], cta: "Open Hive", url });
         await this.#sendReviewMail(addr, undefined, `New feedback ${role === "owner" ? "about you" : "on " + r.ownerName}`, mail);
       }
     }
