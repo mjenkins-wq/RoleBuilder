@@ -164,7 +164,7 @@ function reviewView(b) {
   const strengths = [...rated].filter(a => Number(a.notes.score) >= 4).length;
   const growth = [...rated].filter(a => Number(a.notes.score) <= 2).length;
   const avg = rated.length ? (rated.reduce((sum, a) => sum + Number(a.notes.score), 0) / rated.length).toFixed(1) : "—";
-  const summary = `<div class="review-top"><div><div class="eyebrow">Assessment review</div><h2>Strengths and growth areas</h2><p class="hint">Double-click a level cell in the heatmap to update its score.</p></div><div class="hint">${rated.length} rated · ${strengths} strengths · ${growth} growth areas · ${avg}/5 average</div><div class="actions"><button class="btn" data-export="heatmap">⇩ Export heatmap</button><button class="btn primary" data-export="full">⇩ Full report</button></div></div>`;
+  const summary = `<div class="review-top"><div><div class="eyebrow">Assessment review</div><h2>Strengths and growth areas</h2><p class="hint">${window.matchMedia("(pointer: coarse)").matches ? "Tap" : "Double-click"} a level cell in the heatmap to update its score.</p></div><div class="hint">${rated.length} rated · ${strengths} strengths · ${growth} growth areas · ${avg}/5 average</div><div class="actions"><button class="btn" data-export="heatmap">⇩ Export heatmap</button><button class="btn primary" data-export="full">⇩ Full report</button></div></div>`;
   if (!items.length) return `${summary}<div class="empty">Add focus areas and score them on the Self-assessment tab.</div>`;
   if (reviewMode === "topbottom") {
     const card = (a, i) => `<div class="rank-item"><span>${i + 1}. ${esc(a.title)} <small>· ${esc(a.groupTitle)}</small></span><b class="${scoreClass(a.notes.score)}">${Number(a.notes.score)}/5</b></div>`;
@@ -495,7 +495,7 @@ async function bind() {
   document.querySelectorAll("[data-score][data-area]").forEach(el => el.addEventListener("click", async () => { captureNotes(); const area = findArea(el.dataset.area); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.score }; await save(); render(); }));
   document.querySelectorAll("[data-save-reflection]").forEach(el => el.addEventListener("click", async () => { const area = findArea(el.dataset.saveReflection); if (!area) return; const card = el.closest(".assessment-card"); area.notes = { ...(area.notes || {}), today: card.querySelector('[data-note="today"]').value, done: card.querySelector('[data-note="done"]').value, gap: card.querySelector('[data-note="gap"]').value }; await save(); }));
   document.querySelectorAll("[data-review-mode]").forEach(el => el.addEventListener("click", () => { reviewMode = el.dataset.reviewMode; render(); }));
-  document.querySelectorAll("[data-heat-area]").forEach(el => el.addEventListener("dblclick", async e => { e.preventDefault(); const area = findArea(el.dataset.heatArea); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.heatScore }; await save(); render(); }));
+  document.querySelectorAll("[data-heat-area]").forEach(el => { const setScore = async e => { e.preventDefault(); const area = findArea(el.dataset.heatArea); if (!area) return; area.notes = { ...(area.notes || {}), score: el.dataset.heatScore }; await save(); render(); }; el.addEventListener("dblclick", setScore); if (window.matchMedia("(pointer: coarse)").matches) el.addEventListener("click", setScore); });
 }
 let reviewMode = "heatmap";
 let profile = null, countries = [];
@@ -1262,7 +1262,7 @@ function heatmapMarkup(b) {
   }).join("");
   const cards = sections.map((s, i) => {
     const st = stats(s.items);
-    const rows = s.items.map(a => `<tr><th>${esc(a.title)}</th>${[1, 2, 3, 4, 5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}" title="Double-click to set score ${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("");
+    const rows = s.items.map(a => `<tr><th>${esc(a.title)}</th>${[1, 2, 3, 4, 5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}" title="${window.matchMedia("(pointer: coarse)").matches ? "Tap" : "Double-click"} to set score ${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("");
     return `<section class="heat-card" data-style="${hexColors(i, sections.length)}"><header class="heat-card-head"><h3>${esc(s.title)}</h3><span class="heat-avg">${st.avg === null ? "Not scored yet" : `Average <b>${st.avg.toFixed(1)}</b> / 5`} · ${st.rated} of ${st.total} scored</span></header><table class="heat"><thead><tr><th>Focus area</th>${levels.map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><th colspan="6">No focus areas</th></tr>`}</tbody></table></section>`;
   }).join("");
   return `<div class="heat-glance" aria-label="Average by section">${glance}</div><div class="heat-cards">${cards}</div>`;
@@ -4786,6 +4786,17 @@ document.addEventListener("click", async (event) => {
   } catch (error) { showToast(error.message); }
   finally { invBusy = false; }
 });
+
+// ---- Mobile: keep the active tab in view when a screen is redrawn ----
+var mobileMQ = window.matchMedia("(max-width: 720px)"), mobileTick = 0;
+function mobileCenter() {
+  if (!mobileMQ.matches) return;
+  document.querySelectorAll(".tabs .tab.active, .mainnav .navlink.active").forEach(el => {
+    const p = el.parentElement;
+    if (p && p.scrollWidth > p.clientWidth + 2) p.scrollLeft = el.offsetLeft - (p.clientWidth - el.offsetWidth) / 2;
+  });
+}
+new MutationObserver(() => { cancelAnimationFrame(mobileTick); mobileTick = requestAnimationFrame(mobileCenter); }).observe(root, { childList: true });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {

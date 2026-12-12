@@ -686,3 +686,66 @@ button.fb-pt:hover{opacity:1}
 
 .review-pd{margin-top:18px}
 .review-pd h3{margin:2px 0 6px}
+
+/* ---- Mobile: phone-first layer. Screen only; print is untouched. ---- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media screen and (max-width:720px){
+  body{overscroll-behavior-x:none}
+  .app{padding:12px 12px calc(92px + env(safe-area-inset-bottom))}
+  /* Top bar: logo and profile only; the sections move to a bottom bar */
+  .brandbar{flex-wrap:nowrap;gap:8px;padding:8px 0;margin:-6px 0 10px}
+  .brand{font-size:22px}
+  .brand svg{width:28px;height:30px}
+  .brand-right{gap:6px}
+  .brand-right .btn{padding:6px 9px;font-size:13px;min-height:38px}
+  .brand-right .who{display:none}
+  .brandbar .mainnav{position:fixed;left:0;right:0;bottom:0;z-index:50;order:0;width:auto;margin:0;display:flex;gap:2px;padding:5px 6px calc(5px + env(safe-area-inset-bottom));background:#fffdf9;border-top:1px solid var(--line);box-shadow:0 -4px 14px #55301a18;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .brandbar .mainnav::-webkit-scrollbar{display:none}
+  .mainnav .navlink{flex:1 0 auto;min-width:66px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 8px;font-size:11px;line-height:1.15;border-radius:12px;white-space:nowrap}
+  .mainnav .navlink::before{font-size:20px;line-height:1.1}
+  .mainnav .navlink[data-section="mine"]::before{content:"🏠"}
+  .mainnav .navlink[data-section="community"]::before{content:"🌐"}
+  .mainnav .navlink[data-section="jobs"]::before{content:"🗺️"}
+  .mainnav .navlink[data-section="flight"]::before{content:"✈️"}
+  .mainnav .navlink[data-section="team"]::before{content:"👥"}
+  .mainnav .navlink[data-section="strategy"]::before{content:"🧭"}
+  .mainnav .navlink[data-section="recruit"]::before{content:"🎯"}
+  /* Headings */
+  .title{font-size:26px}
+  .eyebrow{font-size:11px}
+  .sub{font-size:14px}
+  .top{padding-bottom:12px}
+  .detail{margin:14px 0}
+  .section-head{flex-wrap:wrap}
+  /* Section tabs: one scrolling row */
+  .tabs{position:relative;flex-wrap:nowrap;overflow-x:auto;gap:2px;margin:8px -12px 14px;padding:0 12px;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto;white-space:nowrap;min-height:44px;padding:10px 12px;font-size:14px;scroll-snap-align:center}
+  /* Touch targets and inputs (16px stops iOS zooming in on focus) */
+  .btn,.select,.text,.app input:not([type=checkbox]):not([type=radio]):not([type=range]){min-height:44px}
+  .btn.small{min-height:38px}
+  .app input:not([type=checkbox]):not([type=radio]):not([type=range]),.app textarea,.app select{font-size:16px}
+  .app input[type=checkbox],.app input[type=radio]{width:22px;height:22px}
+  .select{min-width:0;max-width:100%}
+  .actions{gap:8px}
+  .actions .btn{flex:1 1 auto}
+  .welcome-actions .btn,.hive-invite .btn{width:100%}
+  .hive-invite{align-items:stretch}
+  .hive-grid{grid-template-columns:1fr}
+  .toolbar{gap:8px}
+  .toast{left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));text-align:center;font-size:14px}
+  /* Wide tables and grids scroll sideways inside their own box */
+  .heat-wrap,.pt-wrap,.fp-wrap,.team-table-wrap{-webkit-overflow-scrolling:touch}
+  .fp-table{min-width:1250px}
+  .fp-wrap::before{content:"Swipe sideways to follow the whole journey →";display:block;position:sticky;left:0;font-size:12px;color:var(--muted);padding:0 2px 6px}
+  .pt-grid{min-width:700px}
+  .team-table-wrap{overflow-x:auto}
+  .rank-item{gap:8px}
+  .inv-link{max-width:none}
+  .brandbar .co-badge{padding-left:6px}
+}
+@media screen and (max-width:380px){
+  .mainnav .navlink{min-width:60px;padding:6px 6px;font-size:10.5px}
+  .title{font-size:23px}
+}
