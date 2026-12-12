@@ -43,7 +43,7 @@ function showToast(message) {
 }
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
-  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["periodic", "Skills table"], ["assessment", "Self-assessment"], ["review", "Review"]];
+  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["periodic", "Skills table"], ["assessment", "Self-assessment"], ["review", "Review"], ["feedback", "Feedback"]];
   if (features?.cfReport) items.push(["cloudflare", "Cloudflare review"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
@@ -51,8 +51,10 @@ const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" f
 function brandBar() {
   const full = !!profile && state?.welcomeComplete !== false;
   const sec = full ? currentSection() : "";
-  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "flight" ? "active" : ""}" data-section="flight">Flight Path</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "strategy" ? "active" : ""}" data-section="strategy">Strategy${features.strategy ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "recruit" ? "active" : ""}" data-section="recruit">Recruit${features.recruit ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
-  return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
+  const navItem = (key, label, locked) => `<button type="button" class="navlink ${sec === key ? "active" : ""}" data-section="${key}">${label}${locked ? " 🔒" : ""}</button>`;
+  const corp = !!features.corporate;
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections">${navItem("mine", "My Hive")}${navItem("community", "Community")}${navItem("jobs", "Job boards")}${navItem("flight", "Flight Path")}${corp || myTeams.length ? navItem("team", "My Team", !features.team && !myTeams.length) : ""}${corp ? navItem("strategy", "Strategy", !features.strategy) + navItem("recruit", "Recruit", !features.recruit) : ""}</nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  return `<div class="brandbar"><a class="brand" href="/hive" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
 }
 function hubTabs() {
   const items = [["public", "Public boards"], ["groups", "Hive Groups"], ["skillstable", "Skills table"], ["feed", "Latest activity"]];
@@ -206,11 +208,12 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "recruit", "company", "profile", "admin"];
+const VIEWS = ["hive", "feedback", "give", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "recruit", "company", "profile", "admin"];
 var FP_NAME_T = "Flight Path";
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const TITLES = { hive: "My Hive", feedback: "Feedback", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
+  if (view === "give") return "/give/" + encodeURIComponent(giveId);
   let path = "/" + view;
   if (view === "framework" && screen === "detail" && activeGroupId) path += "/" + encodeURIComponent(activeGroupId);
   else if (view === "assessment") path += "/" + (assessmentStepIndex + 1);
@@ -238,11 +241,13 @@ function syncUrl() {
 }
 async function applyLocation() {
   const parts = location.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-  const wanted = parts[0] || "framework";
+  const wanted = parts[0] || "hive";
   const boardId = new URLSearchParams(location.search).get("board");
   if (boardId && state.boards.some(x => x.id === boardId)) state.selectedBoardId = boardId;
   newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
-  view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "framework";
+  view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "hive";
+  if (view === "give") await loadGive(parts[1]);
+  if (view === "feedback" || view === "hive") { fbPanelKey = ""; hiveData = null; fbMember = ""; }
   screen = "overview"; activeGroupId = null;
   const b = board();
   if (view === "framework" && parts[1] && b?.groups.some(g => g.id === parts[1])) { screen = "detail"; activeGroupId = parts[1]; }
@@ -262,7 +267,8 @@ async function applyLocation() {
 }
 window.addEventListener("popstate", async () => { await applyLocation(); replaceNextNavigation = true; render(); });
 function render() {
-  if (!profile) { root.innerHTML = `${brandBar()}${profileForm(true)}`; return; }
+  if (!profile) { root.innerHTML = `${brandBar()}${view === "give" ? giveBanner() : ""}${profileForm(true)}`; return; }
+  if (view === "give") { root.innerHTML = `${brandBar()}${giveView()}`; bind(); syncUrl(); growAll?.(); return; }
   if (assignments.length) { root.innerHTML = `${brandBar()}${assignmentView()}`; bind(); return; }
   if (state.welcomeComplete === false) {
     root.innerHTML = `${brandBar()}${welcomeView()}`;
@@ -277,6 +283,12 @@ function render() {
   }
   if (view === "company") {
     root.innerHTML = `${brandBar()}${companyView()}`;
+    bind();
+    syncUrl();
+    return;
+  }
+  if (view === "hive") {
+    root.innerHTML = `${brandBar()}${hiveHeader()}${hiveView()}<p class="foot">Everything here is private to you unless you choose to share it.</p>`;
     bind();
     syncUrl();
     return;
@@ -313,9 +325,9 @@ function render() {
     return;
   }
   const b = board();
-  if (["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic"].includes(view)) lastPersonalView = view;
-  const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare", "periodic"].includes(view);
-  root.innerHTML = newFormOpen && view !== "profile" ? `${brandBar()}${newRoleHeader()}${newRoleForm()}<div id="similarBoards" class="similar" aria-live="polite"></div>` : `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : view === "periodic" ? periodicView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  if (["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "feedback"].includes(view)) lastPersonalView = view;
+  const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare", "periodic", "feedback"].includes(view);
+  root.innerHTML = newFormOpen && view !== "profile" ? `${brandBar()}${newRoleHeader()}${newRoleForm()}<div id="similarBoards" class="similar" aria-live="polite"></div>` : `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : view === "periodic" ? periodicView(b) : view === "feedback" ? feedbackView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -719,7 +731,7 @@ document.addEventListener("click", event => {
   if (!home) return;
   event.preventDefault();
   if (!state || state.welcomeComplete === false) return;
-  view = "framework"; screen = "overview"; activeGroupId = null; publicOpen = null;
+  view = "hive"; hiveData = null; screen = "overview"; activeGroupId = null; publicOpen = null;
   shareOpen = newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
   render(); window.scrollTo({ top: 0 });
 });
@@ -851,7 +863,7 @@ document.addEventListener("submit", async event => {
     const result = await api("/api/profile", { method: "POST", body: JSON.stringify({ surname: form.get("surname"), firstNames: form.get("firstNames"), country: form.get("country"), linkedin: form.get("linkedin"), linkedinPublic: form.has("linkedinPublic"), username: form.get("username") }) });
     profile = result.profile; viewer.username = profile.username;
     if (pendingAvatar) { try { await uploadAvatar(pendingAvatar); } catch (problem) { showToast("Profile saved, but the picture could not be uploaded."); } }
-    if (!creating) { view = "framework"; showToast("Profile saved."); }
+    if (!creating) { view = "hive"; hiveData = null; showToast("Profile saved."); }
     render();
   } catch (problem) { error.textContent = problem.message; button.disabled = false; }
 });
@@ -1530,7 +1542,7 @@ document.addEventListener("drop", async event => {
 
 // ---- Community hub: Hive Groups, discussions and activity ----
 var groupsData = null, groupOpen = null, postOpen = null, groupOffer = null, feedData = null, createGroupOpen = false, lastPersonalView = "framework";
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n, word, many) => `${n} ${n === 1 ? word : many || word + "s"}`;
 const timeAgo = iso => {
   const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
   if (mins < 2) return "just now"; if (mins < 60) return `${mins} min ago`;
@@ -1605,6 +1617,7 @@ function feedView() {
 }
 function currentSection() {
   if (["public", "groups", "feed", "skillstable"].includes(view)) return "community";
+  if (view === "hive" || view === "give" || view === "profile") return "mine";
   if (view === "team") return "team";
   if (view === "recruit") return "recruit";
   if (view === "flight") return "flight";
@@ -1612,14 +1625,16 @@ function currentSection() {
   if (view === "company") return "company";
   if (view === "hiring") return "hiring";
   if (view === "admin") return "admin";
-  return "mine";
+  return "jobs";
 }
 async function loadViewData() {
   if (view === "public") await loadPublic();
   else if (view === "groups") await loadGroups();
   else if (view === "feed") await loadFeed();
   else if (view === "skillstable") await loadSkillsCommunity();
-  else if (view === "team") { teamOpen = null; await loadTeams(); }
+  else if (view === "hive") { hiveData = null; }
+  else if (view === "feedback") { fbPanelKey = ""; fbReqOpen = false; }
+  else if (view === "team") { teamOpen = null; fbMember = ""; fbPanelKey = ""; await loadTeams(); }
   else if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); }
   else if (view === "flight") { fpTab = "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight(); }
   else if (view === "strategy") { stStep = "context"; await loadStrategy(); }
@@ -1634,7 +1649,7 @@ document.addEventListener("click", async event => {
   const section = t.closest?.("[data-section]");
   if (section) {
     const want = section.dataset.section;
-    view = want === "mine" ? lastPersonalView : want === "community" ? "public" : want;
+    view = want === "mine" ? "hive" : want === "jobs" ? lastPersonalView : want === "community" ? "public" : want;
     screen = "overview"; shareOpen = false; publicOpen = null; groupOpen = null; postOpen = null;
     await loadViewData(); render(); window.scrollTo({ top: 0 }); return;
   }
@@ -1723,7 +1738,7 @@ async function adminSetAccess(body) {
 
 // ---- My Team: managers build teams, assign boards and compare self-assessments ----
 var features = {}, assignments = [], myTeams = [], teamsData = null, teamOpen = null, teamTab = "people", teamTpl = "", lastInvite = null;
-const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["reviews", "Reviews"]];
+const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["reviews", "Reviews"], ["feedback", "Feedback"]];
 async function loadTeams() {
   if (myTeams.length) await loadReviewsMine();
   if (!features.team) return;
@@ -1753,7 +1768,7 @@ function teamView() {
   }
   const t = teamOpen;
   const tabs = `<nav class="tabs" aria-label="Team sections">${TEAM_TABS.map(([k, l]) => `<button type="button" class="tab ${teamTab === k ? "active" : ""}" data-team-tab="${k}">${l}</button>`).join("")}</nav>`;
-  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamTab === "reviews" ? teamReviewsPanel(t) : teamPeoplePanel(t);
+  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamTab === "reviews" ? teamReviewsPanel(t) : teamTab === "feedback" ? teamFeedbackPanel(t) : teamPeoplePanel(t);
   return `<section><button class="back" type="button" data-team-back>← All teams</button><div class="section-head"><div><div class="eyebrow">Team</div><h2>${esc(t.team.name)}</h2></div><div class="actions"><button type="button" class="btn danger" data-team-delete="${esc(t.team.id)}">Delete team</button></div></div>${tabs}${body}</section>`;
 }
 function tplOptions(t, selected, blankLabel) {
@@ -2859,6 +2874,7 @@ var HP_KINDS = [
   [/^\/api\/generate-skills/, "skills", "Finding your top skills", ["Listening to the buzz around your role…", "Picking out the soft skills that cut across everything…", "Calibrating for your seniority…", "Polishing the ten best…"]],
   [/^\/api\/cf-report\/generate/, "cf", "Drafting your Cloudflare answers", ["Reading your self-assessment cell by cell…", "Matching your evidence to the Cloudflare Capabilities…", "Mapping your role to the right level…", "Drafting question 1: your overall impact…", "Drafting question 2: your key strengths…", "Drafting question 3: where you can grow…", "Drafting question 4: the things worth shouting about…", "Checking every claim comes from your own notes…", "Smoothing out the wax…"]],
   [/^\/api\/periodic\/generate/, "periodic", "Mapping the skills", ["Laying out the periodic table…", "Reading every header and focus area…", "Working out which skills the role really needs…", "Weighing core against nice-to-have…", "Lighting up the tiles…"]],
+  [/^\/api\/feedback\/summarise/, "feedback", "Reading the feedback", ["Gathering every reply from around the hive…", "Reading the scores cell by cell…", "Looking for what several people agree on…", "Comparing how you see it with how others do…", "Picking out the strengths worth celebrating…", "Choosing questions for the conversation…"]],
   [/^\/api\/recruit\/generate/, "recruit", "Writing interview questions", ["Briefing the hive on the role…", "Matching questions to competencies…", "Adding a few follow-up probes…", "Balancing the interview so no cell is left empty…"]]
 ];
 var HP_JOKES = ["Why do bees have sticky hair? They use honeycombs.", "Working like a busy bee. Please do not disturb the queen.", "Bee-lieve in yourself. We do.", "Our best ideas are un-bee-lievable.", "This won't take long. It's just a bee-t.", "Honey, we're almost there…", "What do you call a bee that can't make up its mind? A maybe.", "Don't worry, no bees were stung in the making of this answer.", "Pollinating ideas…", "Waggle dancing the details to the rest of the hive…", "Keeping the hive at a steady 35 °C…", "A single bee makes about a twelfth of a teaspoon of honey in its life. We're quicker."];
@@ -3202,7 +3218,7 @@ function skillsCommunityView() {
     }
   }
   const mine = pdRec ? "" : "";
-  return `<div class="section-head"><div><div class="eyebrow">Skills periodic table</div><h2>Every core skill in one table</h2><p>${mapped ? "Darker tiles are needed by more of the roles people have shared. Pick a role to see exactly which skills it needs." : "No shared roles have been mapped yet."} To add your own role, open a board, go to its <b>Skills table</b> tab and map it, then share the board. Mapped boards that are already shared count automatically.</p></div></div>${picker}${summary}${grid}${detail || `<p class="hint">Click any tile for detail.</p>`}${mine}<div class="actions"><button type="button" class="btn" data-section="mine">Open my skills table</button></div>`;
+  return `<div class="section-head"><div><div class="eyebrow">Skills periodic table</div><h2>Every core skill in one table</h2><p>${mapped ? "Darker tiles are needed by more of the roles people have shared. Pick a role to see exactly which skills it needs." : "No shared roles have been mapped yet."} To add your own role, open a board, go to its <b>Skills table</b> tab and map it, then share the board. Mapped boards that are already shared count automatically.</p></div></div>${picker}${summary}${grid}${detail || `<p class="hint">Click any tile for detail.</p>`}${mine}<div class="actions"><button type="button" class="btn" data-section="jobs">Open my skills table</button></div>`;
 }
 document.addEventListener("click", event => {
   const s = event.target.closest?.("[data-sc-sel]");
@@ -4150,12 +4166,282 @@ document.addEventListener("click", async event => {
   let ok = false;
   if (key === "fp") ok = await fpRevise(text);
   else if (key === "cf") ok = await cfRegenerate(text);
+  else if (key === "fbs") ok = await fbSummarise(text);
   else if (key.startsWith("st:")) { const k = key.slice(3); ok = (k === "page" || k === "briefing") ? await stCondense(k, text) : await stDraft(k, text); }
   else if (key.startsWith("rq:")) {
     const iv = rPlan?.interviews?.find(x => x.id === key.slice(3));
     if (iv) { ok = await rGenerate(iv, text); if (ok) { try { await saveRPlan(true); } catch { /* saved on next step */ } } }
   }
   if (ok) { delete fbText[key]; render(); }
+});
+
+// ---- My Hive home, 360 feedback requests, and the feedback form ----
+var hiveData = null, hiveLoading = false;
+var fbPanelData = null, fbPanelKey = "", fbPanelUrl = "", fbLoading = false, fbReqOpen = false, fbMember = "";
+var giveData = null, giveDraft = null, giveDone = false, giveId = "";
+var FB_RELS = ["Manager", "Peer", "Direct report", "Stakeholder", "Mentor", "Friend or family", "Other"];
+var FB_SCALE = ["Developing", "Building", "Competent", "Strong", "Expert"];
+
+// ----- My Hive -----
+function hiveEnsure() {
+  if (hiveData || hiveLoading) return;
+  hiveLoading = true;
+  api("/api/hive").then(d => { hiveData = d; }).catch(e => { hiveData = { error: e.message }; }).finally(() => { hiveLoading = false; if (view === "hive") render(); });
+}
+function hiveHeader() {
+  return `<header class="top hub-top"><div><div class="eyebrow">My Hive</div><h1 class="title">Welcome back${profile?.username ? ", " + esc(profile.username) : ""}</h1><p class="sub">Everything you have built in Hive, in one place. Pick up where you left off, or start something new.</p></div></header>`;
+}
+function hiveCard(icon, title, stat, body, actions) {
+  return `<article class="hive-card"><div class="hive-card-head"><span class="hive-ico" aria-hidden="true">${icon}</span><div><h3>${esc(title)}</h3><small>${stat}</small></div></div><div class="hive-card-body">${body}</div><div class="actions">${actions}</div></article>`;
+}
+function hiveView() {
+  hiveEnsure();
+  const d = hiveData;
+  if (!d) return `<div class="empty">Opening your hive…</div>`;
+  if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
+  const corp = !!features.corporate;
+  const boards = state.boards.slice();
+  const rows = boards.slice(0, 4).map(b => {
+    const areas = allAreas(b), n = areas.filter(a => /^[1-5]$/.test(String(a.notes?.score || ""))).length;
+    return `<button type="button" class="hive-row" data-hive-board="${esc(b.id)}"><b>${esc(b.role || "Untitled role")}</b><small>${b.assignedTeam ? "Team board · " : ""}${n} of ${areas.length} scored</small></button>`;
+  }).join("");
+  const fpRows = d.flight.recent.map(x => `<button type="button" class="hive-row" data-hive-fp="${esc(x.id)}"><b>${esc(x.title)}</b><small>${esc(x.category || "")} · ${esc(timeAgo(x.updatedAt))}</small></button>`).join("");
+  const todo = d.feedback.toGive.length ? `<section class="detail hive-todo"><h2>Feedback people have asked you for</h2><p class="hint">Takes about ten minutes. Your name and relationship are shown with what you write.</p>${d.feedback.toGive.map(t => `<div class="hive-todo-row"><span><b>${esc(t.ownerName)}</b> · ${esc(t.role)}<small> asked by ${esc(t.requesterName)} ${esc(timeAgo(t.createdAt))}</small></span><button type="button" class="btn primary small" data-give-open="${esc(t.id)}">Give feedback</button></div>`).join("")}</section>` : "";
+  const cards = [
+    hiveCard("🧩", "Job boards", plural(boards.length, "board"), rows || `<p class="hint">Map what a job really involves, then score yourself honestly against it.</p>`, `<button type="button" class="btn primary" data-section="jobs">${boards.length ? "Open job boards" : "Start your first board"}</button>${boards.length ? `<button type="button" class="btn" data-hive-new>＋ New</button>` : ""}`),
+    hiveCard("💬", "Feedback", `${plural(d.feedback.received, "reply", "replies")} received${d.feedback.waiting ? ` · ${d.feedback.waiting} waiting` : ""}`, `<p class="hint">Ask people who see you work how you are doing in a role, then turn their replies into one report for a proper review.</p>`, boards.length ? `<button type="button" class="btn primary" data-section="feedback">Open feedback</button>` : `<span class="hint">Create a job board first.</span>`),
+    hiveCard("🐝", FP_NAME, plural(d.flight.count, "board"), fpRows || `<p class="hint">Map any process, from taking out the bins to launching a product, and see the whole journey on one page.</p>`, `<button type="button" class="btn primary" data-section="flight">${d.flight.count ? "Open " + FP_NAME : "Map your first process"}</button>${d.flight.count ? `<button type="button" class="btn" data-hive-fp="">＋ New</button>` : ""}`)
+  ];
+  if (corp || myTeams.length) cards.push(hiveCard("👥", "My Team", features.team ? plural(d.teams, "team") + (myTeams.length ? ` · member of ${myTeams.length}` : "") : myTeams.length ? `member of ${myTeams.length}` : "🔒 Not enabled", `<p class="hint">${features.team ? "Set up a team, assign role boards and run review cycles." : myTeams.length ? "Your team assessments and reviews are here." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.team || myTeams.length ? "primary" : ""}" data-section="team">Open My Team</button>`));
+  if (corp) {
+    cards.push(hiveCard("🧭", "Strategy", features.strategy ? (d.strategy ? "In progress · updated " + esc(timeAgo(d.strategy.updatedAt)) : "Not started") : "🔒 Not enabled", `<p class="hint">${features.strategy ? (d.strategy ? esc(d.strategy.unit || "Your team strategy") : "Build a one-page team strategy with Playing to Win.") : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.strategy ? "primary" : ""}" data-section="strategy">${d.strategy ? "Continue strategy" : "Open Strategy"}</button>`));
+    cards.push(hiveCard("🎯", "Recruit", features.recruit ? plural(d.recruit, "interview plan") : "🔒 Not enabled", `<p class="hint">${features.recruit ? "Design the whole interview process from a job board." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.recruit ? "primary" : ""}" data-section="recruit">Open Recruit</button>`));
+  }
+  return `${todo}<div class="hive-grid">${cards.join("")}</div>`;
+}
+
+// ----- shared panel loading -----
+function fbEnsure(key, url) {
+  if (fbPanelKey === key || fbLoading) return;
+  fbLoading = true; fbPanelKey = key; fbPanelUrl = url; fbPanelData = null;
+  api(url).then(d => { if (fbPanelKey === key) fbPanelData = d; }).catch(e => { if (fbPanelKey === key) fbPanelData = { error: e.message }; }).finally(() => { fbLoading = false; render(); });
+}
+async function fbRefresh() {
+  try { fbPanelData = await api(fbPanelUrl); } catch (error) { showToast(error.message); }
+  render();
+}
+function fbScopeBody() {
+  const k = fbPanelKey.split(":");
+  return k[0] === "m" ? { teamId: k[1], member: k.slice(2).join(":") } : { boardId: k[1] };
+}
+const fbChip = (n, cls = "") => n ? `<span class="fb-pt fb-s${Math.min(5, Math.max(1, Math.round(n)))} on ${cls}" title="${esc(FB_SCALE[Math.round(n) - 1] || "")}">${Number.isInteger(n) ? n : n.toFixed(1)}</span>` : `<span class="fb-pt none">·</span>`;
+
+// ----- the requester's page -----
+function feedbackView(b) {
+  fbEnsure("o:" + b.id, "/api/feedback/panel?boardId=" + encodeURIComponent(b.id));
+  return fbPanelView();
+}
+function fbPanelView() {
+  const d = fbPanelData;
+  if (!d) return `<div class="empty">Loading feedback…</div>`;
+  if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
+  return fbIntro(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
+}
+function fbIntro(d) {
+  const owner = d.role === "owner";
+  const team = d.team ? (owner ? `<p class="hint">This is a team board. When you or ${esc(d.team.managerName)} ask for feedback, the person giving it chooses whether you, ${esc(d.team.managerName)} or both can read it.</p>` : `<p class="hint">${esc(d.ownerName)} can see that you have asked. Anything shared with you is the giver's choice, and some people will share only with ${esc(d.ownerName.split(" ")[0])}.</p>`) : "";
+  return `<section class="detail fb-intro"><h2>${owner ? "Feedback on " + esc(d.boardRole) : "Feedback on " + esc(d.ownerName) + (d.boardRole ? " · " + esc(d.boardRole) : "")}</h2><p>${owner ? "Ask people who see you work how you are doing in this role. They score each competency from 1 to 5, say what you do well and could improve in each section, and add an overall summary. When the replies are in, Hive builds them into one report for a proper review." : "Ask colleagues, stakeholders and others for feedback on this role. When the replies are in, build them into one report for your review conversation."}</p>${team}</section>`;
+}
+function fbRequestForm(d) {
+  if (!d.ready) return `<section class="detail"><p class="hint">${d.role === "manager" ? "You can ask for feedback once this person has joined Hive and started their team board." : "This board isn't available."}</p></section>`;
+  if (!fbReqOpen) return `<div class="actions fb-ask"><button type="button" class="btn primary" data-fb-req-toggle>＋ Ask for feedback</button></div>`;
+  return `<form class="detail fb-form" id="fbRequestForm"><h3>Who would you like to hear from?</h3><label class="label" for="fbWho">Email addresses (one per line, add a name after a comma if you like)</label><textarea class="text" id="fbWho" name="invitees" rows="4" required placeholder="alex@example.com, Alex Smith&#10;sam@example.com"></textarea><div class="fb-form-row"><div><label class="label" for="fbRel">They are my…</label><select class="select" id="fbRel" name="relationship">${FB_RELS.map(r => `<option>${esc(r)}</option>`).join("")}</select></div><label class="check"><input type="checkbox" name="send" checked> Email them the request now</label></div><label class="label" for="fbNote">A short note (optional)</label><textarea class="text" id="fbNote" name="note" rows="2" maxlength="300" placeholder="e.g. I'd value your honest view ahead of my review in March."></textarea><p class="hint">They will create a free Hive profile before giving feedback, and their name and relationship are shown with what they write. ${d.mailReady ? "" : "Email sending isn't set up yet, so copy each link below and send it yourself."}</p><div class="actions"><button class="btn primary" type="submit">Send request</button><button class="btn" type="button" data-fb-req-toggle>Cancel</button></div></form>`;
+}
+function fbRequestList(d) {
+  if (!d.requests.length) return "";
+  const other = d.role === "owner" ? (d.team ? d.team.managerName : "someone else") : "them";
+  const rows = d.requests.map(r => {
+    const status = r.status === "pending" ? `<span class="pill wait">Waiting</span>` : r.hidden ? `<span class="pill">Replied · shared with ${esc(other)}</span>` : `<span class="pill ok">Received</span>`;
+    const actions = r.status === "pending" ? `<button type="button" class="btn small" data-fb-copy="${esc(r.id)}">Copy link</button>${r.mine && d.mailReady ? `<button type="button" class="btn small" data-fb-remind="${esc(r.id)}">Remind</button>` : ""}${r.mine ? `<button type="button" class="btn small danger" data-fb-cancel="${esc(r.id)}">Cancel</button>` : ""}` : "";
+    return `<tr><td>${esc(r.invitee.name || r.invitee.email)}${r.invitee.name ? `<br><small>${esc(r.invitee.email)}</small>` : ""}</td><td>${esc(r.invitee.relationship)}</td><td>${status}${r.remindedAt ? `<br><small>Reminded ${esc(timeAgo(r.remindedAt))}</small>` : ""}</td><td>${r.mine ? "You" : esc(r.requesterName)}<br><small>${esc(timeAgo(r.createdAt))}</small></td><td class="actions">${actions}</td></tr>`;
+  }).join("");
+  return `<section class="detail"><h3>Requests</h3><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Who</th><th>Relationship</th><th>Status</th><th>Asked by</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+}
+function fbHighlights(d) {
+  const r = d.report, rated = r.groups.flatMap(g => g.areas.filter(a => a.avg !== null));
+  if (rated.length < 4) return "";
+  const sorted = [...rated].sort((a, b) => b.avg - a.avg);
+  const list = arr => arr.map(a => `<li>${esc(a.title)} <b>${a.avg.toFixed(1)}</b></li>`).join("");
+  let gaps = "";
+  if (d.role === "owner") {
+    const diff = rated.filter(a => a.self).map(a => ({ a, d: a.avg - a.self }));
+    const up = diff.filter(x => x.d >= 1).sort((x, y) => y.d - x.d).slice(0, 4), down = diff.filter(x => x.d <= -1).sort((x, y) => x.d - y.d).slice(0, 4);
+    if (up.length || down.length) gaps = `<div><h4>Others rate you higher</h4><ul>${up.map(x => `<li>${esc(x.a.title)} <small>you ${x.a.self}, others ${x.a.avg.toFixed(1)}</small></li>`).join("") || "<li><small>None</small></li>"}</ul></div><div><h4>Others rate you lower</h4><ul>${down.map(x => `<li>${esc(x.a.title)} <small>you ${x.a.self}, others ${x.a.avg.toFixed(1)}</small></li>`).join("") || "<li><small>None</small></li>"}</ul></div>`;
+  }
+  return `<div class="fb-high"><div><h4>Highest rated</h4><ul>${list(sorted.slice(0, 3))}</ul></div><div><h4>Lowest rated</h4><ul>${list(sorted.slice(-3).reverse())}</ul></div>${gaps}</div>`;
+}
+function fbSummaryBlock(d) {
+  const s = d.summary;
+  const ul = (title, arr) => arr?.length ? `<h4>${title}</h4><ul>${arr.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  if (!s) return `<p class="hint">Hive can read every reply and pick out the strengths, the development themes and the questions worth discussing.</p><div class="actions"><button type="button" class="btn primary" data-fb-sum>✨ Summarise with Hive</button></div>`;
+  return `<div class="fb-sum"><p class="fb-headline">${esc(s.headline)}</p>${s.stale ? `<p class="hint">New replies have arrived since this summary was written. Use “Update the summary” to include them.</p>` : ""}<div class="fb-sum-cols"><div>${ul("Strengths", s.strengths)}</div><div>${ul("Development", s.development)}</div></div>${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}</div>${fbBox("fbs", "✨ Update the summary", "e.g. Focus more on leadership, keep it shorter, be more direct about the development areas")}`;
+}
+function fbReport(d) {
+  const r = d.report;
+  if (!r.responders) return `<section class="detail"><h3>Combined report</h3><p class="hint">Once someone replies, their scores and comments are built into a report here. ${d.role === "owner" ? "Your own self-assessment scores sit alongside theirs." : ""}</p></section>`;
+  const owner = d.role === "owner";
+  const groups = r.groups.map(g => {
+    const rows = g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td class="c">${fbChip(a.self)}</td>` : ""}<td class="c">${fbChip(a.avg)}</td><td>${a.scores.map(s => `<span class="fb-mini" title="${esc(s.who)} · ${esc(s.rel)}">${s.score}</span>`).join("")}</td></tr>`).join("");
+    const quotes = (title, arr) => arr.length ? `<h4>${title}</h4><ul class="fb-quotes">${arr.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul>` : "";
+    return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Competency</th>${owner ? `<th class="c">You</th>` : ""}<th class="c">Others</th><th>Each reply</th></tr></thead><tbody>${rows}</tbody></table></div>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
+  }).join("");
+  const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${owner ? " “You” is your own self-assessment." : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-print>Print / save as PDF</button></div></div>${fbSummaryBlock(d)}${fbHighlights(d)}${groups}${overall}</section>`;
+}
+function fbPrint() {
+  const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary;
+  const ul = (t, a) => a?.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const quotes = (t, a) => a.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : "";
+  const groups = r.groups.map(g => `<section class="fb-psec"><h2>${esc(g.title)}${g.avg !== null ? ` <small>average ${g.avg.toFixed(1)}</small>` : ""}</h2><table class="pr-table fb-ptable"><thead><tr><th>Competency</th>${owner ? "<th>You</th>" : ""}<th>Others</th><th>Each reply</th></tr></thead><tbody>${g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td>${a.self || "·"}</td>` : ""}<td>${a.avg !== null ? a.avg.toFixed(1) : "·"}</td><td>${a.scores.map(x => x.score).join(", ")}</td></tr>`).join("")}</tbody></table>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`).join("");
+  const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · 360 feedback report</div><h1>${esc(owner ? d.boardRole : d.ownerName + " · " + d.boardRole)}</h1><p>${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p></div>${s ? `<p><b>${esc(s.headline)}</b></p>${ul("Strengths", s.strengths)}${ul("Development", s.development)}${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}` : ""}${groups}${r.overall.length ? `<h2>Overall summaries</h2><ul>${r.overall.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : ""}</section>`;
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = "Feedback report - " + (d.boardRole || "Hive");
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  setTimeout(() => window.print(), 300);
+}
+async function fbSummarise(feedback = "") {
+  try {
+    const r = await api("/api/feedback/summarise", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), feedback }) });
+    fbPanelData.summary = r.summary; showToast("Summary ready."); render(); return true;
+  } catch (error) { showToast(error.message); return false; }
+}
+
+// ----- the manager's tab inside My Team -----
+function teamFeedbackPanel(t) {
+  if (fbMember) {
+    fbEnsure(`m:${t.team.id}:${fbMember}`, `/api/feedback/panel?teamId=${encodeURIComponent(t.team.id)}&member=${encodeURIComponent(fbMember)}`);
+    return `<section><button class="back" type="button" data-fb-back>← Everyone</button>${fbPanelView()}</section>`;
+  }
+  const people = t.members.filter(m => m.accepted);
+  if (!people.length) return `<section class="detail"><p class="hint">Once people have accepted their team board you can ask others for feedback about them here.</p></section>`;
+  return `<section><div class="section-head"><div><h2>Feedback</h2><p>Gather feedback on anyone in your team from the people who work with them, then build it into one report for their review. Each giver chooses whether to share with you, with the person or with both.</p></div></div><div class="group-grid">${people.map(m => `<article class="group-card"><h3>${esc(m.name || m.username || m.email)}</h3><p class="hint">${esc(m.email)}</p><div class="actions"><button type="button" class="btn primary" data-fb-member="${esc(m.email)}">Open feedback</button></div></article>`).join("")}</div></section>`;
+}
+
+// ----- giving feedback -----
+async function loadGive(id) {
+  giveId = id || ""; giveData = null; giveDone = false; giveDraft = null;
+  try {
+    giveData = await api("/api/feedback/give?id=" + encodeURIComponent(giveId));
+    const r = giveData.response;
+    giveDraft = { scores: { ...(r?.scores || {}) }, sections: JSON.parse(JSON.stringify(r?.sections || {})), overall: r?.overall || "", share: r?.share || giveData.request.defaultShare };
+  } catch (error) { giveData = { error: error.message }; }
+}
+function giveBanner() {
+  const r = giveData?.request;
+  return `<section class="detail give-banner"><h2>${r ? esc(r.requesterName) + " has asked for your feedback" : "You've been asked for feedback"}</h2><p>${r ? `It is about <b>${esc(r.ownerName)}</b> as ${esc(r.role)}. ` : ""}First create your free Hive profile, which takes a minute. You'll go straight to the feedback form afterwards.</p></section>`;
+}
+function giveView() {
+  if (!giveData) return `<div class="empty">Opening the request…</div>`;
+  if (giveData.error) return `<section class="detail"><h2>This request isn't available</h2><p>${esc(giveData.error)}</p><div class="actions"><button type="button" class="btn primary" data-section="mine">Go to My Hive</button></div></section>`;
+  const r = giveData.request, first = r.ownerName.split(" ")[0];
+  if (giveDone) return `<section class="detail give-thanks"><h2>Thank you</h2><p>Your feedback on <b>${esc(r.ownerName)}</b> has been sent. You can reopen the link to change it.</p><p>Hive helps people understand their role, assess themselves and grow. You now have a profile, so why not map your own role?</p><div class="actions"><button type="button" class="btn primary" data-section="mine">Go to My Hive</button></div></section>`;
+  const d = giveDraft;
+  const sections = r.structure.map(g => {
+    const s = d.sections[g.id] || {};
+    return `<section class="detail fb-group"><h3>${esc(g.title)}</h3>${g.areas.map(a => `<div class="fb-row"><span class="fb-area">${esc(a.title)}</span><span class="fb-scale" role="group" aria-label="Score for ${esc(a.title)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fb-pt fb-s${n} ${d.scores[a.id] === n ? "on" : ""}" data-g-score="${esc(a.id)}:${n}" aria-pressed="${d.scores[a.id] === n}" title="${FB_SCALE[n - 1]}">${n}</button>`).join("")}</span></div>`).join("")}<label class="label" for="gw-${esc(g.id)}">What does ${esc(first)} do well in this area?</label><textarea class="text" id="gw-${esc(g.id)}" data-g-well="${esc(g.id)}" rows="2" maxlength="800">${esc(s.well || "")}</textarea><label class="label" for="gi-${esc(g.id)}">What could ${esc(first)} improve?</label><textarea class="text" id="gi-${esc(g.id)}" data-g-improve="${esc(g.id)}" rows="2" maxlength="800">${esc(s.improve || "")}</textarea></section>`;
+  }).join("");
+  const mgr = r.team?.managerName || "the manager";
+  const shareBox = r.team ? `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["both", `${esc(first)} and ${esc(mgr)}`], ["manager", `Only ${esc(mgr)}`], ["person", `Only ${esc(first)}`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${d.share === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">${r.requestedBy === "manager" ? esc(mgr) + " asked for this feedback." : esc(first) + " asked for this feedback."} Your name and relationship are shown with it either way.</p></section>` : `<p class="hint">Only ${esc(first)} will read this. Your name and relationship are shown with it.</p>`;
+  return `<header class="top"><div><div class="eyebrow">Feedback for ${esc(r.ownerName)}</div><h1 class="title">${esc(r.role)}</h1><p class="sub">${esc(r.requesterName)} ${r.requestedBy === "manager" ? "is gathering feedback on " + esc(first) : "has asked how you see them in this role"}. Score each competency, add a few comments, then finish with an overall summary.</p></div></header>${r.note ? `<section class="detail"><p>“${esc(r.note)}”<br><small>${esc(r.requesterName)}</small></p></section>` : ""}<section class="detail fb-legend"><b>Score from 1 to 5:</b> ${FB_SCALE.map((l, i) => `<span><span class="fb-pt fb-s${i + 1} on">${i + 1}</span> ${l}</span>`).join("")}<p class="hint">Not sure or haven't seen it? Leave it unscored. You are giving feedback as their ${esc(r.relationship)}. Your answers are kept only when you press send.</p></section>${sections}<section class="detail fb-group"><h3>Overall summary</h3><label class="label" for="gOverall">Anything else you'd like ${esc(first)} to hear? A summary of how you see them in this role.</label><textarea class="text" id="gOverall" data-g-overall rows="4" maxlength="1500">${esc(d.overall)}</textarea></section>${shareBox}<div class="actions fb-send"><button type="button" class="btn primary big" data-g-submit>${giveData.response ? "Update my feedback" : "Send feedback"}</button><span class="hint" id="gMsg"></span></div>`;
+}
+
+// ----- events -----
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (view !== "give" || !giveDraft) return;
+  const d = giveDraft, sec = id => (d.sections[id] = d.sections[id] || { well: "", improve: "" });
+  if (el.dataset?.gWell !== undefined) sec(el.dataset.gWell).well = el.value;
+  else if (el.dataset?.gImprove !== undefined) sec(el.dataset.gImprove).improve = el.value;
+  else if (el.dataset?.gOverall !== undefined) d.overall = el.value;
+  else return;
+  autoGrow(el);
+});
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (view === "give" && giveDraft && el.name === "gshare") giveDraft.share = el.value;
+});
+document.addEventListener("submit", async event => {
+  if (event.target.id !== "fbRequestForm") return;
+  event.preventDefault();
+  const form = new FormData(event.target), button = event.target.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    const r = await api("/api/feedback/request", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), invitees: form.get("invitees"), relationship: form.get("relationship"), note: form.get("note"), send: form.has("send") }) });
+    const failed = (r.emails || []).filter(e => !e.sent), skipped = r.skipped || [];
+    fbReqOpen = false;
+    showToast(`${plural(r.created.length, "request")} created${r.created.length && form.has("send") ? (failed.length ? `. ${failed.length} email${failed.length === 1 ? "" : "s"} couldn't be sent (${failed[0].reason}). Use “Copy link”.` : ", emails sent") : ""}${skipped.length ? `. Skipped: ${skipped.map(s => s.email + " (" + s.reason + ")").join("; ")}` : ""}`);
+    await fbRefresh();
+  } catch (error) { showToast(error.message); button.disabled = false; }
+});
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const sc = t.closest?.("[data-g-score]");
+  if (sc && giveDraft) {
+    const i = sc.dataset.gScore.lastIndexOf(":"), id = sc.dataset.gScore.slice(0, i), n = Number(sc.dataset.gScore.slice(i + 1));
+    if (giveDraft.scores[id] === n) delete giveDraft.scores[id]; else giveDraft.scores[id] = n;
+    sc.parentElement.querySelectorAll(".fb-pt").forEach(b => { const on = giveDraft.scores[id] === Number(b.dataset.gScore.slice(b.dataset.gScore.lastIndexOf(":") + 1)); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+    return;
+  }
+  if (t.closest?.("[data-g-submit]")) {
+    const msg = document.getElementById("gMsg");
+    if (!Object.keys(giveDraft.scores).length) { if (msg) msg.textContent = "Score at least one competency first."; return; }
+    try {
+      await api("/api/feedback/submit", { method: "POST", body: JSON.stringify({ id: giveId, scores: giveDraft.scores, sections: giveDraft.sections, overall: giveDraft.overall, share: giveDraft.share }) });
+      giveDone = true; render(); window.scrollTo({ top: 0 });
+    } catch (error) { if (msg) msg.textContent = error.message; showToast(error.message); }
+    return;
+  }
+  const open = t.closest?.("[data-give-open]");
+  if (open) { location.assign("/give/" + encodeURIComponent(open.dataset.giveOpen)); return; }
+  const hb = t.closest?.("[data-hive-board]");
+  if (hb) { state.selectedBoardId = hb.dataset.hiveBoard; view = "framework"; screen = "overview"; activeGroupId = null; try { await save(); } catch { /* opens anyway */ } render(); window.scrollTo({ top: 0 }); return; }
+  if (t.closest?.("[data-hive-new]")) { view = "framework"; screen = "overview"; newFormOpen = true; render(); window.scrollTo({ top: 0 }); return; }
+  const hf = t.closest?.("[data-hive-fp]");
+  if (hf) {
+    view = "flight"; fpTab = "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight();
+    if (hf.dataset.hiveFp) await fpOpenBoard(hf.dataset.hiveFp); else fpNew = true;
+    render(); window.scrollTo({ top: 0 }); return;
+  }
+  if (t.closest?.("[data-fb-req-toggle]")) { fbReqOpen = !fbReqOpen; render(); return; }
+  const cp = t.closest?.("[data-fb-copy]");
+  if (cp) {
+    const link = location.origin + "/give/" + cp.dataset.fbCopy;
+    try { await navigator.clipboard.writeText(link); showToast("Link copied."); }
+    catch { const ta = document.createElement("textarea"); ta.value = link; document.body.append(ta); ta.select(); try { document.execCommand("copy"); showToast("Link copied."); } catch { showToast(link); } ta.remove(); }
+    return;
+  }
+  const rm = t.closest?.("[data-fb-remind]");
+  if (rm) {
+    rm.disabled = true;
+    try { const r = await api("/api/feedback/remind", { method: "POST", body: JSON.stringify({ id: rm.dataset.fbRemind }) }); showToast(r.sent ? "Reminder sent." : "Couldn't send: " + (r.reason || "email isn't set up") + ". Use “Copy link”."); await fbRefresh(); }
+    catch (error) { showToast(error.message); rm.disabled = false; }
+    return;
+  }
+  const cn = t.closest?.("[data-fb-cancel]");
+  if (cn) {
+    if (!cn.dataset.armed) { cn.dataset.armed = "1"; cn.textContent = "Click again to cancel"; return; }
+    try { await api("/api/feedback/cancel", { method: "POST", body: JSON.stringify({ id: cn.dataset.fbCancel }) }); showToast("Request cancelled."); await fbRefresh(); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  if (t.closest?.("[data-fb-sum]")) { await fbSummarise(""); return; }
+  if (t.closest?.("[data-fb-print]")) { fbPrint(); return; }
+  const fm = t.closest?.("[data-fb-member]");
+  if (fm) { fbMember = fm.dataset.fbMember; fbPanelKey = ""; fbReqOpen = false; render(); return; }
+  if (t.closest?.("[data-fb-back]")) { fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); return; }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----

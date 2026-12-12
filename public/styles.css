@@ -568,3 +568,58 @@ textarea[data-st]{resize:none;overflow:hidden}
 .fb-box .label{display:grid;gap:4px;font-weight:700;margin-bottom:6px}
 .fb-box textarea{width:100%;resize:vertical}
 .fb-box .actions{margin-top:8px;align-items:center}
+
+/* ---- My Hive home ---- */
+.hive-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px;margin:10px 0 24px}
+.hive-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.hive-card-head{display:flex;gap:12px;align-items:center}
+.hive-card-head h3{margin:0;font-size:18px}.hive-card-head small{color:var(--muted)}
+.hive-ico{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--peach);font-size:22px}
+.hive-card-body{flex:1;display:flex;flex-direction:column;gap:6px}
+.hive-card-body .hint{margin:0}
+.hive-card .actions{margin-top:auto}
+.hive-row{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:1px;background:#fffaf5;border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer;font:inherit;color:var(--ink)}
+.hive-row:hover{border-color:var(--orange)}.hive-row small{color:var(--muted)}
+.hive-todo{border-color:var(--orange);background:#fffaf5}
+.hive-todo h2{margin-top:0}
+.hive-todo-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.hive-todo-row small{display:block;color:var(--muted)}
+/* ---- 360 feedback ---- */
+.fb-ask{margin:12px 0}
+.fb-form-row{display:flex;gap:18px;align-items:end;flex-wrap:wrap;margin:8px 0}
+.check{display:flex;gap:8px;align-items:center;font-weight:600}
+.fb-pt{display:inline-grid;place-items:center;min-width:34px;height:34px;padding:0 6px;border-radius:50%;border:2px solid transparent;font-weight:800;font-size:14px;background:#f3eee8;color:var(--ink);font-family:inherit}
+button.fb-pt{cursor:pointer;opacity:.55}
+button.fb-pt:hover{opacity:1}
+.fb-pt.on{opacity:1;color:#fff;border-color:rgba(0,0,0,.12)}
+.fb-pt.none{background:transparent;color:var(--muted)}
+.fb-s1.on{background:#c0392b}.fb-s2.on{background:#e67e22}.fb-s3.on{background:#d4a017;color:#32170f}.fb-s4.on{background:#6aa84f}.fb-s5.on{background:#2e7d32}
+.fb-mini{display:inline-block;min-width:22px;text-align:center;margin:0 3px 0 0;padding:1px 6px;border-radius:999px;background:#f3eee8;font-size:12px;font-weight:700}
+.fb-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.fb-area{font-weight:600;flex:1 1 220px}
+.fb-scale{display:flex;gap:6px}
+.fb-group textarea{width:100%;resize:vertical}
+.fb-group .label{display:block;margin-top:12px}
+.fb-legend{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.fb-legend>span{display:inline-flex;gap:6px;align-items:center}
+.fb-legend .hint{flex-basis:100%;margin:0}
+.fb-share label.check{margin:6px 0}
+.fb-send{margin:18px 0 40px;align-items:center}
+.fb-report h4{margin:14px 0 4px}
+.fb-sum{background:#fffaf5;border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}
+.fb-headline{font-weight:700;font-size:16px;margin:0 0 6px}
+.fb-sum-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 24px}
+.fb-sum ul,.fb-high ul{margin:4px 0 0;padding-left:20px}
+.fb-high{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 24px;margin:14px 0}
+.fb-sec{margin:20px 0;padding-top:12px;border-top:2px solid var(--peach)}
+.fb-sec-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.fb-sec-head h3{margin:0}
+.fb-quotes{margin:4px 0 0;padding-left:20px}.fb-quotes li{margin:4px 0}.fb-quotes small{color:var(--muted)}
+.team-table th.c,.team-table td.c{text-align:center}
+.give-banner{border-color:var(--orange);background:#fffaf5}
+@media print{
+  .fb-psec{break-inside:avoid-page;margin-top:12px}
+  .fb-ptable{width:100%;border-collapse:collapse;font-size:11px}
+  #printRoot em{color:#666;font-size:.9em}
+  #printRoot ul{margin:3px 0 8px;padding-left:18px}
+}
