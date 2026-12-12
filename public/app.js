@@ -74,7 +74,7 @@ function newRoleForm() {
 }
 function refineRoleForm(b) {
   const refinedName = `${b.role} (refined)`.slice(0, 160);
-  return `<form class="detail inline-form" id="refineRoleForm"><label class="label" for="refinedBoardName">Name for the refined copy</label><input class="text" id="refinedBoardName" name="boardName" required maxlength="160" value="${esc(refinedName)}"><label class="label ai-context-label" for="refineRoleContext">Role details to use</label><textarea class="text role-context" id="refineRoleContext" name="context" rows="4" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or other specifics.">${esc(b.aiContext || "")}</textarea><p class="hint">This uses the existing job title and the details above. It creates a separate board so your current framework, scores, and reflections stay unchanged.</p><button class="btn primary" type="submit">Generate refined copy</button><button type="button" class="btn" data-cancel-refine>Cancel</button></form>`;
+  return `<form class="detail inline-form" id="refineRoleForm"><label class="label" for="refinedBoardName">Name for the refined copy</label><input class="text" id="refinedBoardName" name="boardName" required maxlength="160" value="${esc(refinedName)}"><label class="label ai-context-label" for="refineRoleContext">Role details to use</label><textarea class="text role-context" id="refineRoleContext" name="context" rows="4" maxlength="3000" placeholder="Add scope, level, team, products, outcomes, or other specifics.">${esc(b.aiContext || "")}</textarea><label class="label" for="refineFeedback">What should change? (optional)</label><textarea class="text" id="refineFeedback" name="feedback" rows="3" maxlength="600" placeholder="e.g. Add more on partner enablement, merge the two reporting areas, drop the finance header"></textarea><p class="hint">Hive starts from your current board and applies your changes. It creates a separate board, so your current framework stays unchanged. Scores and notes on focus areas that stay the same are copied across.</p><button class="btn primary" type="submit">Generate refined copy</button><button type="button" class="btn" data-cancel-refine>Cancel</button></form>`;
 }
 function hexColors(index, total) {
   const hue = Math.round((20 + index * 360 / Math.max(total, 1)) % 360);
@@ -335,16 +335,19 @@ function moveArea(area, to) {
   area.group = to === "loose" ? null : to;
   if (area.group) b.groups.find(g => g.id === area.group)?.activities.push(area); else b.loose.push(area);
 }
-async function generateAndSaveBoard(role, context, boardName = role, manages = "auto") {
+async function generateAndSaveBoard(role, context, boardName = role, manages = "auto", rev = null) {
   const aiContext = String(context || "").trim();
-  const result = await api("/api/generate-board", { method: "POST", body: JSON.stringify({ role, context: aiContext, manages }) });
+  const revising = !!(rev && rev.feedback && rev.prev);
+  const result = await api("/api/generate-board", { method: "POST", body: JSON.stringify({ role, context: aiContext, manages, ...(revising ? { feedback: rev.feedback, current: rev.prev.groups.map(g => ({ title: g.title, activities: g.activities.map(x => x.title) })) } : {}) }) });
+  const oldNotes = new Map();
+  if (revising) rev.prev.groups.forEach(g => g.activities.forEach(x => { if (x.notes && Object.keys(x.notes).length) oldNotes.set(String(x.title).trim().toLowerCase(), x.notes); }));
   const generated = result.board;
   const by = result.generatedBy;
   const failed = Array.isArray(result.attempts) ? result.attempts : [];
   lastGenerationNote = (by ? `Generated with ${by.route === "workers-ai" ? "Workers AI" : "Claude" + (by.route === "binding" ? " via AI Gateway" : " via Anthropic API")} · ${by.model}${by.reviewed ? " · reviewed for gaps" : ""}` : "") + (failed.length ? ` — not used: ${failed.map(f => `${f.label}: ${f.message}`).join(" | ")}` : "");
   const next = {
     id: makeId(), role: boardName.trim() || role, aiContext,
-    groups: generated.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(area => ({ id: makeId(), title: area.title, group: groupId, notes: {} })) }; }),
+    groups: generated.groups.map(g => { const groupId = makeId(); return { id: groupId, title: g.title, activities: g.activities.map(area => ({ id: makeId(), title: area.title, group: groupId, notes: oldNotes.has(String(area.title).trim().toLowerCase()) ? { ...oldNotes.get(String(area.title).trim().toLowerCase()) } : {} })) }; }),
     loose: []
   };
   if (typeof result.managesPeople === "boolean") next.managesPeople = result.managesPeople;
@@ -442,7 +445,7 @@ async function bind() {
     const role = board().role; if (!boardName || !role) return;
     const submit = e.target.querySelector('[type="submit"]'); submit.disabled = true; submit.textContent = "Regenerating…";
     try {
-      await generateAndSaveBoard(role, context, boardName, board().managesPeople === true ? "yes" : board().managesPeople === false ? "no" : "auto");
+      await generateAndSaveBoard(role, context, boardName, board().managesPeople === true ? "yes" : board().managesPeople === false ? "no" : "auto", { feedback: String(form.get("feedback") || "").trim(), prev: board() });
       refineFormOpen = false; screen = "overview"; view = "framework";
       showToast("Refined copy created. Your original board is unchanged."); render();
     } catch (error) { submit.disabled = false; submit.textContent = "Generate refined copy"; showToast(error.message); }
@@ -2359,7 +2362,7 @@ function rStep4() {
   const cards = rPlan.interviews.map((iv, idx) => {
     const busy = rBusy[iv.id];
     const comps = rCompetencies(iv);
-    return `<section class="detail iv-card"><div class="section-head"><div><div class="eyebrow">Interview ${idx + 1} · ${esc(R_KIND_LABEL[iv.kind] || "Interview")} · ${esc(iv.format)} · ${iv.minutes} min</div><h3>${esc(iv.name)}</h3><p class="hint">${comps.length ? "Covers: " + comps.map(c => esc(c.title)).join(", ") : "No competencies chosen yet. Go back to Coverage."}</p></div><div class="actions"><label class="label" for="cnt-${esc(iv.id)}">Questions</label><input class="text count-input" id="cnt-${esc(iv.id)}" type="number" min="1" max="12" value="${iv.count}" data-r-iv="${esc(iv.id)}" data-r-prop="count"><button type="button" class="btn primary" data-r-generate="${esc(iv.id)}" ${busy || !comps.length ? "disabled" : ""}>${busy ? "Writing questions…" : iv.questions.length ? "Regenerate" : "✨ Generate questions"}</button></div></div>${iv.questions.map((q, i) => rQuestionCard(iv, q, i)).join("") || `<p class="hint">No questions yet. Generate a set, or add your own.</p>`}<div class="actions"><button type="button" class="btn" data-q-add="${esc(iv.id)}" ${comps.length ? "" : "disabled"}>＋ Add my own question</button>${iv.questions.length ? `<span class="hint">About ${Math.round(iv.questions.length * 8 + 10)} min needed for ${iv.questions.length} question${iv.questions.length === 1 ? "" : "s"} (8 min each plus 10 for introductions and the candidate's questions).</span>` : ""}</div></section>`;
+    return `<section class="detail iv-card"><div class="section-head"><div><div class="eyebrow">Interview ${idx + 1} · ${esc(R_KIND_LABEL[iv.kind] || "Interview")} · ${esc(iv.format)} · ${iv.minutes} min</div><h3>${esc(iv.name)}</h3><p class="hint">${comps.length ? "Covers: " + comps.map(c => esc(c.title)).join(", ") : "No competencies chosen yet. Go back to Coverage."}</p></div><div class="actions"><label class="label" for="cnt-${esc(iv.id)}">Questions</label><input class="text count-input" id="cnt-${esc(iv.id)}" type="number" min="1" max="12" value="${iv.count}" data-r-iv="${esc(iv.id)}" data-r-prop="count"><button type="button" class="btn primary" data-r-generate="${esc(iv.id)}" ${busy || !comps.length ? "disabled" : ""}>${busy ? "Writing questions…" : iv.questions.length ? "Regenerate" : "✨ Generate questions"}</button></div></div>${iv.questions.map((q, i) => rQuestionCard(iv, q, i)).join("") || `<p class="hint">No questions yet. Generate a set, or add your own.</p>`}${iv.questions.length ? fbBox("rq:" + iv.id, "✨ Update these questions", "e.g. Make them more senior, add a scenario about conflict, fewer technical questions") : ""}<div class="actions"><button type="button" class="btn" data-q-add="${esc(iv.id)}" ${comps.length ? "" : "disabled"}>＋ Add my own question</button>${iv.questions.length ? `<span class="hint">About ${Math.round(iv.questions.length * 8 + 10)} min needed for ${iv.questions.length} question${iv.questions.length === 1 ? "" : "s"} (8 min each plus 10 for introductions and the candidate's questions).</span>` : ""}</div></section>`;
   }).join("");
   const any = rPlan.interviews.some(i => !i.questions.length && rCompetencies(i).length);
   return `<div class="detail"><h3>Plan the questions</h3><p class="hint">AI drafts questions tied to each interview's competencies, with follow-ups, what good looks like, and red flags. Leadership stages get higher-level questions about judgement, influence, motivation and values. Edit anything. Questions never ask about protected characteristics.</p>${any ? `<div class="actions"><button type="button" class="btn primary" data-r-generate-all ${Object.keys(rBusy).length ? "disabled" : ""}>✨ Generate every interview's questions</button></div>` : ""}</div>${cards}`;
@@ -2453,12 +2456,12 @@ function rPrint(which) {
   showToast("In the print window, choose “Save as PDF”.");
   setTimeout(() => window.print(), 300);
 }
-async function rGenerate(iv) {
+async function rGenerate(iv, feedback = "") {
   const competencies = rCompetencies(iv);
   if (!competencies.length) { showToast("Choose the competencies for this interview first."); return false; }
   rBusy[iv.id] = true; render();
   try {
-    const r = await api("/api/recruit/generate", { method: "POST", body: JSON.stringify({ role: rPlan.role, context: rPlan.context, stage: { name: iv.name, kind: iv.kind, format: iv.format, minutes: iv.minutes }, competencies: competencies.map(c => ({ title: c.title, focusAreas: c.focusAreas, alsoProbe: c.alsoProbe })), count: iv.count }) });
+    const r = await api("/api/recruit/generate", { method: "POST", body: JSON.stringify({ role: rPlan.role, context: rPlan.context, stage: { name: iv.name, kind: iv.kind, format: iv.format, minutes: iv.minutes }, competencies: competencies.map(c => ({ title: c.title, focusAreas: c.focusAreas, alsoProbe: c.alsoProbe })), count: iv.count, ...(feedback ? { feedback, previous: iv.questions.map(q => ({ competency: q.competency, type: q.type, text: q.text })) } : {}) }) });
     iv.questions = r.questions.map(q => ({ id: makeId(), competency: q.competency, type: q.type, text: q.text, followUps: q.followUps || [], good: q.good || [], redFlags: q.redFlags || [] }));
     return true;
   } catch (error) { showToast(error.message); return false; }
@@ -2777,6 +2780,7 @@ function cfResults(r) {
   <section class="detail"><h3>Cloudflare Capabilities snapshot</h3><div class="table-wrap"><table class="cf-table"><thead><tr><th>Capability</th><th>Your evidence</th><th>How it compares with your level</th></tr></thead><tbody>${cap}</tbody></table></div></section>
   ${CF_QUESTIONS.map(answerCard).join("")}
   ${rep.gaps?.length ? `<section class="detail"><h3>Before you submit: strengthen your evidence</h3><ul>${rep.gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul></section>` : ""}
+  ${fbBox("cf", "✨ Update my drafts", "e.g. Make question 2 more about influence, shorter overall, add my work on the migration")}
   <div class="actions"><button class="btn primary" type="button" data-cf-print>Print / save as PDF</button><button class="btn" type="button" data-cf-generate>${cfBusy ? "Writing…" : "Regenerate drafts"}</button></div>
   <p class="hint">Regenerating replaces any edits you've made to the drafts.</p>`;
 }
@@ -2849,7 +2853,7 @@ document.addEventListener("input", event => {
 
 // ---- Hive progress: a friendly progress bar for the slow AI jobs ----
 var HP_KINDS = [
-  [/^\/api\/flight\/(?:generate|suggest)/, "flight", "Mapping the whole journey", ["Watching the bees leave the hive…", "Plotting the flight path…", "Working out what has to happen first…", "Charting the action itself…", "Thinking about the trip home…", "Counting what needs restocking…"]],
+  [/^\/api\/flight\/(?:generate|suggest|revise)/, "flight", "Mapping the whole journey", ["Watching the bees leave the hive…", "Plotting the flight path…", "Working out what has to happen first…", "Charting the action itself…", "Thinking about the trip home…", "Counting what needs restocking…"]],
   [/^\/api\/strategy\/(?:generate|condense|baseline)/, "strategy", "Shaping your strategy", ["Surveying the meadow for where to play…", "Asking the hive how to win…", "Weighing capabilities against the comb…", "Stress-testing the honey stores…", "Aligning the pillars of the hive…", "Polishing the roof…"]],
   [/^\/api\/generate-board/, "board", "Building your honeycomb", ["Surveying the meadow for your role…", "Gathering nectar from job descriptions…", "Sorting competencies into cells…", "Colouring each hexagon…", "Checking nothing overlaps in the comb…", "Adding the finishing wax…"]],
   [/^\/api\/generate-skills/, "skills", "Finding your top skills", ["Listening to the buzz around your role…", "Picking out the soft skills that cut across everything…", "Calibrating for your seniority…", "Polishing the ten best…"]],
@@ -3406,7 +3410,7 @@ function stChallengeBox(k) {
 }
 function stDraftBar(k) {
   const busy = stBusy === k, armed = stArmed === k;
-  return `<div class="actions st-draft"><button type="button" class="btn primary" data-st-draft="${k}" ${stBusy ? "disabled" : ""}>${busy ? "Drafting…" : armed ? "Replace what I've written?" : "✨ Draft with Hive"}</button><span class="hint">${armed ? "Click again to replace this step with a new draft." : "Hive drafts from your role board and company values. You edit."}</span></div>`;
+  return `<div class="actions st-draft"><button type="button" class="btn primary" data-st-draft="${k}" ${stBusy ? "disabled" : ""}>${busy ? "Drafting…" : armed ? "Replace what I've written?" : "✨ Draft with Hive"}</button><span class="hint">${armed ? "Click again to replace this step with a new draft." : "Hive drafts from your role board and company values. You edit."}</span></div>${stHasData(k) ? fbBox("st:" + k, "✨ Update this step", "e.g. Make this more specific to our customers, shorter, with less jargon") : ""}`;
 }
 
 // ----- steps -----
@@ -3581,6 +3585,7 @@ function stOnePageStep() {
   return `<div class="st-guide"><div class="eyebrow">Step 9 of 9</div><h2>Your one page</h2><p>Pick a format. VSEM and Strategy House are one-page views, and the briefing is a short executive summary of the whole plan. All use the same answers.</p></div>
 <div class="actions st-layouts">${btn("vsem", "VSEM")}${btn("house", "Strategy House")}${btn("brief", "Executive briefing")}</div>
 <div class="actions"><button type="button" class="btn primary" data-st-condense="${kind}" ${stBusy ? "disabled" : ""}>${stBusy === kind ? "Writing…" : label}</button><button type="button" class="btn" data-st-print="1">Print / Save as PDF</button>${note ? `<span class="hint">${esc(note)}</span>` : ""}</div>
+${stRec[kind] ? fbBox("st:" + kind, "✨ Update the page", "e.g. Sharpen the vision, cut the third priority, make the measures more concrete") : ""}
 <ul class="st-checks">${checks.map(([l, ok]) => `<li class="${ok ? "ok" : ""}">${ok ? "✓" : "○"} ${esc(l)}</li>`).join("")}</ul>
 ${fmt === "brief" ? "" : stArrange()}
 <div class="sx-wrap">${stOnePage(stRec, stOwnOpts(), fmt)}</div>
@@ -3593,16 +3598,19 @@ function stSharedView() {
   const b = (k, l) => `<button type="button" class="btn ${stSharedLayout === k ? "primary" : ""}" data-st-slayout="${k}">${l}</button>`;
   return `<section><div class="actions"><button type="button" class="btn" data-st-shared-back="1">← Back</button>${b("vsem", "VSEM")}${b("house", "Strategy House")}${b("brief", "Executive briefing")}<button type="button" class="btn" data-st-sprint="1">Print / Save as PDF</button></div><div class="sx-wrap">${stOnePage(s, stSharedOpts(), stSharedLayout)}</div></section>`;
 }
-async function stCondense(kind) {
-  if (stBusy) return;
+async function stCondense(kind, feedback = "") {
+  if (stBusy) return false;
   await stSaveNow(); stBusy = kind; render();
+  let ok = false;
   try {
-    const r = await api("/api/strategy/condense", { method: "POST", body: JSON.stringify({ kind }) });
+    const r = await api("/api/strategy/condense", { method: "POST", body: JSON.stringify({ kind, feedback }) });
     stRec[kind] = { ...r, sig: stSig(stRec) };
     await stSaveNow();
-    showToast(kind === "page" ? "Page condensed." : "Briefing written.");
+    showToast(kind === "page" ? "Page updated." : "Briefing updated.");
+    ok = true;
   } catch (error) { showToast(error.message); }
   stBusy = ""; render();
+  return ok;
 }
 var stBaseFile = null;
 async function stBaseline() {
@@ -3693,20 +3701,23 @@ function strategyView() {
 // ----- events -----
 var ST_BLANKS = { capabilities: () => ({ name: "", why: "", link: "" }), themes: () => ({ title: "", goals: [], initiatives: [] }), "systems.measures": () => ({ name: "", target: "", owner: "" }), stress: () => ({ category: "demand", question: "", answer: "", status: "unknown" }) };
 var ST_MAX = { capabilities: 7, themes: 5, "systems.measures": 6, stress: 8 };
-async function stDraft(k) {
-  if (stBusy) return;
-  if (stHasData(k) && stArmed !== k) { stArmed = k; render(); return; }
+async function stDraft(k, feedback = "") {
+  if (stBusy) return false;
+  if (!feedback && stHasData(k) && stArmed !== k) { stArmed = k; render(); return false; }
   await stSaveNow();
   stBusy = k; stArmed = ""; render();
+  let ok = false;
   try {
-    const r = await api("/api/strategy/generate", { method: "POST", body: JSON.stringify({ step: k }) });
+    const r = await api("/api/strategy/generate", { method: "POST", body: JSON.stringify({ step: k, feedback }) });
     stRec[k] = k === "stress" || k === "capabilities" || k === "themes" ? r.draft : { ...stRec[k], ...r.draft };
     stRec.challenges[k] = r.challenges || [];
     if (k === "aspiration") stAlts = r.alternatives || [];
     await stSaveNow();
-    showToast("Draft ready. Edit anything, it's yours.");
+    showToast(feedback ? "Step updated. Edit anything, it's yours." : "Draft ready. Edit anything, it's yours.");
+    ok = true;
   } catch (error) { showToast(error.message); }
   stBusy = ""; render();
+  return ok;
 }
 document.addEventListener("input", event => {
   const el = event.target.closest?.("[data-st]");
@@ -3789,7 +3800,7 @@ async function loadFlight() {
   fpLoaded = true;
 }
 async function fpOpenBoard(id) {
-  try { fpBoard = fpMerge((await api("/api/flight/board/" + encodeURIComponent(id))).board); fpSug = null; fpArm = ""; return true; }
+  try { fpBoard = fpMerge((await api("/api/flight/board/" + encodeURIComponent(id))).board); fpSug = null; fpArm = ""; fpPrev = null; return true; }
   catch (error) { showToast(error.message); fpBoard = null; return false; }
 }
 async function loadFpLib() {
@@ -3874,6 +3885,7 @@ function fpBoardView() {
 <div class="fp-meta"><label>Category <select data-fp-cat="1">${cats.map(c => `<option ${c === b.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label><span class="pill ok">${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " · Challenge" : ""}</span>${b.publishedId ? `<span class="pill ok">Shared in the library</span>` : ""}</div>
 <p class="hint">Each box is a prompt, not an answer: ask yourself what sits behind it. Edit anything. Use ◀ ▶ to reorder, ★ to mark the action itself, and ＋ to add a prompt (up to ${FP_MAX_ITEMS} per verb).</p>
 <div class="actions"><button type="button" class="btn primary" data-fp-suggest="1">✨ What am I missing?</button><button type="button" class="btn" data-fp-print="1">🖨 One-page print / PDF</button>${b.publishedId ? `<button type="button" class="btn" data-fp-publish="1">Update shared copy</button><button type="button" class="btn" data-fp-unpublish="1">Stop sharing</button>` : `<button type="button" class="btn" data-fp-publish="1">Share to the library</button>`}<button type="button" class="btn" data-fp-dup="1">Copy board</button><button type="button" class="btn danger" data-fp-del="1">${fpArm === "board" ? "Click again to delete" : "Delete"}</button></div></section>
+${fbBox("fp", "✨ Update the board", "e.g. Add more about travel, split Prepare into two verbs, make the prompts less technical", fpPrev ? `<button type="button" class="btn" data-fp-undo="1">↶ Undo last update</button>` : "")}
 ${fpSugPanel()}
 <div class="fp-wrap">${fpTable(b, true)}</div>
 <div class="actions fp-addverb">${b.verbs.length < FP_MAX_VERBS ? `<button type="button" class="btn" data-fp-vadd="1">＋ Add a verb</button>` : `<span class="hint">A board holds up to ${FP_MAX_VERBS} verbs.</span>`}</div>`;
@@ -4093,6 +4105,57 @@ document.addEventListener("click", async event => {
     catch (error) { showToast(error.message); }
     return;
   }
+});
+
+// ---- Feedback boxes: tell Hive what to change, then update ----
+var fbText = {}, fpPrev = null;
+function fbBox(key, button, hint, extra) {
+  return `<div class="fb-box"><label class="label" for="fb-${esc(key)}">Tell Hive what to change</label><textarea class="text" id="fb-${esc(key)}" data-fb="${esc(key)}" rows="2" maxlength="600" placeholder="${esc(hint)}">${esc(fbText[key] || "")}</textarea><div class="actions"><button type="button" class="btn primary" data-fb-go="${esc(key)}">${esc(button)}</button>${extra || ""}<span class="hint">Hive starts from what is already there and applies your note.</span></div></div>`;
+}
+async function fpRevise(text) {
+  if (!fpBoard) return false;
+  await fpSaveNow();
+  const before = JSON.parse(JSON.stringify(fpBoard));
+  try {
+    const r = await api("/api/flight/revise", { method: "POST", body: JSON.stringify({ id: fpBoard.id, feedback: text }) });
+    fpPrev = before; fpBoard = fpMerge(r.board); fpSug = null; fpArm = ""; fpDirty = false;
+    render(); fpGrow(); showToast("Board updated. Use Undo if you prefer the earlier version.");
+    return true;
+  } catch (error) { showToast(error.message); return false; }
+}
+async function cfRegenerate(feedback) {
+  if (cfBusy) return false;
+  const b = board(); if (!b) return false;
+  cfBusy = true; render();
+  let ok = false;
+  try { cfRec = (await api("/api/cf-report/generate", { method: "POST", body: JSON.stringify({ boardId: b.id, track: cfTrack, level: cfLevel, feedback }) })).record; cfBoardId = b.id; showToast("Drafts updated. Review and edit them."); ok = true; }
+  catch (error) { showToast(error.message); }
+  cfBusy = false; render();
+  return ok;
+}
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (el.matches?.("textarea[data-fb]")) { fbText[el.dataset.fb] = el.value; autoGrow(el); }
+});
+document.addEventListener("click", async event => {
+  const undo = event.target.closest?.("[data-fp-undo]");
+  if (undo && fpPrev && fpBoard) {
+    fpBoard = fpMerge(fpPrev); fpPrev = null; fpDirty = true; await fpSaveNow(); render(); fpGrow(); showToast("Restored the earlier version.");
+    return;
+  }
+  const el = event.target.closest?.("[data-fb-go]");
+  if (!el) return;
+  const key = el.dataset.fbGo, text = String(fbText[key] || "").trim();
+  if (text.length < 3) { showToast("Tell Hive what you'd like to change first."); return; }
+  let ok = false;
+  if (key === "fp") ok = await fpRevise(text);
+  else if (key === "cf") ok = await cfRegenerate(text);
+  else if (key.startsWith("st:")) { const k = key.slice(3); ok = (k === "page" || k === "briefing") ? await stCondense(k, text) : await stDraft(k, text); }
+  else if (key.startsWith("rq:")) {
+    const iv = rPlan?.interviews?.find(x => x.id === key.slice(3));
+    if (iv) { ok = await rGenerate(iv, text); if (ok) { try { await saveRPlan(true); } catch { /* saved on next step */ } } }
+  }
+  if (ok) { delete fbText[key]; render(); }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
