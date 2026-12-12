@@ -51,7 +51,7 @@ const hiveLogo = () => `<svg viewBox="0 0 61 64" role="img" aria-hidden="true" f
 function brandBar() {
   const full = !!profile && state?.welcomeComplete !== false;
   const sec = full ? currentSection() : "";
-  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "strategy" ? "active" : ""}" data-section="strategy">Strategy${features.strategy ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "recruit" ? "active" : ""}" data-section="recruit">Recruit${features.recruit ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections"><button type="button" class="navlink ${sec === "mine" ? "active" : ""}" data-section="mine">My Hive</button><button type="button" class="navlink ${sec === "community" ? "active" : ""}" data-section="community">Community</button><button type="button" class="navlink ${sec === "flight" ? "active" : ""}" data-section="flight">Flight Path</button><button type="button" class="navlink ${sec === "team" ? "active" : ""}" data-section="team">My Team${features.team ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "strategy" ? "active" : ""}" data-section="strategy">Strategy${features.strategy ? "" : " 🔒"}</button><button type="button" class="navlink ${sec === "recruit" ? "active" : ""}" data-section="recruit">Recruit${features.recruit ? "" : " 🔒"}</button></nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
   return `<div class="brandbar"><a class="brand" href="/framework" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
 }
 function hubTabs() {
@@ -206,8 +206,9 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role board is open.
-const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "recruit", "company", "profile", "admin"];
-const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const VIEWS = ["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "recruit", "company", "profile", "admin"];
+var FP_NAME_T = "Flight Path";
+const TITLES = { framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   let path = "/" + view;
@@ -217,6 +218,7 @@ function currentPath() {
   else if (view === "public" && publicOpen) path += "/" + encodeURIComponent(publicOpen.id);
   else if (view === "recruit" && rPlan && rSaved) path += "/" + encodeURIComponent(rPlan.id) + "/" + rStep;
   else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab;
+  else if (view === "flight") path += fpPath();
   else if (view === "strategy" && stOpenShared) path += "/shared/" + encodeURIComponent(stOpenShared.strategy.id);
   else if (view === "strategy" && stRec) path += "/" + stStep;
   else if (view === "groups" && groupOpen) path += "/" + encodeURIComponent(groupOpen.id) + (postOpen ? "/" + encodeURIComponent(postOpen.id) : "");
@@ -253,6 +255,7 @@ async function applyLocation() {
   if (view === "skillstable") await loadSkillsCommunity();
   if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); if (features.recruit && parts[1]) await openRPlan(parts[1], parts[2]); }
   if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) await openTeam(parts[1], parts[2]); }
+  if (view === "flight") { fpTab = parts[1] === "library" ? "library" : "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight(); if (fpTab === "library") { await loadFpLib(); if (parts[2]) await fpOpenLib(parts[2]); } else if (parts[1] === "b" && parts[2]) await fpOpenBoard(parts[2]); }
   if (view === "strategy") { await loadStrategy(); if (parts[1] === "shared" && parts[2]) await stOpenSharedFn(decodeURIComponent(parts[2])); else if (stRec && ST_STEPS_UI.some(x => x[0] === parts[1])) stStep = parts[1]; }
   if (view === "company" && company?.canEdit) await loadCompany();
   if (view === "admin") { adminTab = ["users", "boards", "licences", "companies"].includes(parts[1]) ? parts[1] : "usage"; adminEdit = adminUserEdit = null; await loadAdmin(); }
@@ -282,6 +285,13 @@ function render() {
     root.innerHTML = `${brandBar()}${recruitHeader()}${recruitView()}<p class="foot">Interview plans are private to you. Questions are AI-drafted: review them before use.</p>`;
     bind();
     syncUrl();
+    return;
+  }
+  if (view === "flight") {
+    root.innerHTML = `${brandBar()}${fpHeader()}${flightView()}<p class="foot">Boards are private to you unless you share one. AI drafts are a starting point: edit before you rely on them.</p>`;
+    bind();
+    syncUrl();
+    fpGrow();
     return;
   }
   if (view === "strategy") {
@@ -1594,6 +1604,7 @@ function currentSection() {
   if (["public", "groups", "feed", "skillstable"].includes(view)) return "community";
   if (view === "team") return "team";
   if (view === "recruit") return "recruit";
+  if (view === "flight") return "flight";
   if (view === "strategy") return "strategy";
   if (view === "company") return "company";
   if (view === "hiring") return "hiring";
@@ -1607,6 +1618,7 @@ async function loadViewData() {
   else if (view === "skillstable") await loadSkillsCommunity();
   else if (view === "team") { teamOpen = null; await loadTeams(); }
   else if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); }
+  else if (view === "flight") { fpTab = "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight(); }
   else if (view === "strategy") { stStep = "context"; await loadStrategy(); }
   else if (view === "company") { if (company?.canEdit) await loadCompany(); }
   else if (view === "admin" && viewer?.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
@@ -2837,6 +2849,7 @@ document.addEventListener("input", event => {
 
 // ---- Hive progress: a friendly progress bar for the slow AI jobs ----
 var HP_KINDS = [
+  [/^\/api\/flight\/(?:generate|suggest)/, "flight", "Mapping the whole journey", ["Watching the bees leave the hive…", "Plotting the flight path…", "Working out what has to happen first…", "Charting the action itself…", "Thinking about the trip home…", "Counting what needs restocking…"]],
   [/^\/api\/strategy\/(?:generate|condense|baseline)/, "strategy", "Shaping your strategy", ["Surveying the meadow for where to play…", "Asking the hive how to win…", "Weighing capabilities against the comb…", "Stress-testing the honey stores…", "Aligning the pillars of the hive…", "Polishing the roof…"]],
   [/^\/api\/generate-board/, "board", "Building your honeycomb", ["Surveying the meadow for your role…", "Gathering nectar from job descriptions…", "Sorting competencies into cells…", "Colouring each hexagon…", "Checking nothing overlaps in the comb…", "Adding the finishing wax…"]],
   [/^\/api\/generate-skills/, "skills", "Finding your top skills", ["Listening to the buzz around your role…", "Picking out the soft skills that cut across everything…", "Calibrating for your seniority…", "Polishing the ten best…"]],
@@ -3753,6 +3766,334 @@ function corpEditor(c) {
   const vals = (k.values || []).map(v => v.text ? `${v.name}: ${v.text}` : v.name).join("\n");
   return `<div class="detail" data-corp-box data-co-id="${esc(c.id)}"><h3>Corporate context for Strategy</h3><p class="hint">Hive pulls this into every team leader's strategy: values form the foundation of the one page, and the mission and priorities guide the drafts. Add to it as you go.</p><div class="rfield"><label class="label">Mission or purpose</label><textarea class="text" data-corp="mission" rows="2" maxlength="400">${esc(k.mission || "")}</textarea></div><div class="rfield"><label class="label">Company values (one per line, optionally "Name: what it means")</label><textarea class="text" data-corp="values" rows="5">${esc(vals)}</textarea></div><div class="rfield"><label class="label">Strategic priorities this year (one per line)</label><textarea class="text" data-corp="priorities" rows="4">${esc((k.priorities || []).join("\n"))}</textarea></div><div class="actions"><button type="button" class="btn primary" data-corp-save="1">Save corporate context</button></div></div>`;
 }
+
+// ---- Flight Path: process boards (power verbs across, short prompts beneath) ----
+var FP_NAME = "Flight Path";
+var FP_MAX_VERBS = 9, FP_MAX_ITEMS = 8;
+var FP_CATS = {
+  life: ["Home", "Family", "Health", "Food", "Travel", "Leisure", "Money", "Learning", "Other"],
+  work: ["Operations", "Customer", "Product", "People", "Finance", "Technology", "Risk & compliance", "Change", "Other"],
+};
+var FP_TRY = ["Move house", "Play golf", "Cook dinner", "Launch a new product"];
+var fpTab = "mine", fpBoards = [], fpCorporate = false, fpLoaded = false, fpBoard = null, fpNew = false, fpQuery = "", fpCat = "";
+var fpLib = null, fpLibQ = "", fpLibCat = "", fpLibMode = "", fpLibOpen = null, fpTimer = null, fpLibTimer = null, fpArm = "", fpSug = null, fpDirty = false;
+
+function fpMerge(b) {
+  const verbs = (b?.verbs || []).map(v => ({ name: String(v.name || ""), items: (v.items || []).map(String) }));
+  return { id: b.id, title: b.title || "", mode: b.mode === "work" ? "work" : "life", kind: b.kind === "challenge" ? "challenge" : "process", category: b.category || "Other", core: Number.isInteger(b.core) ? Math.min(Math.max(b.core, 0), Math.max(verbs.length - 1, 0)) : 0, verbs, publishedId: b.publishedId || "", ownerName: b.ownerName || "", starter: !!b.starter, uses: b.uses || 0, fromId: b.fromId || "" };
+}
+async function loadFlight() {
+  fpLoaded = false;
+  try { const r = await api("/api/flight"); fpBoards = r.boards || []; fpCorporate = !!r.corporate; }
+  catch (error) { showToast(error.message); }
+  fpLoaded = true;
+}
+async function fpOpenBoard(id) {
+  try { fpBoard = fpMerge((await api("/api/flight/board/" + encodeURIComponent(id))).board); fpSug = null; fpArm = ""; return true; }
+  catch (error) { showToast(error.message); fpBoard = null; return false; }
+}
+async function loadFpLib() {
+  try { fpLib = await api(`/api/flight/library?q=${encodeURIComponent(fpLibQ)}&category=${encodeURIComponent(fpLibCat)}&mode=${encodeURIComponent(fpLibMode)}`); }
+  catch (error) { showToast(error.message); fpLib = fpLib || { boards: [], categories: [], total: 0 }; }
+}
+async function fpOpenLib(id) {
+  try { fpLibOpen = fpMerge((await api("/api/flight/library/" + encodeURIComponent(id))).board); return true; }
+  catch (error) { showToast(error.message); fpLibOpen = null; return false; }
+}
+function fpPath() {
+  if (fpTab === "library") return fpLibOpen ? "/library/" + encodeURIComponent(fpLibOpen.id) : "/library";
+  return fpBoard ? "/b/" + encodeURIComponent(fpBoard.id) : "";
+}
+function fpStatus(text) { const el = document.getElementById("fpStatus"); if (el) el.textContent = text; }
+function fpQueue() { fpDirty = true; fpStatus("Saving…"); clearTimeout(fpTimer); fpTimer = setTimeout(fpSaveNow, 900); }
+async function fpSaveNow() {
+  clearTimeout(fpTimer); fpTimer = null;
+  if (!fpBoard || !fpDirty) return true;
+  fpDirty = false;
+  try {
+    const r = await api("/api/flight/save", { method: "POST", body: JSON.stringify({ id: fpBoard.id, title: fpBoard.title, mode: fpBoard.mode, kind: fpBoard.kind, category: fpBoard.category, core: fpBoard.core, verbs: fpBoard.verbs, fromId: fpBoard.fromId }) });
+    if (Number.isInteger(r.saved?.core)) fpBoard.core = r.saved.core;
+    fpStatus("Saved ✓"); return true;
+  } catch (error) { fpDirty = true; fpStatus("Not saved"); showToast(error.message); return false; }
+}
+function fpCompact() {
+  if (!fpBoard) return;
+  fpBoard.verbs.forEach(v => { v.items = v.items.filter(x => String(x).trim()); });
+}
+function fpColour(i) { return "fp-c" + (i % 9); }
+
+// ----- views -----
+function fpHeader() {
+  return `<header class="top"><div><div class="eyebrow">${FP_NAME}</div><h1 class="title">See the whole journey, not just the task</h1><p class="sub">Name any process or problem and Hive maps it as a row of power verbs with a short prompt beneath each. It starts well before the action and runs on after it. One page, and a stack of your own to keep.</p></div></header>`;
+}
+function fpTabs() {
+  return `<nav class="fp-tabs" aria-label="${FP_NAME}"><button type="button" class="fp-tab ${fpTab === "mine" ? "active" : ""}" data-fp-tab="mine">My boards</button><button type="button" class="fp-tab ${fpTab === "library" ? "active" : ""}" data-fp-tab="library">Library</button></nav>`;
+}
+function flightView() {
+  if (!fpLoaded) return `<div class="empty">Loading…</div>`;
+  let body;
+  if (fpTab === "library") body = fpLibOpen ? fpLibPreview() : fpLibraryView();
+  else if (fpBoard) body = fpBoardView();
+  else body = fpMine();
+  return fpTabs() + body;
+}
+function fpTable(b, editable) {
+  const n = b.verbs.length;
+  const lead = b.core, after = n - b.core - 1;
+  const bands = `<tr class="fp-bands">${lead > 0 ? `<th colspan="${lead}" class="fp-band">Getting there</th>` : ""}<th class="fp-band fp-band-core">The action</th>${after > 0 ? `<th colspan="${after}" class="fp-band">Afterwards</th>` : ""}</tr>`;
+  const head = b.verbs.map((v, i) => editable
+    ? `<th class="fp-v ${fpColour(i)} ${i === b.core ? "fp-core" : ""}"><textarea class="fp-vin" rows="1" maxlength="28" data-fp-verb="${i}" aria-label="Verb ${i + 1}">${esc(v.name)}</textarea><div class="fp-vtools noprint"><button type="button" data-fp-move="${i}:-1" title="Move left" ${i === 0 ? "disabled" : ""}>◀</button><button type="button" data-fp-core="${i}" class="${i === b.core ? "on" : ""}" title="Mark this as the action itself">★</button><button type="button" data-fp-move="${i}:1" title="Move right" ${i === n - 1 ? "disabled" : ""}>▶</button><button type="button" data-fp-vdel="${i}" title="Remove this verb">${fpArm === "v" + i ? "Sure?" : "✕"}</button></div></th>`
+    : `<th class="fp-v ${fpColour(i)} ${i === b.core ? "fp-core" : ""}">${esc(v.name)}</th>`).join("");
+  const rows = Math.max(0, ...b.verbs.map(v => v.items.length)) + (editable && b.verbs.some(v => v.items.length < FP_MAX_ITEMS) ? 1 : 0);
+  let body = "";
+  for (let j = 0; j < rows; j++) {
+    body += "<tr>" + b.verbs.map((v, i) => {
+      const cls = `${fpColour(i)} ${i === b.core ? "fp-core" : ""}`;
+      if (j < v.items.length) return editable
+        ? `<td class="fp-td ${cls}"><div class="fp-box"><textarea class="fp-cell" rows="1" maxlength="48" data-fp-box="${i}:${j}" aria-label="${esc(v.name)} prompt ${j + 1}">${esc(v.items[j])}</textarea><button type="button" class="fp-x noprint" data-fp-bdel="${i}:${j}" title="Remove">✕</button></div></td>`
+        : `<td class="fp-td ${cls}"><div class="fp-box fp-static">${esc(v.items[j])}</div></td>`;
+      if (editable && j === v.items.length && v.items.length < FP_MAX_ITEMS) return `<td class="fp-td fp-addcell ${fpColour(i)}"><button type="button" class="fp-add" data-fp-badd="${i}" title="Add a prompt">＋</button></td>`;
+      return `<td class="fp-td fp-blank"></td>`;
+    }).join("") + "</tr>";
+  }
+  return `<table class="fp-table"><thead>${bands}<tr class="fp-verbs">${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+function fpSugPanel() {
+  if (!fpSug) return "";
+  const items = [
+    ...fpSug.add.map((s, i) => `<button type="button" class="fp-chip" data-fp-accept="a:${i}">＋ ${esc(s.label)} <small>in ${esc(s.verb)}</small></button>`),
+    ...fpSug.verbs.map((s, i) => `<button type="button" class="fp-chip fp-chip-verb" data-fp-accept="v:${i}">＋ New verb: ${esc(s.name)} <small>${s.afterName ? "after " + esc(s.afterName) : "at the start"}</small></button>`),
+  ];
+  return `<section class="detail fp-sug"><h3>What you might be missing</h3>${items.length ? `<div class="fp-chips">${items.join("")}</div><p class="hint">Click a suggestion to add it. Nothing changes until you do.</p>` : `<p>Nothing obvious. Your board looks well covered.</p>`}<div class="actions"><button type="button" class="btn" data-fp-dismiss="1">Close</button></div></section>`;
+}
+function fpBoardView() {
+  const b = fpBoard;
+  const cats = FP_CATS[b.mode].includes(b.category) ? FP_CATS[b.mode] : [...FP_CATS[b.mode], b.category];
+  return `<div class="fp-bar"><button type="button" class="btn" data-fp-back="1">← My boards</button><span class="fp-status" id="fpStatus">Saved ✓</span></div>
+<section class="detail fp-head"><input class="text fp-title" data-fp-title="1" maxlength="80" value="${esc(b.title)}" aria-label="Board title" placeholder="Name this board">
+<div class="fp-meta"><label>Category <select data-fp-cat="1">${cats.map(c => `<option ${c === b.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label><span class="pill ok">${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " · Challenge" : ""}</span>${b.publishedId ? `<span class="pill ok">Shared in the library</span>` : ""}</div>
+<p class="hint">Each box is a prompt, not an answer: ask yourself what sits behind it. Edit anything. Use ◀ ▶ to reorder, ★ to mark the action itself, and ＋ to add a prompt (up to ${FP_MAX_ITEMS} per verb).</p>
+<div class="actions"><button type="button" class="btn primary" data-fp-suggest="1">✨ What am I missing?</button><button type="button" class="btn" data-fp-print="1">🖨 One-page print / PDF</button>${b.publishedId ? `<button type="button" class="btn" data-fp-publish="1">Update shared copy</button><button type="button" class="btn" data-fp-unpublish="1">Stop sharing</button>` : `<button type="button" class="btn" data-fp-publish="1">Share to the library</button>`}<button type="button" class="btn" data-fp-dup="1">Copy board</button><button type="button" class="btn danger" data-fp-del="1">${fpArm === "board" ? "Click again to delete" : "Delete"}</button></div></section>
+${fpSugPanel()}
+<div class="fp-wrap">${fpTable(b, true)}</div>
+<div class="actions fp-addverb">${b.verbs.length < FP_MAX_VERBS ? `<button type="button" class="btn" data-fp-vadd="1">＋ Add a verb</button>` : `<span class="hint">A board holds up to ${FP_MAX_VERBS} verbs.</span>`}</div>`;
+}
+function fpNewForm() {
+  const kind = `<div class="fp-opts"><span class="label">It is a…</span><label><input type="radio" name="kind" value="process" checked> Process or task</label><label><input type="radio" name="kind" value="challenge"> Challenge or problem to solve</label></div>`;
+  const mode = fpCorporate ? `<input type="hidden" name="mode" value="work">` : `<div class="fp-opts"><span class="label">It is for…</span><label><input type="radio" name="mode" value="life" checked> Personal life</label><label><input type="radio" name="mode" value="work"> Work</label></div>`;
+  return `<form class="detail fp-new" data-fp-form="1"><h2>What do you want to think through?</h2>
+<p class="hint">Type a process, task or problem. Hive drafts the board, starting before the action and carrying on after it. Then you make it yours.</p>
+<label class="label">Process, task or problem<input class="text" name="statement" maxlength="120" placeholder="${fpCorporate ? "e.g. Onboard a new enterprise customer" : "e.g. Move house"}" required></label>
+<div class="fp-tries">${FP_TRY.map(t => `<button type="button" class="fp-chip" data-fp-try="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+${mode}${kind}
+<label class="label">Anything Hive should know? (optional)<textarea class="text" name="context" rows="2" maxlength="300" placeholder="e.g. Moving abroad with two children"></textarea></label>
+<div class="actions"><button type="submit" class="btn primary">✨ Build my board</button>${fpBoards.length ? `<button type="button" class="btn" data-fp-cancel="1">Cancel</button>` : ""}</div></form>`;
+}
+function fpMine() {
+  const q = fpQuery.toLowerCase();
+  const cats = [...new Set(fpBoards.map(b => b.category))].sort();
+  const list = fpBoards.filter(b => (!fpCat || b.category === fpCat) && (!q || (b.title + " " + b.category + " " + b.verbs.join(" ")).toLowerCase().includes(q)));
+  const cards = list.map(b => `<article class="group-card fp-card"><div class="eyebrow">${esc(b.category)} · ${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " · Challenge" : ""}</div><h3>${esc(b.title || "Untitled")}</h3><p class="fp-verbline">${b.verbs.map(esc).join(" › ")}</p><p class="hint">${plural(b.boxes, "prompt")}${b.published ? " · shared" : ""} · ${esc(timeAgo(b.updatedAt))}</p><div class="actions"><button type="button" class="btn primary" data-fp-open="${esc(b.id)}">Open</button></div></article>`).join("");
+  const filters = fpBoards.length > 3 ? `<div class="fp-filters"><input class="text" type="search" data-fp-q="1" placeholder="Search my boards" value="${esc(fpQuery)}" aria-label="Search my boards"><div class="fp-chips"><button type="button" class="fp-chip ${fpCat ? "" : "on"}" data-fp-catf="">All</button>${cats.map(c => `<button type="button" class="fp-chip ${fpCat === c ? "on" : ""}" data-fp-catf="${esc(c)}">${esc(c)}</button>`).join("")}</div></div>` : "";
+  const showNew = fpNew || !fpBoards.length;
+  return `${showNew ? fpNewForm() : ""}<section><div class="section-head"><div><h2>My boards</h2><p class="hint">Your stack of process boards. Private to you unless you share one to the library.</p></div>${showNew ? "" : `<div class="actions"><button type="button" class="btn primary" data-fp-new="1">＋ New board</button></div>`}</div>${filters}${fpBoards.length ? `<div class="group-grid">${cards || `<p class="hint">No boards match.</p>`}</div>` : `<p class="hint">Nothing here yet. Describe a process above, or pick a ready-made one from the <button type="button" class="linklike" data-fp-tab="library">Library</button>.</p>`}</section>`;
+}
+function fpLibCards(boards) {
+  if (!boards.length) return `<p class="hint">No boards match. Try fewer words, or build your own.</p>`;
+  return `<div class="group-grid">${boards.map(b => `<article class="group-card fp-card"><div class="eyebrow">${esc(b.category)} · ${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " · Challenge" : ""}</div><h3>${esc(b.title)}</h3><p class="fp-verbline">${b.verbs.map(esc).join(" › ")}</p><p class="hint">${b.starter ? "Hive starter board" : "By " + esc(b.ownerName)} · used ${plural(b.uses, "time")}</p><div class="actions"><button type="button" class="btn primary" data-fp-lopen="${esc(b.id)}">Preview</button></div></article>`).join("")}</div>`;
+}
+function fpLibraryView() {
+  const L = fpLib || { boards: [], categories: [], total: 0 };
+  const catChips = `<button type="button" class="fp-chip ${fpLibCat ? "" : "on"}" data-fp-lcat="">All</button>${L.categories.map(c => `<button type="button" class="fp-chip ${fpLibCat === c.name ? "on" : ""}" data-fp-lcat="${esc(c.name)}">${esc(c.name)} <small>${c.count}</small></button>`).join("")}`;
+  const modes = [["", "All"], ["life", "Personal"], ["work", "Work"]].map(([v, l]) => `<button type="button" class="fp-chip ${fpLibMode === v ? "on" : ""}" data-fp-lmode="${v}">${l}</button>`).join("");
+  return `<section><div class="section-head"><div><h2>Library</h2><p class="hint">Boards other people have shared, plus Hive starter boards. Preview one, then copy it into your stack and make it your own.</p></div></div>
+<div class="fp-filters"><input class="text" type="search" data-fp-lq="1" placeholder="Search by process, verb or prompt" value="${esc(fpLibQ)}" aria-label="Search the library"><div class="fp-chips">${modes}</div><div class="fp-chips" id="fpLibCats">${catChips}</div></div>
+<div id="fpLibResults">${fpLibCards(L.boards)}</div></section>`;
+}
+function fpLibPreview() {
+  const b = fpLibOpen;
+  return `<div class="fp-bar"><button type="button" class="btn" data-fp-lback="1">← Library</button></div>
+<section class="detail fp-head"><div class="eyebrow">${esc(b.category)} · ${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " · Challenge" : ""}</div><h2>${esc(b.title)}</h2><p class="hint">${b.starter ? "Hive starter board" : "Shared by " + esc(b.ownerName)} · used ${plural(b.uses, "time")}</p>
+<div class="actions"><button type="button" class="btn primary" data-fp-use="${esc(b.id)}">Use this board</button></div></section>
+<div class="fp-wrap">${fpTable(b, false)}</div><p class="hint">“Use this board” copies it into your stack, where you can change anything.</p>`;
+}
+function fpRefreshLib() {
+  const res = document.getElementById("fpLibResults"); if (res) res.innerHTML = fpLibCards((fpLib || {}).boards || []);
+  const cats = document.getElementById("fpLibCats");
+  if (cats && fpLib) cats.innerHTML = `<button type="button" class="fp-chip ${fpLibCat ? "" : "on"}" data-fp-lcat="">All</button>${fpLib.categories.map(c => `<button type="button" class="fp-chip ${fpLibCat === c.name ? "on" : ""}" data-fp-lcat="${esc(c.name)}">${esc(c.name)} <small>${c.count}</small></button>`).join("")}`;
+}
+function fpPrint(b) {
+  const html = `<section class="pr-sec pr-first pr-wide"><div class="pr-head"><div class="pr-eyebrow">Hive · ${FP_NAME} · ${esc(b.category)}</div><h1>${esc(b.title)}</h1><p>${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " challenge" : " process"} · the whole journey on one page</p></div>${fpTable(b, false).replace("fp-table", "fp-table fp-ptable")}</section>`;
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = `${FP_NAME} - ${b.title || "Hive"}`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  setTimeout(() => window.print(), 300);
+}
+function fpGrow() { document.querySelectorAll("textarea[data-fp-box], textarea[data-fp-verb]").forEach(autoGrow); }
+
+// ----- events -----
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (view !== "flight") return;
+  if (el.matches?.("[data-fp-q]")) { fpQuery = el.value; render(); const qi = document.querySelector("[data-fp-q]"); if (qi) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); } return; }
+  if (el.matches?.("[data-fp-lq]")) {
+    fpLibQ = el.value; clearTimeout(fpLibTimer);
+    fpLibTimer = setTimeout(async () => { await loadFpLib(); fpRefreshLib(); }, 250);
+    return;
+  }
+  if (!fpBoard) return;
+  if (el.dataset?.fpBox !== undefined) { const [i, j] = el.dataset.fpBox.split(":").map(Number); if (fpBoard.verbs[i]) fpBoard.verbs[i].items[j] = el.value; }
+  else if (el.dataset?.fpVerb !== undefined) { const v = fpBoard.verbs[Number(el.dataset.fpVerb)]; if (v) v.name = el.value; }
+  else if (el.dataset?.fpTitle !== undefined) fpBoard.title = el.value;
+  else return;
+  if (el.tagName === "TEXTAREA") { el.value = el.value.replace(/\n/g, " "); autoGrow(el); }
+  fpQueue();
+});
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (view !== "flight" || !fpBoard) return;
+  if (el.dataset?.fpCat !== undefined) { fpBoard.category = el.value; fpQueue(); }
+});
+document.addEventListener("focusout", event => {
+  if (view === "flight" && fpBoard && fpDirty && event.target.matches?.("[data-fp-box],[data-fp-verb],[data-fp-title]")) fpSaveNow();
+});
+document.addEventListener("keydown", event => {
+  const el = event.target;
+  if (event.key !== "Enter" || !el.matches?.("[data-fp-box],[data-fp-verb]")) return;
+  event.preventDefault();
+  if (el.dataset.fpBox !== undefined) {
+    const [i, j] = el.dataset.fpBox.split(":").map(Number);
+    const next = document.querySelector(`[data-fp-box="${i}:${j + 1}"]`);
+    if (next) next.focus(); else el.blur();
+  } else el.blur();
+});
+document.addEventListener("submit", async event => {
+  const form = event.target.closest?.("[data-fp-form]");
+  if (!form) return;
+  event.preventDefault();
+  const f = new FormData(form);
+  const statement = String(f.get("statement") || "").trim();
+  if (statement.length < 3) { showToast("Describe the process or problem in a few words."); return; }
+  try {
+    const r = await api("/api/flight/generate", { method: "POST", body: JSON.stringify({ statement, context: f.get("context") || "", mode: f.get("mode") || "life", kind: f.get("kind") || "process" }) });
+    fpBoard = fpMerge(r.board); fpNew = false; fpSug = null; fpArm = ""; fpDirty = false;
+    await loadFlight(); render(); syncUrl(); window.scrollTo({ top: 0 }); fpGrow();
+  } catch (error) { showToast(error.message); }
+});
+document.addEventListener("click", async event => {
+  if (view !== "flight") return;
+  const q = sel => event.target.closest?.(sel);
+  let el;
+  const redraw = () => { render(); fpGrow(); };
+  if ((el = q("[data-fp-tab]"))) {
+    await fpSaveNow(); fpTab = el.dataset.fpTab; fpBoard = null; fpLibOpen = null; fpNew = false; fpSug = null; fpArm = "";
+    if (fpTab === "library") await loadFpLib(); else await loadFlight();
+    render(); syncUrl(); window.scrollTo({ top: 0 }); return;
+  }
+  if (q("[data-fp-new]")) { fpNew = true; render(); window.scrollTo({ top: 0 }); return; }
+  if (q("[data-fp-cancel]")) { fpNew = false; render(); return; }
+  if ((el = q("[data-fp-try]"))) { const input = document.querySelector('[data-fp-form] [name="statement"]'); if (input) { input.value = el.dataset.fpTry; input.focus(); } return; }
+  if ((el = q("[data-fp-open]"))) { if (await fpOpenBoard(el.dataset.fpOpen)) { redraw(); syncUrl(); window.scrollTo({ top: 0 }); } return; }
+  if (q("[data-fp-back]")) { await fpSaveNow(); fpBoard = null; fpSug = null; fpArm = ""; await loadFlight(); render(); syncUrl(); window.scrollTo({ top: 0 }); return; }
+  if ((el = q("[data-fp-catf]"))) { fpCat = el.dataset.fpCatf; render(); return; }
+  if (!fpBoard && fpTab === "library") {
+    if ((el = q("[data-fp-lcat]"))) { fpLibCat = el.dataset.fpLcat; await loadFpLib(); fpRefreshLib(); return; }
+    if ((el = q("[data-fp-lmode]"))) { fpLibMode = el.dataset.fpLmode; await loadFpLib(); render(); return; }
+    if ((el = q("[data-fp-lopen]"))) { if (await fpOpenLib(el.dataset.fpLopen)) { render(); syncUrl(); window.scrollTo({ top: 0 }); } return; }
+    if (q("[data-fp-lback]")) { fpLibOpen = null; render(); syncUrl(); return; }
+    if ((el = q("[data-fp-use]"))) {
+      try { const r = await api("/api/flight/use", { method: "POST", body: JSON.stringify({ id: el.dataset.fpUse }) }); fpBoard = fpMerge(r.board); fpTab = "mine"; fpLibOpen = null; await loadFlight(); redraw(); syncUrl(); window.scrollTo({ top: 0 }); showToast("Added to your boards."); }
+      catch (error) { showToast(error.message); }
+      return;
+    }
+    return;
+  }
+  if (!fpBoard) return;
+  const b = fpBoard;
+  if ((el = q("[data-fp-move]"))) {
+    const [i, d] = el.dataset.fpMove.split(":").map(Number), k = i + d;
+    if (k < 0 || k >= b.verbs.length) return;
+    fpCompact(); [b.verbs[i], b.verbs[k]] = [b.verbs[k], b.verbs[i]];
+    if (b.core === i) b.core = k; else if (b.core === k) b.core = i;
+    fpArm = ""; fpQueue(); redraw(); return;
+  }
+  if ((el = q("[data-fp-core]"))) { b.core = Number(el.dataset.fpCore); fpQueue(); redraw(); return; }
+  if ((el = q("[data-fp-vdel]"))) {
+    const i = Number(el.dataset.fpVdel);
+    if (b.verbs.length <= 1) { showToast("A board needs at least one verb."); return; }
+    if (b.verbs[i].items.some(x => String(x).trim()) && fpArm !== "v" + i) { fpArm = "v" + i; redraw(); return; }
+    fpCompact(); b.verbs.splice(i, 1);
+    if (b.core > i) b.core--; else if (b.core === i) b.core = Math.min(b.core, b.verbs.length - 1);
+    fpArm = ""; fpQueue(); redraw(); return;
+  }
+  if ((el = q("[data-fp-badd]"))) {
+    const i = Number(el.dataset.fpBadd); fpCompact();
+    if (b.verbs[i].items.length < FP_MAX_ITEMS) { b.verbs[i].items.push(""); fpArm = ""; redraw(); document.querySelector(`[data-fp-box="${i}:${b.verbs[i].items.length - 1}"]`)?.focus(); }
+    return;
+  }
+  if ((el = q("[data-fp-bdel]"))) { const [i, j] = el.dataset.fpBdel.split(":").map(Number); fpCompact(); b.verbs[i].items.splice(j, 1); fpQueue(); redraw(); return; }
+  if (q("[data-fp-vadd]")) {
+    if (b.verbs.length >= FP_MAX_VERBS) return;
+    fpCompact(); b.verbs.push({ name: "", items: [] }); fpQueue(); redraw(); document.querySelector(`[data-fp-verb="${b.verbs.length - 1}"]`)?.focus(); return;
+  }
+  if (q("[data-fp-suggest]")) {
+    await fpSaveNow(); fpCompact();
+    try {
+      const r = await api("/api/flight/suggest", { method: "POST", body: JSON.stringify({ id: b.id }) });
+      fpSug = { add: (r.add || []).map(s => ({ verb: b.verbs[s.col]?.name || "", label: s.label })).filter(s => s.verb), verbs: (r.verbs || []).map(s => ({ afterName: s.after >= 0 ? b.verbs[s.after]?.name || "" : "", name: s.name, items: s.items || [], atStart: s.after < 0 })) };
+      redraw();
+    } catch (error) { showToast(error.message); }
+    return;
+  }
+  if (q("[data-fp-dismiss]")) { fpSug = null; redraw(); return; }
+  if ((el = q("[data-fp-accept]"))) {
+    const [kind, idx] = el.dataset.fpAccept.split(":"), i = Number(idx);
+    if (kind === "a") {
+      const s = fpSug.add[i], col = b.verbs.find(v => v.name === s?.verb);
+      if (col && col.items.length < FP_MAX_ITEMS) { fpCompact(); col.items.push(s.label); fpQueue(); } else showToast("That column is full.");
+      fpSug.add.splice(i, 1);
+    } else {
+      const s = fpSug.verbs[i];
+      if (b.verbs.length >= FP_MAX_VERBS) { showToast("A board holds up to 9 verbs."); return; }
+      fpCompact();
+      const at = s.atStart ? 0 : b.verbs.findIndex(v => v.name === s.afterName) + 1;
+      b.verbs.splice(at, 0, { name: s.name, items: (s.items || []).slice(0, FP_MAX_ITEMS) });
+      if (at <= b.core) b.core++;
+      fpSug.verbs.splice(i, 1); fpQueue();
+    }
+    redraw(); return;
+  }
+  if (q("[data-fp-print]")) { fpCompact(); fpPrint(b); return; }
+  if (q("[data-fp-publish]")) {
+    await fpSaveNow();
+    try { const r = await api("/api/flight/publish", { method: "POST", body: JSON.stringify({ id: b.id, category: b.category }) }); b.publishedId = r.id; showToast("Shared to the library."); redraw(); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  if (q("[data-fp-unpublish]")) {
+    try { await api("/api/flight/unpublish", { method: "POST", body: JSON.stringify({ id: b.id }) }); b.publishedId = ""; showToast("No longer shared."); redraw(); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  if (q("[data-fp-dup]")) {
+    await fpSaveNow();
+    try {
+      const copy = { ...b, id: makeId(), title: ("Copy of " + b.title).slice(0, 80), publishedId: "", verbs: b.verbs.map(v => ({ name: v.name, items: [...v.items] })) };
+      await api("/api/flight/save", { method: "POST", body: JSON.stringify(copy) });
+      fpBoard = fpMerge(copy); await loadFlight(); redraw(); syncUrl(); window.scrollTo({ top: 0 }); showToast("Copied. You're now editing the copy.");
+    } catch (error) { showToast(error.message); }
+    return;
+  }
+  if (q("[data-fp-del]")) {
+    if (fpArm !== "board") { fpArm = "board"; redraw(); return; }
+    try { await api("/api/flight/delete", { method: "POST", body: JSON.stringify({ id: b.id }) }); fpBoard = null; fpArm = ""; fpDirty = false; await loadFlight(); render(); syncUrl(); showToast("Board deleted."); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+});
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {
