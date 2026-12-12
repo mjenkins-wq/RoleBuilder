@@ -44,6 +44,7 @@ function showToast(message) {
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
   const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["periodic", "Skills table"], ["assessment", "Self-assessment"], ["review", "Review"], ["feedback", "Feedback"]];
+  if (features?.corporate) items.push(["evaluation", "Hive Evaluation"]);
   if (features?.cfReport) items.push(["cloudflare", "Cloudflare review"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
 }
@@ -208,9 +209,9 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role map is open.
-const VIEWS = ["hive", "feedback", "give", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "recruit", "company", "profile", "admin"];
+const VIEWS = ["hive", "feedback", "give", "evaluation", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "recruit", "company", "profile", "admin"];
 var FP_NAME_T = "Flight Path";
-const TITLES = { hive: "My Hive", feedback: "Feedback", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const TITLES = { hive: "My Hive", feedback: "Feedback", evaluation: "Hive Evaluation", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   if (view === "give") return "/give/" + encodeURIComponent(giveId);
@@ -247,6 +248,7 @@ async function applyLocation() {
   newFormOpen = refineFormOpen = renameBoardOpen = deleteBoardConfirmOpen = newHeaderOpen = false;
   view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "hive";
   if (view === "give") await loadGive(parts[1]);
+  if (view === "evaluation") { evKey = ""; evData = null; evArm = false; const sp = new URLSearchParams(location.search); if (sp.get("evError")) showToast(sp.get("evError")); else if (sp.get("connected")) showToast("Google connected. Choose how far back to look, then run your evaluation."); }
   if (view === "feedback" || view === "hive") { fbPanelKey = ""; hiveData = null; fbMember = ""; }
   screen = "overview"; activeGroupId = null;
   const b = board();
@@ -325,9 +327,9 @@ function render() {
     return;
   }
   const b = board();
-  if (["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "feedback"].includes(view)) lastPersonalView = view;
-  const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare", "periodic", "feedback"].includes(view);
-  root.innerHTML = newFormOpen && view !== "profile" ? `${brandBar()}${newRoleHeader()}${newRoleForm()}<div id="similarBoards" class="similar" aria-live="polite"></div>` : `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : view === "periodic" ? periodicView(b) : view === "feedback" ? feedbackView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  if (["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "feedback", "evaluation"].includes(view)) lastPersonalView = view;
+  const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare", "periodic", "feedback", "evaluation"].includes(view);
+  root.innerHTML = newFormOpen && view !== "profile" ? `${brandBar()}${newRoleHeader()}${newRoleForm()}<div id="similarBoards" class="similar" aria-live="polite"></div>` : `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : view === "periodic" ? periodicView(b) : view === "feedback" ? feedbackView(b) : view === "evaluation" ? evaluationView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -2868,6 +2870,7 @@ document.addEventListener("input", event => {
 
 // ---- Hive progress: a friendly progress bar for the slow AI jobs ----
 var HP_KINDS = [
+  [/^\/api\/eval\/insight/, "evaluation", "Reading your time picture", ["Counting the hours in the comb…", "Seeing who you buzzed with…", "Comparing time with your role map…", "Looking for what stands out…"]],
   [/^\/api\/flight\/(?:generate|suggest|revise)/, "flight", "Mapping the whole journey", ["Watching the bees leave the hive…", "Plotting the flight path…", "Working out what has to happen first…", "Charting the action itself…", "Thinking about the trip home…", "Counting what needs restocking…"]],
   [/^\/api\/strategy\/(?:generate|condense|baseline)/, "strategy", "Shaping your strategy", ["Surveying the meadow for where to play…", "Asking the hive how to win…", "Weighing capabilities against the comb…", "Stress-testing the honey stores…", "Aligning the pillars of the hive…", "Polishing the roof…"]],
   [/^\/api\/generate-board/, "board", "Building your honeycomb", ["Surveying the meadow for your role…", "Gathering nectar from job descriptions…", "Sorting competencies into cells…", "Colouring each hexagon…", "Checking nothing overlaps in the comb…", "Adding the finishing wax…"]],
@@ -4167,6 +4170,7 @@ document.addEventListener("click", async event => {
   if (key === "fp") ok = await fpRevise(text);
   else if (key === "cf") ok = await cfRegenerate(text);
   else if (key === "fbs") ok = await fbSummarise(text);
+  else if (key === "evi") ok = await evInsight(text);
   else if (key.startsWith("st:")) { const k = key.slice(3); ok = (k === "page" || k === "briefing") ? await stCondense(k, text) : await stDraft(k, text); }
   else if (key.startsWith("rq:")) {
     const iv = rPlan?.interviews?.find(x => x.id === key.slice(3));
@@ -4498,6 +4502,167 @@ document.addEventListener("click", async event => {
   if (fm) { fbMember = fm.dataset.fbMember; fbPanelKey = ""; fbReqOpen = false; render(); return; }
   if (t.closest?.("[data-fb-back]")) { fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); return; }
 });
+
+// ---- Hive Evaluation: where your time goes (corporate) ----
+var evData = null, evKey = "", evLoading = false, evRunning = false, evDays = 90, evBusy = false, evArm = false;
+var EV_LABELS = {
+  reports: ["Your team", "Your direct reports"],
+  peers: ["Your peers", "People who report to the same manager as you"],
+  manager: ["Your manager", "The person you report to"],
+  senior: ["Senior leaders", "People above your manager, or VP level and higher"],
+  colleagues: ["Other colleagues", "Everyone else at the company"],
+  external: ["Outside the company", "Customers, partners and anyone with a non-company address"]
+};
+var EV_ORDER = ["reports", "peers", "manager", "senior", "colleagues", "external"];
+var EV_STAGES = { directory: "Reading the company directory", confirm: "Checking who is on your team", calendar: "Reading your calendar", mail: "Reading email headers", analysing: "Matching your time to your role map" };
+function evSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function evEnsure(b) {
+  if (evKey === b.id || evLoading) return;
+  evLoading = true; evKey = b.id; evData = null;
+  api("/api/eval/status?boardId=" + encodeURIComponent(b.id))
+    .then(d => { if (evKey === b.id) evData = d; })
+    .catch(e => { evData = { error: e.message }; })
+    .finally(() => { evLoading = false; render(); evResume(); });
+}
+function evResume() {
+  const j = evData?.job;
+  if (j && ["directory", "calendar", "mail", "analysing"].includes(j.status) && !evRunning && view === "evaluation") evRun();
+}
+async function evRun() {
+  if (evRunning) return;
+  evRunning = true;
+  let fails = 0;
+  try {
+    while (view === "evaluation" && evData?.job && ["directory", "calendar", "mail", "analysing"].includes(evData.job.status)) {
+      try {
+        const r = await api("/api/eval/step", { method: "POST", body: "{}" });
+        evData.job = r.job;
+        fails = r.retry ? fails + 1 : 0;
+        if (fails > 8) { evData.job = { ...evData.job, status: "error", error: "Google kept asking Hive to slow down. Please try again in a few minutes." }; break; }
+        render();
+        if (r.retry) await evSleep(3000);
+      } catch (e) {
+        fails++;
+        if (fails > 5) { evData.job = { ...evData.job, status: "error", error: e.message }; break; }
+        await evSleep(3000);
+      }
+    }
+  } finally { evRunning = false; }
+  if (evData?.job?.status === "done") {
+    try { const d = await api("/api/eval/status?boardId=" + encodeURIComponent(evData.job.boardId)); evData = d; } catch { /* shown on reload */ }
+  }
+  render();
+}
+async function evInsight(feedback = "") {
+  const b = board();
+  try {
+    const r = await api("/api/eval/insight", { method: "POST", body: JSON.stringify({ boardId: b.id, feedback }) });
+    if (evData?.result) evData.result.insight = r.insight;
+    showToast("Reading updated."); render(); return true;
+  } catch (e) { showToast(e.message); return false; }
+}
+document.addEventListener("click", async (event) => {
+  const el = event.target.closest?.("[data-ev]");
+  if (!el || view !== "evaluation") return;
+  const act = el.dataset.ev, b = board();
+  if (!b || evBusy) return;
+  evBusy = true;
+  try {
+    if (act === "connect") {
+      const r = await api("/api/eval/connect?boardId=" + encodeURIComponent(b.id));
+      location.href = r.url; return;
+    }
+    if (act === "run") {
+      const r = await api("/api/eval/start", { method: "POST", body: JSON.stringify({ boardId: b.id, days: evDays }) });
+      evData.job = r.job; evData.result = null; render(); evResume();
+    }
+    if (act === "confirm") {
+      const r = await api("/api/eval/confirm", { method: "POST", body: JSON.stringify({ manager: document.getElementById("evManager")?.value || "" }) });
+      evData.job = r.job; render(); evResume();
+    }
+    if (act === "again") { evData.job = null; evData.result = null; render(); }
+    if (act === "disconnect") {
+      if (!evArm) { evArm = true; render(); return; }
+      await api("/api/eval/disconnect", { method: "POST", body: "{}" });
+      evArm = false; evData = { configured: true, connected: false, googleEmail: "", job: null, result: null };
+      showToast("Disconnected. Your Google access and results were deleted."); render();
+    }
+  } catch (e) { showToast(e.message); }
+  finally { evBusy = false; }
+});
+document.addEventListener("change", (event) => {
+  if (event.target?.id === "evDays") evDays = Number(event.target.value) || 90;
+});
+function evFmt(n) { return (Math.round(n * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 }); }
+function evBar(pct) { return `<span class="ev-bar"><span class="ev-fill" data-style="width:${Math.max(0, Math.min(100, pct))}%"></span></span>`; }
+function evResults(r) {
+  const t = r.t, weeks = Math.max(1, r.days / 7), total = t.meetH || 0;
+  const pct = h => total ? Math.round(h / total * 100) : 0;
+  const stat = (n, l) => `<div class="ev-stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`;
+  const rows = EV_ORDER.map(c => {
+    const k = t.cats[c], [name, sub] = EV_LABELS[c];
+    return `<tr><td><b>${esc(name)}</b><br><span class="hint">${esc(sub)}</span></td><td>${evBar(pct(k.meetH))}<span class="ev-num">${evFmt(k.meetH)} h · ${pct(k.meetH)}%</span></td><td>${evFmt(k.oneH)} h</td><td>${k.sent}</td><td>${k.recv}</td></tr>`;
+  }).join("");
+  const months = Object.keys(t.months).sort();
+  const mrows = months.map(m => { const v = t.months[m]; return `<tr><td>${esc(m)}</td><td>${evFmt(v.meetH)} h</td>${EV_ORDER.map(c => `<td>${evFmt(v.c[c] || 0)}</td>`).join("")}<td>${v.sent}</td><td>${v.recv}</td></tr>`; }).join("");
+  let heads = "";
+  if (r.headers) {
+    const mapped = r.titleHours?.mapped || 0, top = Math.max(1, ...r.headers.map(h => h.hours));
+    heads = `<h3>Your calendar against your role map</h3><p class="hint">Hive matched your meeting and calendar-block titles to the headers of this role map (${evFmt(mapped)} of ${evFmt(r.titleHours?.total || 0)} calendar hours matched).</p><div class="team-table-wrap"><table class="team-table"><thead><tr><th>Header</th><th>Calendar time</th><th>Your average self-score</th></tr></thead><tbody>${r.headers.map(h => `<tr><td><b>${esc(h.title)}</b></td><td>${evBar(h.hours / top * 100)}<span class="ev-num">${evFmt(h.hours)} h</span></td><td>${h.avg == null ? "Not scored yet" : esc(h.avg) + " / 5"}</td></tr>`).join("")}</tbody></table></div>`;
+  } else heads = `<p class="hint">Hive couldn't match your calendar to the headers this time, so that comparison is left out.</p>`;
+  const i = r.insight;
+  const insight = i
+    ? `<div class="ev-insight"><h3>${esc(i.headline)}</h3><ul>${i.observations.map(o => `<li>${esc(o)}</li>`).join("")}</ul><h4>Questions to reflect on</h4><ul>${i.questions.map(o => `<li>${esc(o)}</li>`).join("")}</ul></div>${fbBox("evi", "✨ Update", "e.g. focus on how much time I spend with my team")}`
+    : `<div class="actions"><button type="button" class="btn primary" data-fb-go="evi">✨ Read this picture for me</button><span class="hint">Hive suggests what stands out and what to reflect on.</span></div>`;
+  const c = r.context || {};
+  return `
+    <p class="hint">${esc(new Date(r.from).toLocaleDateString())} to ${esc(new Date(r.to).toLocaleDateString())}${c.manager ? ` · reporting to ${esc(c.manager.name || c.manager.email)}` : ""}${c.found ? "" : " · you weren't found in the company directory"}</p>
+    <div class="ev-stats">${stat(evFmt(total) + " h", "in meetings with others")}${stat(evFmt(total / weeks) + " h", "meetings per week")}${stat(evFmt(t.soloH) + " h", "booked on your own")}${stat(t.sent, "emails you sent")}${stat(t.recv, "emails you received")}</div>
+    <h3>Who your time was with</h3>
+    <div class="team-table-wrap"><table class="team-table ev-table"><thead><tr><th>Group</th><th>Meeting time</th><th>One-to-one</th><th>Emails sent to</th><th>Emails received from</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="hint">A meeting with people from several groups counts in each, so the groups add up to more than the total. Meetings of 25 or more people (${evFmt(t.largeH)} h) are left out of the groups. Emails are counted, not timed; newsletters, notifications and mailing lists are ignored.${r.coverage.capped ? ` Very busy mailbox: Hive read the most recent ${r.coverage.sent} sent and ${r.coverage.inbox} received emails.` : ""}</p>
+    ${mrows ? `<h3>Month by month</h3><div class="team-table-wrap"><table class="team-table"><thead><tr><th>Month</th><th>Meetings</th>${EV_ORDER.map(k => `<th>${esc(EV_LABELS[k][0])}</th>`).join("")}<th>Sent</th><th>Received</th></tr></thead><tbody>${mrows}</tbody></table></div>` : ""}
+    ${heads}
+    <h3>What stands out</h3>${insight}`;
+}
+function evaluationView(b) {
+  const head = `<section class="detail ev"><div class="section-head"><div><p class="eyebrow">Hive Evaluation</p><h2>Where does your time actually go?</h2><p class="hint">Compare your calendar and email with the role map you built for ${esc(b.role)}.</p></div></div>`;
+  if (!features?.corporate) return lockedPage("Hive Evaluation", "Hive Evaluation is part of the corporate plan.");
+  evEnsure(b);
+  const d = evData;
+  if (!d) return `${head}<p class="hint">Loading…</p></section>`;
+  if (d.error) return `${head}<p class="empty">${esc(d.error)}</p></section>`;
+  if (!d.configured) return `${head}<p class="empty">Hive Evaluation isn’t set up for your organisation yet. An administrator needs to add the Google connection first.</p></section>`;
+  const j = d.job;
+  if (j && ["directory", "calendar", "mail", "analysing"].includes(j.status)) {
+    const detail = j.status === "directory" ? `${j.people.toLocaleString()} people so far` : j.status === "calendar" ? `${j.events.toLocaleString()} meetings so far` : j.status === "mail" ? `${j.sent.toLocaleString()} sent and ${j.inbox.toLocaleString()} received emails so far` : "";
+    return `${head}<div class="ev-progress" role="status"><b>${esc(EV_STAGES[j.status])}…</b><div class="ev-track"><span class="ev-fill" data-style="width:${j.pct}%"></span></div><p class="hint">${esc(detail)} Keep this page open. If you leave, Hive picks up where it stopped when you come back.</p></div></section>`;
+  }
+  if (j && j.status === "confirm") {
+    const c = j.confirm || {};
+    return `${head}<div class="ev-confirm"><h3>Is this you?</h3><p>${c.found ? `<b>${esc(c.meName)}</b>${c.meTitle ? ` · ${esc(c.meTitle)}` : ""}` : "Hive couldn’t find you in the company directory."}</p>
+      <p class="hint">Hive found ${c.reports} direct report${c.reports === 1 ? "" : "s"}, ${c.peers} peer${c.peers === 1 ? "" : "s"} and ${c.senior} senior leader${c.senior === 1 ? "" : "s"} (from ${c.directory.toLocaleString()} people).${c.hasManagerData ? "" : " The directory doesn’t seem to list managers, so team and peer groups may be empty unless you enter your manager below."}</p>
+      <label class="label" for="evManager">Your manager’s work email</label><input class="text" id="evManager" type="email" value="${esc(c.manager?.email || "")}" placeholder="manager@company.com">
+      <p class="hint">${c.manager ? `Hive thinks your manager is ${esc(c.manager.name || c.manager.email)}${c.manager.title ? ` (${esc(c.manager.title)})` : ""}. Correct it if that’s wrong; peers are everyone with the same manager.` : "Without a manager, Hive can’t tell your peers or who is senior to you."}</p>
+      <div class="actions"><button type="button" class="btn primary" data-ev="confirm">Looks right, read my calendar and email</button></div></div></section>`;
+  }
+  const err = j && j.status === "error" ? `<p class="empty">${esc(j.error || "Something went wrong.")}</p>` : "";
+  const disc = `<div class="actions"><button type="button" class="btn ${evArm ? "danger" : ""}" data-ev="disconnect">${evArm ? "Yes, disconnect and delete everything" : "Disconnect Google and delete my results"}</button>${evArm ? `<span class="hint">This revokes Hive’s access and removes your saved results.</span>` : ""}</div>`;
+  if (!d.connected) {
+    return `${head}${err}<div class="ev-explain"><h3>Connect your Google account</h3>
+      <ul><li>Hive reads <b>who</b> you emailed and met with, and <b>when</b> — never the subject or text of an email, or attachments.</li><li>It reads the titles and times of your calendar events to match them to your role map.</li><li>It uses the company directory to tell your manager, team, peers and senior leaders from everyone else.</li><li>Only totals are saved. Nothing is shared with your manager or company. You can disconnect any time and everything is deleted.</li></ul>
+      <label class="label" for="evDays">Look back</label><select class="select" id="evDays"><option value="30" ${evDays === 30 ? "selected" : ""}>1 month</option><option value="90" ${evDays === 90 ? "selected" : ""}>3 months</option><option value="180" ${evDays === 180 ? "selected" : ""}>6 months</option></select>
+      <div class="actions"><button type="button" class="btn primary" data-ev="connect">Connect Google</button><span class="hint">You’ll be asked to allow calendar, email headers and directory access. Please leave all three ticked.</span></div></div></section>`;
+  }
+  const res = d.result;
+  if (res) {
+    return `${head}${err}${evResults(res)}<div class="actions"><button type="button" class="btn" data-ev="again">Run it again</button></div>${disc}</section>`;
+  }
+  return `${head}${err}<div class="ev-explain"><p>Connected as <b>${esc(d.googleEmail)}</b>.</p>
+    <label class="label" for="evDays">Look back</label><select class="select" id="evDays"><option value="30" ${evDays === 30 ? "selected" : ""}>1 month</option><option value="90" ${evDays === 90 ? "selected" : ""}>3 months</option><option value="180" ${evDays === 180 ? "selected" : ""}>6 months</option></select>
+    <p class="hint">A busy mailbox can take a few minutes. Keep this page open while it runs.</p>
+    <div class="actions"><button type="button" class="btn primary" data-ev="run">Run my evaluation</button></div></div>${disc}</section>`;
+}
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 try {

@@ -645,3 +645,20 @@ button.fb-pt:hover{opacity:1}
   .fb-phead{display:none}
   .fb-prow{grid-template-columns:1fr 46px;grid-template-areas:"name del" "email email" "rel rel";padding:12px;border:1px solid var(--line);border-radius:12px;background:#fffaf5}
 }
+
+/* ---- Hive Evaluation ---- */
+.ev h3 { margin: 22px 0 6px; }
+.ev-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+.ev-stat { background: var(--peach); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.ev-stat b { font-size: 1.5rem; color: var(--ink); }
+.ev-stat span { color: var(--muted); font-size: .85rem; }
+.ev-bar, .ev-track { display: inline-block; vertical-align: middle; width: 140px; max-width: 40%; height: 10px; background: var(--peach); border-radius: 6px; overflow: hidden; margin-right: 8px; }
+.ev-track { display: block; width: 100%; max-width: 480px; height: 14px; margin: 10px 0; }
+.ev-fill { display: block; height: 100%; background: var(--orange); border-radius: 6px; transition: width .4s; }
+.ev-num { font-size: .9rem; white-space: nowrap; }
+.ev-explain, .ev-confirm, .ev-progress { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; max-width: 760px; margin: 12px 0; }
+.ev-explain ul { padding-left: 20px; }
+.ev-confirm .text { max-width: 360px; }
+.ev-insight { background: var(--peach); border: 1px solid var(--line); border-radius: 14px; padding: 12px 18px; margin: 10px 0; }
+.ev-insight h3 { margin-top: 6px; }
+.ev-table td { vertical-align: top; }
