@@ -279,6 +279,12 @@ function render() {
     bind();
     return;
   }
+  if (view === "profile") {
+    root.innerHTML = `${brandBar()}${profileForm(false)}`;
+    bind();
+    syncUrl();
+    return;
+  }
   if (view === "admin" && viewer?.isAdmin) {
     root.innerHTML = `${brandBar()}${adminConsole()}`;
     bind();
@@ -873,7 +879,7 @@ document.addEventListener("submit", async event => {
 });
 document.addEventListener("click", event => {
   if (event.target.closest?.("[data-profile-open]")) { view = "profile"; screen = "overview"; render(); window.scrollTo({ top: 0 }); }
-  else if (event.target.closest?.("[data-profile-cancel]")) { view = "framework"; render(); }
+  else if (event.target.closest?.("[data-profile-cancel]")) { view = "hive"; hiveData = null; render(); window.scrollTo({ top: 0 }); }
 });
 
 // ---- Profile pictures ----
