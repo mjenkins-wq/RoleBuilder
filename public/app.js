@@ -53,7 +53,7 @@ function brandBar() {
   const sec = full ? currentSection() : "";
   const navItem = (key, label, locked) => `<button type="button" class="navlink ${sec === key ? "active" : ""}" data-section="${key}">${label}${locked ? " 🔒" : ""}</button>`;
   const corp = !!features.corporate;
-  const nav = full ? `<nav class="mainnav" aria-label="Hive sections">${navItem("mine", "My Hive")}${navItem("community", "Community")}${navItem("jobs", "Job boards")}${navItem("flight", "Flight Path")}${corp || myTeams.length ? navItem("team", "My Team", !features.team && !myTeams.length) : ""}${corp ? navItem("strategy", "Strategy", !features.strategy) + navItem("recruit", "Recruit", !features.recruit) : ""}</nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(myFirstName() || profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections">${navItem("mine", "My Hive")}${navItem("community", "Community")}${navItem("jobs", "Role Map")}${navItem("flight", "Flight Path")}${corp || myTeams.length ? navItem("team", "My Team", !features.team && !myTeams.length) : ""}${corp ? navItem("strategy", "Strategy", !features.strategy) + navItem("recruit", "Recruit", !features.recruit) : ""}</nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(myFirstName() || profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
   return `<div class="brandbar"><a class="brand" href="/hive" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
 }
 function hubTabs() {
@@ -65,10 +65,10 @@ function header() {
   const options = state.boards.filter(inWorkspace).map(x => `<option value="${esc(x.id)}" ${x.id === b?.id ? "selected" : ""}>${esc(x.role || "Untitled role")}</option>`).join("");
   const renameForm = b && renameBoardOpen ? `<form class="detail inline-form" id="renameBoardForm"><label class="label rename-label" for="renamedBoardName">New board name</label><input class="text" id="renamedBoardName" name="role" required maxlength="160" value="${esc(b.role)}"><button class="btn primary" type="submit">Save name</button><button class="btn" type="button" data-cancel-rename>Cancel</button></form>` : "";
   const deletePrompt = b && deleteBoardConfirmOpen ? `<div class="detail inline-form board-delete-confirm" role="alert"><span class="delete-warning">Delete <b>${esc(b.role)}</b>? This permanently removes its framework, scores, and reflections.</span><button class="btn danger" type="button" data-confirm-delete-board>Delete permanently</button><button class="btn" type="button" data-cancel-delete-board>Cancel</button></div>` : "";
-  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div></header>${state.boards.some(x => x.assignedTeam) ? `<div class="workspace-switch" role="group" aria-label="Personal or team boards"><button type="button" class="${workspaceOf() === "personal" ? "active" : ""}" data-workspace="personal">Personal</button><button type="button" class="${workspaceOf() === "team" ? "active" : ""}" data-workspace="team">Team assessments</button></div>` : ""}<div class="selector"><label class="label" for="boardSearch">${workspaceOf() === "team" ? "TEAM BOARDS" : "MY BOARDS"}</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role board">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename board</button><button class="btn danger" type="button" data-delete-board>Delete board</button>` : ""}<button class="btn primary" type="button" data-new-role-toggle>＋ New role board</button><span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
+  return `<header class="top"><div><div class="eyebrow">Understand the role. Assess yourself. Grow.</div><h1 class="title">Build the picture of your role</h1><p class="sub">Map what the job involves, rate yourself honestly, and borrow what others have built. Your boards and reflections are private to your sign-in.</p></div></header>${state.boards.some(x => x.assignedTeam) ? `<div class="workspace-switch" role="group" aria-label="Personal or team boards"><button type="button" class="${workspaceOf() === "personal" ? "active" : ""}" data-workspace="personal">Personal</button><button type="button" class="${workspaceOf() === "team" ? "active" : ""}" data-workspace="team">Team assessments</button></div>` : ""}<div class="selector"><label class="label" for="boardSearch">${workspaceOf() === "team" ? "TEAM ROLE MAPS" : "MY ROLE MAPS"}</label><input class="text search" id="boardSearch" type="search" placeholder="Search saved roles" value="${esc(searchTerm)}"><select class="select" id="boardSelect" aria-label="Choose a role map">${options}</select>${b ? `<button class="btn" type="button" data-rename-toggle>Rename map</button><button class="btn danger" type="button" data-delete-board>Delete map</button>` : ""}<button class="btn primary" type="button" data-new-role-toggle>＋ New role map</button><span id="saveStatus" class="status"></span></div>${renameForm}${deletePrompt}${newFormOpen ? newRoleForm() + `<div id="similarBoards" class="similar" aria-live="polite"></div>` : ""}`;
 }
 function newRoleHeader() {
-  return `<header class="top"><div><div class="eyebrow">New role board</div><h1 class="title">Create a role board</h1><p class="sub">Name the role and Hive will map its areas of focus. You can edit everything afterwards.</p></div><div class="toolbar"><button class="btn" type="button" data-cancel-new>← Back to my boards</button></div></header>`;
+  return `<header class="top"><div><div class="eyebrow">New role map</div><h1 class="title">Create a role map</h1><p class="sub">Name the role and Hive will map its areas of focus. You can edit everything afterwards.</p></div><div class="toolbar"><button class="btn" type="button" data-cancel-new>← Back to my boards</button></div></header>`;
 }
 function newRoleForm() {
   const templates = state.boards.filter(b => !b.assignedTeam).map(b => `<option value="${esc(b.id)}">Copy ${esc(b.role)}</option>`).join("");
@@ -125,7 +125,7 @@ window.addEventListener("resize", () => {
   }, 200);
 });
 function overview(b) {
-  if (!b) return `<div class="empty">No role board yet. Choose <b>New role board</b> to create one.</div>`;
+  if (!b) return `<div class="empty">No role map yet. Choose <b>New role map</b> to create one.</div>`;
   if (screen === "detail") return detail(b);
   return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div>${boardTools(b)}</div>${b.basedOn ? `<p class="gen-note">Adapted from ${esc(b.basedOn.role)} by ${esc(b.basedOn.author)}</p>` : ""}${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${shareOpen ? shareForm(b) : ""}${honeycombMarkup(b)}</section>`;
 }
@@ -142,7 +142,7 @@ function tableView(b) {
   return `<div class="section-head"><p class="hint">Traditional table view of the same framework.</p><div class="actions"><button class="btn" data-export="table">⇩ Export / print</button></div></div><div class="table-wrap"><table class="matrix"><thead><tr>${b.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map(g => `<td>${g.activities.map(a => `<div class="cell">${esc(a.title)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>`;
 }
 function assessmentView(b) {
-  if (!b) return `<div class="empty">Choose or create a role board to begin your assessment.</div>`;
+  if (!b) return `<div class="empty">Choose or create a role map to begin your assessment.</div>`;
   skAutoLink(b);
   const sections = [
     ...(b.groups || []).map(group => ({ id: group.id, title: group.title, items: group.activities.map(item => ({ ...item, groupTitle: group.title })) })),
@@ -207,7 +207,7 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /assessment/<step>    Self-assessment, 1-based step
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
-// ?board=<id> records which role board is open.
+// ?board=<id> records which role map is open.
 const VIEWS = ["hive", "feedback", "give", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "recruit", "company", "profile", "admin"];
 var FP_NAME_T = "Flight Path";
 const TITLES = { hive: "My Hive", feedback: "Feedback", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
@@ -1048,7 +1048,7 @@ function skAutoLink(b) {
   if (n) save().then(() => { render(); showToast(`${n} of your top skills now match the skills table. Your scores and notes were kept.`); });
 }
 function skillsView(b) {
-  if (!b) return `<div class="empty">Choose or create a role board first.</div>`;
+  if (!b) return `<div class="empty">Choose or create a role map first.</div>`;
   if (pdBoardId !== b.id && !pdLoading) pdLoad(b.id);
   skAutoLink(b);
   const items = b.skills?.items || [];
@@ -1550,7 +1550,7 @@ const timeAgo = iso => {
   return new Date(iso).toLocaleDateString();
 };
 const HUB_COPY = {
-  community: ["Community", "Learn from people in similar roles", "Browse role boards shared by colleagues, join a Hive Group, and swap ideas with others who do the same job."]
+  community: ["Community", "Learn from people in similar roles", "Browse role maps shared by colleagues, join a Hive Group, and swap ideas with others who do the same job."]
 };
 function hubHeader() {
   const [eyebrow, title, sub] = HUB_COPY[currentSection()] || HUB_COPY.community;
@@ -1753,14 +1753,14 @@ async function openTeam(id, tab) {
   } catch (error) { showToast(error.message); teamOpen = null; }
 }
 function teamHeader() {
-  return `<header class="top hub-top"><div><div class="eyebrow">My Team</div><h1 class="title">Build and understand your team</h1><p class="sub">Create a team, give each person a role board, and see where the team is strong and where it has gaps. People share scores only, never their notes.</p></div></header>`;
+  return `<header class="top hub-top"><div><div class="eyebrow">My Team</div><h1 class="title">Build and understand your team</h1><p class="sub">Create a team, give each person a role map, and see where the team is strong and where it has gaps. People share scores only, never their notes.</p></div></header>`;
 }
 function lockedPage(name, text) {
   return `<section class="detail locked"><h2>🔒 ${esc(name)} isn’t enabled for your account</h2><p>${esc(text)}</p><p class="hint">It’s an optional extra, licensed per person. Ask your Hive administrator to switch it on for your email address.</p></section>`;
 }
 function teamView() {
   const mine = memberBoardsPanel();
-  if (!features.team) return mine + lockedPage("My Team", "My Team lets a manager set up a team, assign role boards to each person, and compare everyone’s self-assessments in one view.");
+  if (!features.team) return mine + lockedPage("My Team", "My Team lets a manager set up a team, assign role maps to each person, and compare everyone’s self-assessments in one view.");
   if (!teamsData) return `<div class="empty">Loading your teams…</div>`;
   if (!teamOpen) {
     const cards = teamsData.map(t => `<article class="group-card"><h3>${esc(t.name)}</h3><p class="hint">👥 ${plural(t.members, "person").replace("persons", "people")} · 🧩 ${plural(t.boards, "board")}</p><div class="actions"><button type="button" class="btn primary" data-team-open="${esc(t.id)}">Open team</button></div></article>`).join("");
@@ -1803,7 +1803,7 @@ function teamBoardsPanel(t) {
     const assigned = t.members.filter(m => m.templateId === x.id).length;
     return `<article class="group-card"><div class="eyebrow">Team board</div><h3>${esc(x.role)}</h3><p class="hint">${x.groups.length} headers · ${tplTotal(x)} focus areas${x.skills ? " (incl. top skills)" : ""} · ${plural(assigned, "person").replace("persons", "people")} assigned</p><div class="actions"><button type="button" class="btn danger" data-tboard-remove="${esc(x.id)}">Remove</button></div></article>`;
   }).join("");
-  return `<p class="hint">A team board is a copy of one of your role boards. Everyone assigned to it gets the same headers and focus areas, so scores can be compared. Build or generate the board in My Hive first, then add it here.</p><form class="detail inline-form" id="teamBoardForm"><label class="label" for="teamBoardPick">Add one of my boards</label><select class="text" id="teamBoardPick" name="boardId">${mine.map(b => `<option value="${esc(b.id)}">${esc(b.role || "Untitled")}</option>`).join("")}</select><button class="btn primary" type="submit" ${mine.length ? "" : "disabled"}>Add to team</button></form>${list ? `<div class="group-grid">${list}</div>` : `<div class="empty">No team boards yet.</div>`}`;
+  return `<p class="hint">A team board is a copy of one of your role maps. Everyone assigned to it gets the same headers and focus areas, so scores can be compared. Build or generate the board in My Hive first, then add it here.</p><form class="detail inline-form" id="teamBoardForm"><label class="label" for="teamBoardPick">Add one of my boards</label><select class="text" id="teamBoardPick" name="boardId">${mine.map(b => `<option value="${esc(b.id)}">${esc(b.role || "Untitled")}</option>`).join("")}</select><button class="btn primary" type="submit" ${mine.length ? "" : "disabled"}>Add to team</button></form>${list ? `<div class="group-grid">${list}</div>` : `<div class="empty">No team boards yet.</div>`}`;
 }
 function teamStats(t, tplId) {
   const tpl = t.templates.find(x => x.id === tplId);
@@ -2035,7 +2035,7 @@ document.addEventListener("click", async event => {
     const want = ws.dataset.workspace;
     if (want === workspaceOf()) return;
     const target = state.boards.find(x => (want === "team") === !!x.assignedTeam);
-    if (!target) { showToast(want === "personal" ? "You don't have a personal board yet. Use “New role board” to create one." : "No team board yet."); return; }
+    if (!target) { showToast(want === "personal" ? "You don't have a personal board yet. Use “New role map” to create one." : "No team board yet."); return; }
     state.selectedBoardId = target.id; screen = "overview"; assessmentStepIndex = 0; importPanel = null; newFormOpen = false;
     try { await save(); } catch { /* the switch still works for this session */ }
     view = ["framework", "table", "skills", "assessment", "review"].includes(view) ? view : "framework"; render(); return;
@@ -2085,9 +2085,9 @@ document.addEventListener("click", async event => {
 });
 
 
-// ---- Recruit: a guided wizard that turns a job board into an interview plan ----
+// ---- Recruit: a guided wizard that turns a role map into an interview plan ----
 var rPlans = null, rPlan = null, rStep = 1, rSaved = false, rBusy = {}, rShared = null, rReadOnly = false;
-const R_STEPS = [["Role", "Choose the job board"], ["Process", "Interviews and timing"], ["Team", "Who interviews"], ["Coverage", "Who assesses what"], ["Questions", "Plan each interview"], ["Review", "Team and briefing"]];
+const R_STEPS = [["Role", "Choose the role map"], ["Process", "Interviews and timing"], ["Team", "Who interviews"], ["Coverage", "Who assesses what"], ["Questions", "Plan each interview"], ["Review", "Team and briefing"]];
 const R_FORMATS = ["Phone screen", "Video call", "On-site", "Panel", "Presentation or case", "Technical exercise"];
 const R_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120];
 const R_SKILLS = "__skills";
@@ -2291,7 +2291,7 @@ async function saveRPlan(quiet) {
   if (!quiet) showToast("Interview plan saved.");
 }
 function recruitHeader() {
-  return `<header class="top hub-top"><div><div class="eyebrow">Recruit</div><h1 class="title">Plan a structured interview process</h1><p class="sub">Turn a job board into an interview framework: the stages, who assesses what, key questions and scorecards, and a briefing pack for your hiring team.</p></div></header>`;
+  return `<header class="top hub-top"><div><div class="eyebrow">Recruit</div><h1 class="title">Plan a structured interview process</h1><p class="sub">Turn a role map into an interview framework: the stages, who assesses what, key questions and scorecards, and a briefing pack for your hiring team.</p></div></header>`;
 }
 function rSharedCards() {
   if (!rShared?.length) return "";
@@ -2307,11 +2307,11 @@ function rSharedView() {
 }
 function recruitView() {
   if (rPlan && rReadOnly) return rSharedView();
-  if (!features.recruit) return rSharedCards() + lockedPage("Recruit", "Recruit turns a job board into a guided interview process: stages, timings, competency coverage, questions, scorecards and a hiring team briefing.");
+  if (!features.recruit) return rSharedCards() + lockedPage("Recruit", "Recruit turns a role map into a guided interview process: stages, timings, competency coverage, questions, scorecards and a hiring team briefing.");
   if (!rPlan) {
     if (!rPlans) return `<div class="empty">Loading your interview plans…</div>`;
     const cards = rPlans.map(p => `<article class="group-card"><div class="eyebrow">${esc(p.role || "Interview plan")}</div><h3>${esc(p.name)}</h3><p class="hint">${plural(p.interviews, "interview")} · ${p.minutes} min in total · ${plural(p.questions, "question")}${p.team ? ` · ${plural(p.team, "team member")}` : ""}<br>Updated ${esc(timeAgo(p.updatedAt))}</p><div class="actions"><button type="button" class="btn primary" data-r-open="${esc(p.id)}">Open</button><button type="button" class="btn danger" data-r-delete="${esc(p.id)}">Delete</button></div></article>`).join("");
-    return `<section><div class="section-head"><div><h2>Your interview plans</h2></div><div class="actions"><button type="button" class="btn primary" data-r-new>＋ New interview plan</button></div></div>${cards ? `<div class="group-grid">${cards}</div>` : `<div class="empty">No interview plans yet. Start one from a job board you have built in My Hive.</div>`}</section>${rSharedCards()}`;
+    return `<section><div class="section-head"><div><h2>Your interview plans</h2></div><div class="actions"><button type="button" class="btn primary" data-r-new>＋ New interview plan</button></div></div>${cards ? `<div class="group-grid">${cards}</div>` : `<div class="empty">No interview plans yet. Start one from a role map you have built in My Hive.</div>`}</section>${rSharedCards()}`;
   }
   const max = rMaxStep();
   const steps = R_STEPS.map(([name, sub], i) => `<button type="button" class="wstep ${rStep === i + 1 ? "active" : ""} ${i + 1 < rStep ? "done" : ""}" data-r-step="${i + 1}" ${i + 1 > max ? "disabled" : ""}><span class="wnum">${i + 1}</span><span><b>${name}</b><small>${sub}</small></span></button>`).join("");
@@ -2323,7 +2323,7 @@ function rStep1() {
   const boards = state.boards;
   const options = boards.map(b => `<option value="${esc(b.id)}" ${b.id === rPlan.boardId ? "selected" : ""}>${esc(b.role || "Untitled")}${b.assignedTeam ? " (team board)" : ""}</option>`).join("");
   const picked = rPlan.headers.length ? `<p class="hint">The role as mapped on your board. Hive interviews against each of these areas${rPlan.skills.length ? ` and your ${rPlan.skills.length} top skills` : ""}.</p>${rHex()}` : "";
-  return `<div class="detail"><h3>Which role are you hiring for?</h3><p class="hint">Hive uses the board's headers, focus areas and top skills as the competencies to interview against. Build or generate the board in My Hive first, then pick it here.</p>${boards.length ? `<div class="rfield"><label class="label" for="rBoard">Job board</label><select class="text" id="rBoard" data-r-board><option value="">— Choose a board —</option>${options}</select></div>` : `<div class="empty">You don't have any boards yet. Create one in My Hive first.</div>`}${picked}</div><div class="detail"><h3>About this plan</h3><div class="rfield"><label class="label" for="rName">Name this plan</label><input class="text" id="rName" data-r-field="name" maxlength="100" value="${esc(rPlan.name)}" placeholder="e.g. Senior Partner Manager, Q3 hire"></div><div class="rfield"><label class="label" for="rContext">Anything else that matters? (optional)</label><textarea class="text" id="rContext" data-r-field="context" rows="4" maxlength="3000" placeholder="Level, location, team context, must-haves, what the last hire lacked…">${esc(rPlan.context)}</textarea></div></div>`;
+  return `<div class="detail"><h3>Which role are you hiring for?</h3><p class="hint">Hive uses the board's headers, focus areas and top skills as the competencies to interview against. Build or generate the board in My Hive first, then pick it here.</p>${boards.length ? `<div class="rfield"><label class="label" for="rBoard">Role map</label><select class="text" id="rBoard" data-r-board><option value="">— Choose a board —</option>${options}</select></div>` : `<div class="empty">You don't have any boards yet. Create one in My Hive first.</div>`}${picked}</div><div class="detail"><h3>About this plan</h3><div class="rfield"><label class="label" for="rName">Name this plan</label><input class="text" id="rName" data-r-field="name" maxlength="100" value="${esc(rPlan.name)}" placeholder="e.g. Senior Partner Manager, Q3 hire"></div><div class="rfield"><label class="label" for="rContext">Anything else that matters? (optional)</label><textarea class="text" id="rContext" data-r-field="context" rows="4" maxlength="3000" placeholder="Level, location, team context, must-haves, what the last hire lacked…">${esc(rPlan.context)}</textarea></div></div>`;
 }
 function rStep2() {
   const n = rPlan.interviews.length;
@@ -2432,7 +2432,7 @@ function rBriefingSection() {
   const cov = `<table class="pr-table"><thead><tr><th>Area</th>${list.map((iv, i) => `<th>${i + 1}</th>`).join("")}</tr></thead><tbody>${grid.map(([id, title]) => `<tr><td>${esc(title)}</td>${list.map(iv => `<td>${iv.focus.includes(id) ? "●" : ""}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   const why = rPlan.drivers.length ? `<p><b>Why ${list.length} interviews:</b> ${rPlan.drivers.map(k => esc((R_DRIVERS.find(d => d[0] === k) || [0, k])[1].toLowerCase())).join("; ")}.${rPlan.driversNote ? " " + esc(rPlan.driversNote) : ""}</p>` : "";
   const team = rPlan.team.length ? `<h3>Interview team</h3><table class="pr-table"><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Interviews</th></tr></thead><tbody>${rPlan.team.map(m => `<tr><td>${esc(m.name || "")}</td><td>${esc(m.role || "")}</td><td>${esc(m.email || "")}</td><td>${esc(rMemberInterviews(m).join(", ") || "Not yet assigned")}</td></tr>`).join("")}</tbody></table>` : "";
-  return `<section class="pr-sec pr-first">${rPrintHead("Hiring team briefing", `${rPlan.role}: briefing for the hiring team`)}${rPlan.briefingWhen ? `<p><b>Briefing call:</b> ${esc(rPlan.briefingWhen)}</p>` : ""}<h2>Briefing call agenda (30 minutes)</h2><table class="pr-table"><thead><tr><th>Time</th><th>Topic</th><th>Cover</th></tr></thead><tbody>${agenda}</tbody></table><h2>About the role</h2><p>${esc(rPlan.context || "Add context in the plan to describe the role, level and team here.")}</p>${rPlan.briefingNotes ? `<p>${esc(rPlan.briefingNotes).replace(/\n/g, "<br>")}</p>` : ""}<h2>The process</h2><p class="pr-sub">${plural(list.length, "interview")} · ${total} minutes (${rHours(total)} hours) of candidate time. Every process starts with a recruiter screen and the later stages are with leadership.</p>${why}<table class="pr-table"><thead><tr><th>#</th><th>Interview</th><th>Interviewer</th><th>Format</th><th>Assesses</th></tr></thead><tbody>${proc}</tbody></table>${team}</section><section class="pr-sec"><h2>What we are looking for</h2><p>These competencies come from the role's job board: the areas of the job, as they would appear on a job description and in a performance review.</p>${comps}${rPlan.skills.length ? `<h4>Top skills</h4><ul>${rPlan.skills.map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}${traits ? `<h3>Beyond experience: personality and motivation</h3><p>Leadership interviews lean on these, so candidates are assessed on fit and motivation as well as results.</p><ul>${traits}</ul>` : ""}<h3>Who assesses what</h3>${cov}</section><section class="pr-sec"><h2>How to interview and score</h2><ul><li>Ask every candidate the same core questions, in the same order.</li><li>Take notes on evidence (what the candidate said or did), not impressions.</li><li>Score each competency on the 1 to 5 scale before discussing with others: 1 Does not meet, 2 Partly meets, 3 Meets, 4 Exceeds, 5 Outstanding.</li><li>Recruiter screen: confirm fit, motivation and logistics. Do not test deep skills.</li><li>Leadership stages: go higher-level. Explore judgement, influence, motivation and values, and do not repeat what earlier interviews covered.</li><li>Do not ask about age, family, health, religion, nationality or other protected characteristics.</li></ul><h3>After each interview</h3><ul><li>Submit your scorecard within 24 hours, before you discuss the candidate.</li><li>Hold the debrief once every scorecard is in. Discuss evidence, then decide.</li><li>Agree who owns the final decision and when the candidate hears back.</li></ul><h3>Notes from the briefing call</h3><div class="pr-lines"><div></div><div></div><div></div><div></div><div></div></div></section>`;
+  return `<section class="pr-sec pr-first">${rPrintHead("Hiring team briefing", `${rPlan.role}: briefing for the hiring team`)}${rPlan.briefingWhen ? `<p><b>Briefing call:</b> ${esc(rPlan.briefingWhen)}</p>` : ""}<h2>Briefing call agenda (30 minutes)</h2><table class="pr-table"><thead><tr><th>Time</th><th>Topic</th><th>Cover</th></tr></thead><tbody>${agenda}</tbody></table><h2>About the role</h2><p>${esc(rPlan.context || "Add context in the plan to describe the role, level and team here.")}</p>${rPlan.briefingNotes ? `<p>${esc(rPlan.briefingNotes).replace(/\n/g, "<br>")}</p>` : ""}<h2>The process</h2><p class="pr-sub">${plural(list.length, "interview")} · ${total} minutes (${rHours(total)} hours) of candidate time. Every process starts with a recruiter screen and the later stages are with leadership.</p>${why}<table class="pr-table"><thead><tr><th>#</th><th>Interview</th><th>Interviewer</th><th>Format</th><th>Assesses</th></tr></thead><tbody>${proc}</tbody></table>${team}</section><section class="pr-sec"><h2>What we are looking for</h2><p>These competencies come from the role's role map: the areas of the job, as they would appear on a job description and in a performance review.</p>${comps}${rPlan.skills.length ? `<h4>Top skills</h4><ul>${rPlan.skills.map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}${traits ? `<h3>Beyond experience: personality and motivation</h3><p>Leadership interviews lean on these, so candidates are assessed on fit and motivation as well as results.</p><ul>${traits}</ul>` : ""}<h3>Who assesses what</h3>${cov}</section><section class="pr-sec"><h2>How to interview and score</h2><ul><li>Ask every candidate the same core questions, in the same order.</li><li>Take notes on evidence (what the candidate said or did), not impressions.</li><li>Score each competency on the 1 to 5 scale before discussing with others: 1 Does not meet, 2 Partly meets, 3 Meets, 4 Exceeds, 5 Outstanding.</li><li>Recruiter screen: confirm fit, motivation and logistics. Do not test deep skills.</li><li>Leadership stages: go higher-level. Explore judgement, influence, motivation and values, and do not repeat what earlier interviews covered.</li><li>Do not ask about age, family, health, religion, nationality or other protected characteristics.</li></ul><h3>After each interview</h3><ul><li>Submit your scorecard within 24 hours, before you discuss the candidate.</li><li>Hold the debrief once every scorecard is in. Discuss evidence, then decide.</li><li>Agree who owns the final decision and when the candidate hears back.</li></ul><h3>Notes from the briefing call</h3><div class="pr-lines"><div></div><div></div><div></div><div></div><div></div></div></section>`;
 }
 function rOverviewSection() {
   const list = rPlan.interviews;
@@ -2509,7 +2509,7 @@ document.addEventListener("click", async event => {
   if (t.closest?.("[data-r-prev]")) { rStep = Math.max(1, rStep - 1); render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-r-save]")) { try { await saveRPlan(false); render(); } catch (error) { showToast(error.message); } return; }
   if (t.closest?.("[data-r-next]")) {
-    if (rStep === 1 && !rPlan.boardId) { showToast("Choose a job board to continue."); return; }
+    if (rStep === 1 && !rPlan.boardId) { showToast("Choose a role map to continue."); return; }
     if (rStep === 1 && !rPlan.name.trim()) rPlan.name = `${rPlan.role} interview plan`;
     if (rStep === 1 && !rPlan.interviews.length) rReplan(4);
     if (rStep === 2 && !rPlan.interviews.length) { showToast("Choose how many interviews there will be."); return; }
@@ -3301,11 +3301,11 @@ var stRec = null, stBoards = [], stLoaded = false, stShared = [], stOpenShared =
 var stStep = "context", stBusy = "", stArmed = "", stTimer = null, stAlts = [];
 var ST_STEPS_UI = [["context", "Context"], ["aspiration", "Aspiration"], ["where", "Where to play"], ["how", "How to win"], ["capabilities", "Capabilities"], ["themes", "Priorities"], ["systems", "Systems"], ["stress", "Stress test"], ["onepage", "One page"]];
 var ST_META = {
-  context: { q: "What is the context for your team?", g: ["Pick the role board that describes your job. Hive uses its headers, strengths and development areas as context for every draft.", "This is a strategy for your team, not the whole company. Say who the team serves and how it contributes to company priorities. Add last year's results so Hive knows your starting point."] },
+  context: { q: "What is the context for your team?", g: ["Pick the role map that describes your job. Hive uses its headers, strengths and development areas as context for every draft.", "This is a strategy for your team, not the whole company. Say who the team serves and how it contributes to company priorities. Add last year's results so Hive knows your starting point."] },
   aspiration: { q: "What does winning look like for your team?", g: ["Describe the difference your team makes to the people it serves: stakeholders, internal customers or the business. It should stretch the team without being a slogan.", "A number is not an aspiration. Metrics come later, under management systems."] },
   where: { q: "Where will your team focus, and what will it say no to?", g: ["A team doesn't pick markets, it picks where to spend scarce time: who it serves first, what it delivers, where it operates, how it delivers and which part of the process it owns.", "Saying no, to requests, stakeholders and work that isn't yours, is where team strategy really lives."] },
   how: { q: "Why will stakeholders choose, back and keep relying on your team?", g: ["Inside a company your alternatives are other teams, outside vendors, tools, doing it themselves, or doing nothing. Your edge is being clearly better, faster or easier to work with, or the only team that can do something.", "Pick one route: stand out for expertise, quality or insight, or win on speed, efficiency and cost to serve. Trying to be both is the 'and trap'."] },
-  capabilities: { q: "What must your team be great at?", g: ["List the few capabilities (up to 7) that make your edge real: skills, ways of working, relationships, tools. They should reinforce each other.", "Link each one to your role board: a strength to build on, or a development gap to close."] },
+  capabilities: { q: "What must your team be great at?", g: ["List the few capabilities (up to 7) that make your edge real: skills, ways of working, relationships, tools. They should reinforce each other.", "Link each one to your role map: a strength to build on, or a development gap to close."] },
   themes: { q: "What are your team's 3 to 5 priorities?", g: ["Each priority is a theme that cuts across the team, not a person's job or a sub-team. They should ladder up to company priorities.", "These become the pillars of the Strategy House and the initiative columns of VSEM."] },
   systems: { q: "What makes the strategy real?", g: ["Describe how you plan and review, where time and budget go, what you recognise and how you communicate.", "Add a few measures with targets and owners so you can tell if you are winning. Last year's baseline helps set realistic targets."] },
   stress: { q: "What would have to be true?", g: ["Work backwards: for this strategy to succeed, what must be true about demand from stakeholders, the alternatives to your team, your capabilities and your budget?", "Mark each as OK, weak or unknown. Unknowns are the things to test first."] },
@@ -3384,7 +3384,7 @@ function stRoleCtx() {
 }
 function stRoleBox() {
   const r = stRoleCtx();
-  if (!r) return `<p class="hint">No role board selected. Hive will use what you write here instead.</p>`;
+  if (!r) return `<p class="hint">No role map selected. Hive will use what you write here instead.</p>`;
   const chips = (label, list) => list.length ? `<p class="hint"><b>${label}:</b> ${list.map(esc).join(" · ")}</p>` : "";
   return `<div class="st-role"><b>${esc(r.role)}</b><p class="hint">${plural(r.headers, "header")}, ${plural(r.areas, "focus area")}, ${r.assessed} assessed.</p>${chips("Strengths", r.strengths)}${chips("Development areas", r.gaps)}${chips("Top skills", r.skills)}</div>`;
 }
@@ -3413,7 +3413,7 @@ function stLocalChallenges(k) {
   if (k === "where" && stHasData("where") && !s.where.wontPlay) out.push("You haven't said where you will NOT play. Without a no, it isn't a choice.");
   if (k === "how" && s.how.proposition && /cheap|lowest cost|low cost/i.test(s.how.proposition) && /premium|best[- ]in[- ]class|superior/i.test(s.how.proposition)) out.push("Cheapest and premium in the same breath is the 'and trap'. Which one is it?");
   if (k === "capabilities" && s.capabilities.length > 5) out.push("More than 5 capabilities rarely stay focused. Which would you drop?");
-  if (k === "capabilities" && s.capabilities.some(c => !c.link) && stBoard()) out.push("Some capabilities aren't linked to your role board. Is that a strength to build on or a gap to close?");
+  if (k === "capabilities" && s.capabilities.some(c => !c.link) && stBoard()) out.push("Some capabilities aren't linked to your role map. Is that a strength to build on or a gap to close?");
   if (k === "themes" && s.themes.length && (s.themes.length < 3 || s.themes.length > 5)) out.push("Aim for 3 to 5 priorities.");
   if (k === "systems" && stHasData("systems") && !s.systems.measures.length) out.push("How will you know you're winning? Add at least one measure.");
   if (k === "stress" && s.stress.some(x => x.status !== "ok")) out.push("Pick the weakest or unknown item and decide the cheapest way to test it.");
@@ -3426,7 +3426,7 @@ function stChallengeBox(k) {
 }
 function stDraftBar(k) {
   const busy = stBusy === k, armed = stArmed === k;
-  return `<div class="actions st-draft"><button type="button" class="btn primary" data-st-draft="${k}" ${stBusy ? "disabled" : ""}>${busy ? "Drafting…" : armed ? "Replace what I've written?" : "✨ Draft with Hive"}</button><span class="hint">${armed ? "Click again to replace this step with a new draft." : "Hive drafts from your role board and company values. You edit."}</span></div>${stHasData(k) ? fbBox("st:" + k, "✨ Update this step", "e.g. Make this more specific to our customers, shorter, with less jargon") : ""}`;
+  return `<div class="actions st-draft"><button type="button" class="btn primary" data-st-draft="${k}" ${stBusy ? "disabled" : ""}>${busy ? "Drafting…" : armed ? "Replace what I've written?" : "✨ Draft with Hive"}</button><span class="hint">${armed ? "Click again to replace this step with a new draft." : "Hive drafts from your role map and company values. You edit."}</span></div>${stHasData(k) ? fbBox("st:" + k, "✨ Update this step", "e.g. Make this more specific to our customers, shorter, with less jargon") : ""}`;
 }
 
 // ----- steps -----
@@ -3456,7 +3456,7 @@ function stContextStep() {
   const metrics = bl.metrics.length ? `<div class="st-chips">${bl.metrics.map((m, i) => `<span class="st-chip"><b>${esc(m.name)}</b> ${esc(m.value)}${m.trend ? ` <small>${esc(m.trend)}</small>` : ""}<button type="button" data-st-del="baseline.metrics.${i}" aria-label="Remove">✕</button></span>`).join("")}</div>` : "";
   const baseline = `<div class="detail"><h3>Where you are today (baseline)</h3><p class="hint">Summarise last year in your own words, or upload or paste a full-year dashboard and let Hive summarise it. Hive uses this to keep drafts and targets realistic.</p>${stTa("baseline.summary", "Baseline summary", 5, "What went well, what fell short, the numbers that matter")}${metrics}<div class="rfield"><label class="label">Upload last year's dashboard</label><input type="file" data-st-file="1" accept=".pptx,.pdf,.xlsx,.xls,.docx,.ods,.csv,.tsv,.txt,.md,.json,.png,.jpg,.jpeg,.webp">${stBaseFile ? `<p class="hint">Ready: ${esc(stBaseFile.name)} (${(stBaseFile.size / 1048576).toFixed(1)} MB). Choose “Summarise with Hive”.</p>` : bl.fileName ? `<p class="hint">Last file: ${esc(bl.fileName)}</p>` : ""}<p class="hint">Works with PowerPoint (.pptx), PDF, Excel, Word, CSV, text and images, up to 9 MB. For Google Slides use File, Download, then PowerPoint or PDF. Hive reads the text, tables and chart values. Pictures of charts are only described roughly, so check any numbers that come from them.</p></div><div class="rfield"><label class="label">Or paste numbers or a table</label><textarea class="text st-ta" id="stBaseText" rows="4" placeholder="Paste numbers or a table here">${esc(stBaseText)}</textarea></div><div class="actions"><button type="button" class="btn primary" data-st-baseline="1" ${stBusy ? "disabled" : ""}>${stBusy === "baseline" ? "Reading…" : "✨ Summarise with Hive"}</button><span class="hint">The raw data isn't stored, only the summary.</span></div></div>`;
   return `${stIntro("context")}
-<div class="rfield"><label class="label">Role board</label><select class="select" data-st="boardId"><option value="">No role board</option>${boards.map(b => `<option value="${esc(b.id)}" ${b.id === stRec.boardId ? "selected" : ""}>${esc(b.role)}</option>`).join("")}</select></div>${stRoleBox()}
+<div class="rfield"><label class="label">Role map</label><select class="select" data-st="boardId"><option value="">No role map</option>${boards.map(b => `<option value="${esc(b.id)}" ${b.id === stRec.boardId ? "selected" : ""}>${esc(b.role)}</option>`).join("")}</select></div>${stRoleBox()}
 ${stIn("unit", "Team or unit", "e.g. Partner Solutions, EMEA")}${stIn("period", "Period", "e.g. FY27")}
 ${stTa("serves", "Who does your team serve?", 3, "The stakeholders and internal customers who depend on you")}
 ${stTa("ladder", "How does the team contribute to company priorities?", 3, "The part of the company's goals your team is responsible for")}
@@ -3480,8 +3480,8 @@ function stHowStep() {
 }
 function stCapabilitiesStep() {
   const r = stRoleCtx();
-  const hint = r && (r.strengths.length || r.gaps.length) ? `<p class="hint">From your role board. Strengths: ${r.strengths.map(esc).join(", ") || "none yet"}. Gaps: ${r.gaps.map(esc).join(", ") || "none yet"}.</p>` : "";
-  const rows = stRec.capabilities.map((c, i) => `<div class="st-row"><div class="st-row-head"><b>Capability ${i + 1}</b><button type="button" class="btn danger" data-st-del="capabilities.${i}">Remove</button></div>${stIn(`capabilities.${i}.name`, "Name", "e.g. Stakeholder trust")}${stTa(`capabilities.${i}.why`, "Why it makes our edge real", 2, "")}${stIn(`capabilities.${i}.link`, "Where it shows up in your role board", "A header, skill or gap")}</div>`).join("");
+  const hint = r && (r.strengths.length || r.gaps.length) ? `<p class="hint">From your role map. Strengths: ${r.strengths.map(esc).join(", ") || "none yet"}. Gaps: ${r.gaps.map(esc).join(", ") || "none yet"}.</p>` : "";
+  const rows = stRec.capabilities.map((c, i) => `<div class="st-row"><div class="st-row-head"><b>Capability ${i + 1}</b><button type="button" class="btn danger" data-st-del="capabilities.${i}">Remove</button></div>${stIn(`capabilities.${i}.name`, "Name", "e.g. Stakeholder trust")}${stTa(`capabilities.${i}.why`, "Why it makes our edge real", 2, "")}${stIn(`capabilities.${i}.link`, "Where it shows up in your role map", "A header, skill or gap")}</div>`).join("");
   return `${stIntro("capabilities")}${stDraftBar("capabilities")}${hint}${rows}${stRec.capabilities.length < 7 ? `<div class="actions"><button type="button" class="btn" data-st-add="capabilities">+ Add a capability</button></div>` : ""}${stChallengeBox("capabilities")}${stNav("capabilities")}`;
 }
 function stThemesStep() {
@@ -4209,14 +4209,14 @@ function hiveView() {
   const fpRows = d.flight.recent.map(x => `<button type="button" class="hive-row" data-hive-fp="${esc(x.id)}"><b>${esc(x.title)}</b><small>${esc(x.category || "")} · ${esc(timeAgo(x.updatedAt))}</small></button>`).join("");
   const todo = d.feedback.toGive.length ? `<section class="detail hive-todo"><h2>Feedback people have asked you for</h2><p class="hint">Takes about ten minutes. Your name and relationship are shown with what you write.</p>${d.feedback.toGive.map(t => `<div class="hive-todo-row"><span><b>${esc(t.ownerName)}</b> · ${esc(t.role)}<small> asked by ${esc(t.requesterName)} ${esc(timeAgo(t.createdAt))}</small></span><button type="button" class="btn primary small" data-give-open="${esc(t.id)}">Give feedback</button></div>`).join("")}</section>` : "";
   const cards = [
-    hiveCard("🧩", "Job boards", plural(boards.length, "board"), rows || `<p class="hint">Map what a job really involves, then score yourself honestly against it.</p>`, `<button type="button" class="btn primary" data-section="jobs">${boards.length ? "Open job boards" : "Start your first board"}</button>${boards.length ? `<button type="button" class="btn" data-hive-new>＋ New</button>` : ""}`),
-    hiveCard("💬", "Feedback", `${plural(d.feedback.received, "reply", "replies")} received${d.feedback.waiting ? ` · ${d.feedback.waiting} waiting` : ""}`, `<p class="hint">Ask people who see you work how you are doing in a role, then turn their replies into one report for a proper review.</p>`, boards.length ? `<button type="button" class="btn primary" data-section="feedback">Open feedback</button>` : `<span class="hint">Create a job board first.</span>`),
+    hiveCard("🧩", "Role Map", plural(boards.length, "map"), rows || `<p class="hint">Map what a job really involves, then score yourself honestly against it.</p>`, `<button type="button" class="btn primary" data-section="jobs">${boards.length ? "Open Role Maps" : "Start your first Role Map"}</button>${boards.length ? `<button type="button" class="btn" data-hive-new>＋ New</button>` : ""}`),
+    hiveCard("💬", "Feedback", `${plural(d.feedback.received, "reply", "replies")} received${d.feedback.waiting ? ` · ${d.feedback.waiting} waiting` : ""}`, `<p class="hint">Ask people who see you work how you are doing in a role, then turn their replies into one report for a proper review.</p>`, boards.length ? `<button type="button" class="btn primary" data-section="feedback">Open feedback</button>` : `<span class="hint">Create a role map first.</span>`),
     hiveCard("🐝", FP_NAME, plural(d.flight.count, "board"), fpRows || `<p class="hint">Map any process, from taking out the bins to launching a product, and see the whole journey on one page.</p>`, `<button type="button" class="btn primary" data-section="flight">${d.flight.count ? "Open " + FP_NAME : "Map your first process"}</button>${d.flight.count ? `<button type="button" class="btn" data-hive-fp="">＋ New</button>` : ""}`)
   ];
-  if (corp || myTeams.length) cards.push(hiveCard("👥", "My Team", features.team ? plural(d.teams, "team") + (myTeams.length ? ` · member of ${myTeams.length}` : "") : myTeams.length ? `member of ${myTeams.length}` : "🔒 Not enabled", `<p class="hint">${features.team ? "Set up a team, assign role boards and run review cycles." : myTeams.length ? "Your team assessments and reviews are here." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.team || myTeams.length ? "primary" : ""}" data-section="team">Open My Team</button>`));
+  if (corp || myTeams.length) cards.push(hiveCard("👥", "My Team", features.team ? plural(d.teams, "team") + (myTeams.length ? ` · member of ${myTeams.length}` : "") : myTeams.length ? `member of ${myTeams.length}` : "🔒 Not enabled", `<p class="hint">${features.team ? "Set up a team, assign role maps and run review cycles." : myTeams.length ? "Your team assessments and reviews are here." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.team || myTeams.length ? "primary" : ""}" data-section="team">Open My Team</button>`));
   if (corp) {
     cards.push(hiveCard("🧭", "Strategy", features.strategy ? (d.strategy ? "In progress · updated " + esc(timeAgo(d.strategy.updatedAt)) : "Not started") : "🔒 Not enabled", `<p class="hint">${features.strategy ? (d.strategy ? esc(d.strategy.unit || "Your team strategy") : "Build a one-page team strategy with Playing to Win.") : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.strategy ? "primary" : ""}" data-section="strategy">${d.strategy ? "Continue strategy" : "Open Strategy"}</button>`));
-    cards.push(hiveCard("🎯", "Recruit", features.recruit ? plural(d.recruit, "interview plan") : "🔒 Not enabled", `<p class="hint">${features.recruit ? "Design the whole interview process from a job board." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.recruit ? "primary" : ""}" data-section="recruit">Open Recruit</button>`));
+    cards.push(hiveCard("🎯", "Recruit", features.recruit ? plural(d.recruit, "interview plan") : "🔒 Not enabled", `<p class="hint">${features.recruit ? "Design the whole interview process from a role map." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.recruit ? "primary" : ""}" data-section="recruit">Open Recruit</button>`));
   }
   return `${todo}<div class="hive-grid">${cards.join("")}</div>`;
 }
