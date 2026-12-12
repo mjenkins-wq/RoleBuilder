@@ -674,3 +674,8 @@ button.fb-pt:hover{opacity:1}
 .inv-results{list-style:none;padding:0;margin:12px 0}
 .inv-results li{padding:6px 10px;border-radius:8px;margin-bottom:4px;background:var(--peach)}
 .inv-results li.bad{background:#fdecea}
+
+.hive-invite{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:18px}
+.hive-invite h2{margin:0 0 4px}
+.hive-invite .hint{margin:0}
+.inv{margin-top:0}
