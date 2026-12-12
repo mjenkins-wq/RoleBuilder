@@ -28,6 +28,7 @@
   .pr-wide{page:wide}
   .pr-head{margin-bottom:12px;border-bottom:3px solid var(--orange);padding-bottom:8px}
   .pr-head h1{margin:2px 0;font-size:26px}.pr-head p{margin:0;color:#666}
+  .pr-for{margin:2px 0 4px!important;font-size:15px;color:#32170f!important}
   .pr-eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#c25b00;font-weight:700}
   #printRoot h2{font-size:20px;margin:0 0 2px}#printRoot h3{font-size:14px;margin:14px 0 6px}
   .pr-sub{margin:0 0 12px;color:#666}
