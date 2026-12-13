@@ -1,8 +1,65 @@
 const root = document.querySelector("#app");
 const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const makeId = () => crypto.randomUUID();
-const apiRaw = async (path, options = {}) => {
-  const response = await fetch(path, { credentials: "same-origin", ...options, headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) } });
+// ---- Session expiry: when Cloudflare Access signs the user out, ask them to sign in again and carry on ----
+var sessionGate = null;
+function sessionLost() {
+  if (sessionGate) return sessionGate.promise;
+  let resolve;
+  const promise = new Promise(r => { resolve = r; });
+  const gate = { promise, timer: 0, el: null };
+  sessionGate = gate;
+  const finish = () => {
+    clearTimeout(gate.timer);
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("focus", probe);
+    gate.el?.remove();
+    sessionGate = null;
+    resolve();
+    try { showToast("Welcome back. You are signed in again."); } catch { /* page not ready */ }
+  };
+  const probe = async () => {
+    clearTimeout(gate.timer);
+    if (sessionGate !== gate) return;
+    try {
+      const res = await fetch("/api/profile/check?username=hive", { credentials: "same-origin", redirect: "manual", cache: "no-store" });
+      if (res.ok) { finish(); return; }
+    } catch { /* still signed out */ }
+    gate.timer = setTimeout(probe, 4000);
+  };
+  const onVisible = () => { if (document.visibilityState === "visible") probe(); };
+  const el = document.createElement("div");
+  el.className = "session-overlay";
+  el.setAttribute("role", "alertdialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-labelledby", "sessionTitle");
+  el.innerHTML = `<div class="session-box"><div class="eyebrow">Hive</div><h2 id="sessionTitle">Your session has expired</h2><p>For your security you are signed out after a while. Sign in again to carry on. Anything you were doing on this page is kept, and what did not save will be sent once you are back in.</p><div class="actions"><button type="button" class="btn primary" data-session-signin>Sign in again</button><button type="button" class="btn" data-session-reload>Reload page</button></div><p class="hint">Sign in in the tab that opens, then come back here. This page carries on by itself. If it does not, use Reload page.</p></div>`;
+  el.addEventListener("click", event => {
+    if (event.target.closest("[data-session-signin]")) window.open("/hive?renewed=1", "_blank");
+    else if (event.target.closest("[data-session-reload]")) location.reload();
+  });
+  document.body.append(el);
+  gate.el = el;
+  el.querySelector("[data-session-signin]")?.focus();
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("focus", probe);
+  gate.timer = setTimeout(probe, 4000);
+  return promise;
+}
+const apiRaw = async (path, options = {}, tries = 0) => {
+  let response;
+  try {
+    response = await fetch(path, { credentials: "same-origin", redirect: "manual", ...options, headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) } });
+  } catch (error) {
+    if (navigator.onLine === false) throw new Error("You appear to be offline. Check your connection and try again.");
+    if (tries < 2) { await sessionLost(); return apiRaw(path, options, tries + 1); }
+    throw new Error("Your session has expired. Please reload the page and sign in again.");
+  }
+  const kind = response.headers.get("content-type") || "";
+  if (response.type === "opaqueredirect" || response.status === 401 || (response.status === 403 && !kind.includes("json"))) {
+    if (tries < 2) { await sessionLost(); return apiRaw(path, options, tries + 1); }
+    throw new Error("Your session has expired. Please reload the page and sign in again.");
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
   return data;
@@ -4799,7 +4856,10 @@ function mobileCenter() {
 new MutationObserver(() => { cancelAnimationFrame(mobileTick); mobileTick = requestAnimationFrame(mobileCenter); }).observe(root, { childList: true });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
-try {
+if (new URLSearchParams(location.search).has("renewed")) {
+  root.innerHTML = `<section class="loading-error"><div class="eyebrow">Hive</div><h1>You are signed in again</h1><p>You can close this tab and go back to the Hive tab you were using. It carries on by itself.</p><p><a class="btn primary" href="/hive">Open Hive here instead</a></p></section>`;
+  try { window.close(); } catch { /* the user can close it */ }
+} else try {
   const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; features = result.features || {}; company = result.company || null; applyTheme(company); assignments = result.assignments || []; myTeams = result.myTeams || []; normalize(); await applyLocation(); render();
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
