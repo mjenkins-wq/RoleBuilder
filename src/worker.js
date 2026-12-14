@@ -3593,6 +3593,14 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     return [profile?.firstNames, profile?.surname].filter(Boolean).join(" ") || profile?.username || fallback;
   }
 
+  // A person's real name as it is on their profile today (first name(s) then surname), never their username.
+  // Requests store the name they were made with, so look again when sending in case the profile has changed since.
+  async #nameFor(subject, fallback) {
+    const p = subject ? await this.getProfile(subject) : null;
+    const full = [p?.firstNames, p?.surname].filter(Boolean).join(" ");
+    return full && p?.surname ? full : fallback;
+  }
+
   async #sendReviewMail(to, replyTo, subjectLine, mail) {
     if (!this.env.EMAIL || !String(this.env.EMAIL_FROM || "").includes("@")) return { sent: false, reason: "Email sending isn't set up yet." };
     try {
@@ -4035,6 +4043,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const first = r.invitee.name ? r.invitee.name.split(" ")[0] : "";
     const greeting = first ? `Hi ${first},` : "Hi,";
     const url = `${origin}/give/${r.id}`;
+    r = { ...r, requesterName: await this.#nameFor(r.requesterSubject, r.requesterName), ownerName: await this.#nameFor(r.ownerSubject, r.ownerName) };
     const about = r.requestedBy === "manager"
       ? { html: `<b>${escHtml(r.requesterName)}</b> is gathering feedback on <b>${escHtml(r.ownerName)}</b> in their role as <b>${escHtml(r.role)}</b>, and would value your view.`, plain: `${r.requesterName} is gathering feedback on ${r.ownerName} in their role as ${r.role}, and would value your view.` }
       : { html: `<b>${escHtml(r.requesterName)}</b> would value your honest feedback on how they are doing as <b>${escHtml(r.role)}</b>.`, plain: `${r.requesterName} would value your honest feedback on how they are doing as ${r.role}.` };
@@ -4078,13 +4087,14 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     r.response = { subject, email, name: this.#fullName(profile, email), username: profile.username, scores, sections, overall, share, submittedAt: new Date().toISOString() };
     await storage.put(key, r);
     if (first && (await this.consumeAllowance(`fbnotify:${subject}`, 30))) {
+      const ownerNow = await this.#nameFor(r.ownerSubject, r.ownerName);
       const to = new Map([[r.requesterEmail, r.requesterSubject === r.ownerSubject ? "owner" : "manager"]]);
       if (fbVisible("owner", share) && r.ownerEmail) to.set(r.ownerEmail, "owner");
       if (fbVisible("manager", share) && r.managerEmail) to.set(r.managerEmail, "manager");
       for (const [addr, role] of to) {
         const sees = fbVisible(role, share);
         const url = role === "manager" && r.teamId ? `${origin}/team/${r.teamId}/feedback` : `${origin}/feedback?board=${r.boardId}`;
-        const subjectName = role === "owner" ? "you" : r.ownerName;
+        const subjectName = role === "owner" ? "you" : ownerNow;
         const mail = reviewMail({ greeting: this.#greet(await this.#profileByEmail(addr)), paragraphs: [`<b>${escHtml(r.response.name)}</b> (${escHtml(r.invitee.relationship)}) has sent feedback about ${escHtml(subjectName)} as ${escHtml(r.role)}.`, sees ? "Open Hive and go to Feedback to read it. When everyone has replied you can build the combined report." : "They chose to share it directly with someone else, so you can see that it arrived but not what it says."], plain: [`${r.response.name} (${r.invitee.relationship}) has sent feedback about ${subjectName} as ${r.role}.`, sees ? "Open Hive and go to Feedback to read it." : "They chose to share it with someone else, so the content isn't visible to you."], cta: "Open Hive", url });
         await this.#sendReviewMail(addr, undefined, `New feedback ${role === "owner" ? "about you" : "on " + r.ownerName}`, mail);
       }
