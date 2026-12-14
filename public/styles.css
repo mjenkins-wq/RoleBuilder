@@ -782,3 +782,9 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .fb-row.unsure .fb-area{opacity:.65}
 .fb-mini-unsure{background:#eee7df;color:var(--muted)}
 .fb-scale{flex-wrap:wrap;align-items:center}
+
+.fp-brand{margin-top:14px;padding:12px 16px;border-left:4px solid var(--orange);background:var(--peach);border-radius:0 12px 12px 0;max-width:760px}
+.fp-tag{font-size:19px;font-weight:600;color:var(--ink)}
+.fp-tag b{color:var(--orange)}
+.fp-brand p{margin:6px 0 0;color:var(--muted);font-size:14px}
+.pr-tag{font-size:11px;color:#77665d;font-style:italic;margin-bottom:4px}

@@ -3952,7 +3952,7 @@ function fpColour(i) { return "fp-c" + (i % 9); }
 
 // ----- views -----
 function fpHeader() {
-  return `<header class="top"><div><div class="eyebrow">${FP_NAME}</div><h1 class="title">See the whole journey, not just the task</h1><p class="sub">Name any process or problem and Hive maps it as a row of power verbs with a short prompt beneath each. It starts well before the action and runs on after it. One page, and a stack of your own to keep.</p></div></header>`;
+  return `<header class="top"><div><div class="eyebrow">${FP_NAME}</div><h1 class="title">See the whole journey, not just the task</h1><p class="sub">Name any process or problem and Hive maps it as a row of power verbs with a short prompt beneath each. It starts well before the action and runs on after it. One page, and a stack of your own to keep.</p><div class="fp-brand"><div class="fp-tag">AI tells you what to do. <b>Hive teaches you how to think.</b></div><p>An AI plan is only part of the answer. Without the context behind each step you cannot judge it, adapt it, or spot what is missing. Each prompt here is a question to weigh, so you understand the why as well as the what.</p></div></div></header>`;
 }
 function fpTabs() {
   return `<nav class="fp-tabs" aria-label="${FP_NAME}"><button type="button" class="fp-tab ${fpTab === "mine" ? "active" : ""}" data-fp-tab="mine">My boards</button><button type="button" class="fp-tab ${fpTab === "library" ? "active" : ""}" data-fp-tab="library">Library</button></nav>`;
@@ -4052,7 +4052,7 @@ function fpRefreshLib() {
   if (cats && fpLib) cats.innerHTML = `<button type="button" class="fp-chip ${fpLibCat ? "" : "on"}" data-fp-lcat="">All</button>${fpLib.categories.map(c => `<button type="button" class="fp-chip ${fpLibCat === c.name ? "on" : ""}" data-fp-lcat="${esc(c.name)}">${esc(c.name)} <small>${c.count}</small></button>`).join("")}`;
 }
 function fpPrint(b) {
-  const html = `<section class="pr-sec pr-first pr-wide"><div class="pr-head"><div class="pr-eyebrow">Hive · ${FP_NAME} · ${esc(b.category)}</div><h1>${esc(b.title)}</h1><p>${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " challenge" : " process"} · the whole journey on one page</p></div>${fpTable(b, false).replace("fp-table", "fp-table fp-ptable")}</section>`;
+  const html = `<section class="pr-sec pr-first pr-wide"><div class="pr-head"><div class="pr-eyebrow">Hive · ${FP_NAME} · ${esc(b.category)}</div><div class="pr-tag">AI tells you what to do. Hive teaches you how to think.</div><h1>${esc(b.title)}</h1><p>${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " challenge" : " process"} · the whole journey on one page</p></div>${fpTable(b, false).replace("fp-table", "fp-table fp-ptable")}</section>`;
   document.getElementById("printRoot")?.remove();
   const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
   const oldTitle = document.title; document.title = `${FP_NAME} - ${b.title || "Hive"}`;
