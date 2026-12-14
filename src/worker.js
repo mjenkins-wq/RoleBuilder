@@ -2200,13 +2200,36 @@ export class RoleFrameworkStore extends DurableObject {
       const state = {
         version: 1,
         welcomeComplete: false,
-        selectedBoardId: STARTER_BOARDS[0].id,
-        boards: STARTER_BOARDS.map(template => this.#copyTemplate(template))
+        selectedBoardId: null,
+        boards: []
       };
       record = { email, state, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       await this.ctx.storage.put(key, record);
     } else if (record.email !== email) {
       record.email = email;
+      record.updatedAt = new Date().toISOString();
+      await this.ctx.storage.put(key, record);
+    }
+
+    if (record.state && !record.starterClean && Array.isArray(record.state.boards)) {
+      const starterIds = new Set(STARTER_BOARDS.map(t => t.id));
+      const keep = [];
+      for (const item of record.state.boards) {
+        let drop = !!item && starterIds.has(item.id) && !item.assignedTeam && !item.skills && !String(item.aiContext || "").trim();
+        if (drop) {
+          const areas = [...(item.groups || []).flatMap(g => g.activities || []), ...(item.loose || [])];
+          drop = areas.every(x => typeof x === "string" || !Object.values(x.notes || {}).some(v => String(v || "").trim()));
+        }
+        if (drop) {
+          const used = (await this.ctx.storage.list({ prefix: `periodic:${subject}:${item.id}`, limit: 1 })).size
+            || (await this.ctx.storage.list({ prefix: `fbown:${subject}:${item.id}:`, limit: 1 })).size;
+          if (used) drop = false;
+        }
+        if (!drop) keep.push(item);
+      }
+      const selected = keep.some(b => b.id === record.state.selectedBoardId) ? record.state.selectedBoardId : keep[0]?.id || null;
+      record.state = { ...record.state, boards: keep, selectedBoardId: selected };
+      record.starterClean = true;
       record.updatedAt = new Date().toISOString();
       await this.ctx.storage.put(key, record);
     }
