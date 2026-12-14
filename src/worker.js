@@ -3975,10 +3975,13 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       const mine = r.requesterSubject === subject, done = r.status === "submitted";
       const visible = done && fbVisible(sc.role, r.response.share);
       if (sc.role === "manager" && !mine && !visible) continue;
-      list.push({ id: r.id, invitee: r.invitee, status: r.status, requestedBy: r.requestedBy, requesterName: r.requesterName, createdAt: r.createdAt, submittedAt: r.response?.submittedAt || "", mine, hidden: done && !visible, remindedAt: r.remindedAt || "" });
+      list.push({ id: r.id, heads: (r.structure || []).map((g) => g.title), invitee: r.invitee, status: r.status, requestedBy: r.requestedBy, requesterName: r.requesterName, createdAt: r.createdAt, submittedAt: r.response?.submittedAt || "", mine, hidden: done && !visible, remindedAt: r.remindedAt || "" });
       if (visible) items.push({ who: r.response.name, rel: r.invitee.relationship, scores: r.response.scores, sections: r.response.sections, overall: r.response.overall });
     }
-    const structure = sc.board ? fbStructure(sc.board) : (sc.reqs[0]?.structure || []);
+    const fullStructure = sc.board ? fbStructure(sc.board) : (sc.reqs[0]?.structure || []);
+    const asked = new Set(sc.reqs.flatMap((r) => (r.structure || []).map((g) => g.id)));
+    const narrowed = fullStructure.filter((g) => asked.has(g.id));
+    const structure = narrowed.length ? narrowed : fullStructure;
     let self = null;
     if (sc.role === "owner") {
       self = {};
@@ -3992,7 +3995,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       team: sc.team ? { id: sc.team.id, name: sc.team.name, managerName: sc.team.managerName || sc.team.managerUsername || "your manager" } : null,
       ready: !!sc.board && (sc.role !== "manager" || (sc.member.subject && sc.member.status === "joined")),
       mailReady: !!(this.env.EMAIL && String(this.env.EMAIL_FROM || "").includes("@")),
-      requests: list, report, summary: sum ? { ...sum, stale: sum.n !== items.length } : null
+      requests: list, allHeaders: fullStructure.length, headers: fullStructure.map((g) => ({ id: g.id, title: g.title, areas: g.areas.map((x) => ({ id: x.id, title: x.title })) })), report, summary: sum ? { ...sum, stale: sum.n !== items.length } : null
     };
   }
 
@@ -4006,8 +4009,28 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (note && inappropriate(note)) throw new TypeError("Please keep your note appropriate.");
     const people = (Array.isArray(p?.people) ? p.people : []).slice(0, 15).map((x) => ({ email: emailLower(x?.email), name: cleanLine(x?.name, 60), relationship: FB_RELS.includes(x?.relationship) ? x.relationship : "Other" })).filter((x) => x.email || x.name);
     if (!people.length) throw new TypeError("Add at least one person to ask.");
-    const structure = fbStructure(sc.board);
-    if (!structure.length) throw new TypeError("This board has no focus areas to ask about yet.");
+    const fullStructure = fbStructure(sc.board);
+    if (!fullStructure.length) throw new TypeError("This board has no focus areas to ask about yet.");
+    // Which headers to ask about (all by default), and optional guidance for the reviewer on a header or focus area.
+    const want = Array.isArray(p?.headers) && p.headers.length ? new Set(p.headers.slice(0, 20).map(fbId)) : null;
+    const picked = want ? fullStructure.filter((g) => want.has(g.id)) : fullStructure;
+    if (!picked.length) throw new TypeError("Choose at least one header to ask about.");
+    const own = (o, k) => (o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : "");
+    let areaNotes = 0;
+    const guidance = [];
+    const structure = picked.map((g) => {
+      const gc = fbTxt(own(p?.context?.groups, g.id), 300);
+      if (gc) guidance.push(gc);
+      return {
+        ...g, ...(gc ? { context: gc } : {}),
+        areas: g.areas.map((x) => {
+          const ac = areaNotes < 40 ? fbTxt(own(p?.context?.areas, x.id), 200) : "";
+          if (ac) { areaNotes++; guidance.push(ac); }
+          return ac ? { ...x, context: ac } : x;
+        })
+      };
+    });
+    if (guidance.length && inappropriate(guidance.join(" \n "))) throw new TypeError("Please keep your guidance for reviewers appropriate.");
     if (!(await this.consumeAllowance(`fbreq:${subject}`, 30))) throw new TypeError("You've reached the hourly limit for feedback requests. Please try again later.");
     const requesterName = this.#fullName(profile, email);
     let managerName = "";
@@ -4023,7 +4046,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       if (total >= 60) { skipped.push({ email: inv, reason: "Limit of 60 requests reached for this board" }); continue; }
       const id = uid();
       const rec = {
-        id, ownerSubject: sc.ownerSubject, ownerEmail: sc.ownerEmail, ownerName: sc.ownerName, boardId: sc.board.id, role: sc.board.role, structure,
+        id, ownerSubject: sc.ownerSubject, ownerEmail: sc.ownerEmail, ownerName: sc.ownerName, boardId: sc.board.id, role: sc.board.role, structure, headerCount: fullStructure.length,
         requestedBy: sc.role === "manager" ? "manager" : "person", requesterSubject: subject, requesterEmail: email, requesterName,
         teamId: sc.team?.id || "", teamName: sc.team?.name || "", managerSubject: sc.team?.managerSubject || "", managerEmail: sc.team?.managerEmail || "", managerName,
         memberEmail: sc.ownerEmail, invitee: { email: inv, name, relationship }, note, status: "pending", createdAt: now, response: null
@@ -4049,7 +4072,11 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       : { html: `<b>${escHtml(r.requesterName)}</b> would value your honest feedback on how they are doing as <b>${escHtml(r.role)}</b>.`, plain: `${r.requesterName} would value your honest feedback on how they are doing as ${r.role}.` };
     const how = "It takes about ten minutes: score each competency from 1 to 5, say what they do well and could improve in each section, and add a short overall summary. You'll first create a free Hive profile. Your name and relationship are shown with what you write.";
     const share = r.teamId ? " You choose who can read your feedback: the person, their manager, or both." : "";
-    const mail = reviewMail({ greeting, paragraphs: [about.html, escHtml(r.note ? `Their note: "${r.note}"` : ""), escHtml(how + share)].filter((x) => x), plain: [about.plain, ...(r.note ? [`Their note: "${r.note}"`] : []), how + share], cta: "Give feedback", url });
+    const partial = r.headerCount && r.structure.length < r.headerCount;
+    const hasGuide = r.structure.some((g) => g.context || g.areas.some((x) => x.context));
+    const focusPlain = [partial ? `They would especially like your view on: ${r.structure.map((g) => g.title).join(", ")}.` : "", hasGuide ? "They have added some guidance on what to look at." : ""].filter(Boolean).join(" ");
+    const focusHtml = [partial ? `They would especially like your view on: <b>${r.structure.map((g) => escHtml(g.title)).join("</b>, <b>")}</b>.` : "", hasGuide ? "They have added some guidance on what to look at." : ""].filter(Boolean).join(" ");
+    const mail = reviewMail({ greeting, paragraphs: [about.html, focusHtml, escHtml(r.note ? `Their note: "${r.note}"` : ""), escHtml(how + share)].filter((x) => x), plain: [about.plain, ...(focusPlain ? [focusPlain] : []), ...(r.note ? [`Their note: "${r.note}"`] : []), how + share], cta: "Give feedback", url });
     return this.#sendReviewMail(r.invitee.email, { email: r.requesterEmail, name: r.requesterName }, `${r.requesterName} has asked for your feedback`, mail);
   }
 
@@ -4060,7 +4087,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (r.status === "submitted" && r.response.subject !== subject) throw new TypeError("This request has already been answered.");
     const resp = r.status === "submitted" ? r.response : null;
     return {
-      request: { id: r.id, ownerName: r.ownerName, role: r.role, requestedBy: r.requestedBy, requesterName: r.requesterName, note: r.note, status: r.status, structure: r.structure, relationship: r.invitee.relationship, team: r.teamId ? { name: r.teamName, managerName: r.managerName || "the manager" } : null, defaultShare: r.teamId ? (r.requestedBy === "manager" ? "manager" : "person") : "person" },
+      request: { id: r.id, ownerName: r.ownerName, role: r.role, requestedBy: r.requestedBy, requesterName: r.requesterName, note: r.note, status: r.status, structure: r.structure, headerCount: r.headerCount || 0, relationship: r.invitee.relationship, team: r.teamId ? { name: r.teamName, managerName: r.managerName || "the manager" } : null, defaultShare: r.teamId ? (r.requestedBy === "manager" ? "manager" : "person") : "person" },
       response: resp ? { scores: resp.scores, sections: resp.sections, overall: resp.overall, share: resp.share } : null
     };
   }
