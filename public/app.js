@@ -4471,18 +4471,18 @@ function fbReport(d) {
   if (!r.responders) return `<section class="detail"><h3>Combined report</h3><p class="hint">Once someone replies, their scores and comments are built into a report here. ${d.role === "owner" ? "Your own self-assessment scores sit alongside theirs." : ""}</p></section>`;
   const owner = d.role === "owner";
   const groups = r.groups.map(g => {
-    const rows = g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td class="c">${fbChip(a.self)}</td>` : ""}<td class="c">${fbChip(a.avg)}</td><td>${a.scores.map(s => `<span class="fb-mini" title="${esc(s.who)} · ${esc(s.rel)}">${s.score}</span>`).join("")}</td></tr>`).join("");
+    const rows = g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td class="c">${fbChip(a.self)}</td>` : ""}<td class="c">${fbChip(a.avg)}</td><td>${a.scores.map(s => `<span class="fb-mini" title="${esc(s.who)} · ${esc(s.rel)}">${s.score}</span>`).join("")}${(a.unsure || []).map(u => `<span class="fb-mini fb-mini-unsure" title="${esc(u.who)} · ${esc(u.rel)}: not sure how to review this">?</span>`).join("")}</td></tr>`).join("");
     const quotes = (title, arr) => arr.length ? `<h4>${title}</h4><ul class="fb-quotes">${arr.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul>` : "";
     return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Competency</th>${owner ? `<th class="c">You</th>` : ""}<th class="c">Others</th><th>Each reply</th></tr></thead><tbody>${rows}</tbody></table></div>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
-  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${owner ? " “You” is your own self-assessment." : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-print>Print / save as PDF</button></div></div>${fbSummaryBlock(d)}${fbHighlights(d)}${groups}${overall}</section>`;
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${owner ? " “You” is your own self-assessment." : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-print>Print / save as PDF</button></div></div>${fbSummaryBlock(d)}${fbHighlights(d)}${groups}${overall}</section>`;
 }
 function fbPrint() {
   const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary;
   const ul = (t, a) => a?.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   const quotes = (t, a) => a.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : "";
-  const groups = r.groups.map(g => `<section class="fb-psec"><h2>${esc(g.title)}${g.avg !== null ? ` <small>average ${g.avg.toFixed(1)}</small>` : ""}</h2><table class="pr-table fb-ptable"><thead><tr><th>Competency</th>${owner ? "<th>You</th>" : ""}<th>Others</th><th>Each reply</th></tr></thead><tbody>${g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td>${a.self || "·"}</td>` : ""}<td>${a.avg !== null ? a.avg.toFixed(1) : "·"}</td><td>${a.scores.map(x => x.score).join(", ")}</td></tr>`).join("")}</tbody></table>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`).join("");
+  const groups = r.groups.map(g => `<section class="fb-psec"><h2>${esc(g.title)}${g.avg !== null ? ` <small>average ${g.avg.toFixed(1)}</small>` : ""}</h2><table class="pr-table fb-ptable"><thead><tr><th>Competency</th>${owner ? "<th>You</th>" : ""}<th>Others</th><th>Each reply</th></tr></thead><tbody>${g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td>${a.self || "·"}</td>` : ""}<td>${a.avg !== null ? a.avg.toFixed(1) : "·"}</td><td>${a.scores.map(x => x.score).join(", ")}${(a.unsure || []).length ? `${a.scores.length ? "; " : ""}not sure: ${a.unsure.map(u => esc(u.rel)).join(", ")}` : ""}</td></tr>`).join("")}</tbody></table>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`).join("");
   const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · 360 feedback report</div><h1>${esc(owner ? d.boardRole : d.ownerName + " · " + d.boardRole)}</h1><p>${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p></div>${s ? `<p><b>${esc(s.headline)}</b></p>${ul("Strengths", s.strengths)}${ul("Development", s.development)}${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}` : ""}${groups}${r.overall.length ? `<h2>Overall summaries</h2><ul>${r.overall.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : ""}</section>`;
   document.getElementById("printRoot")?.remove();
   const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
@@ -4516,7 +4516,7 @@ async function loadGive(id) {
   try {
     giveData = await api("/api/feedback/give?id=" + encodeURIComponent(giveId));
     const r = giveData.response;
-    giveDraft = { scores: { ...(r?.scores || {}) }, sections: JSON.parse(JSON.stringify(r?.sections || {})), overall: r?.overall || "", share: r?.share || giveData.request.defaultShare };
+    giveDraft = { scores: { ...(r?.scores || {}) }, unsure: Object.fromEntries((r?.unsure || []).map(x => [x, true])), sections: JSON.parse(JSON.stringify(r?.sections || {})), overall: r?.overall || "", share: r?.share || giveData.request.defaultShare };
   } catch (error) { giveData = { error: error.message }; }
 }
 function giveBanner() {
@@ -4531,14 +4531,30 @@ function giveView() {
   const d = giveDraft;
   const sections = r.structure.map(g => {
     const s = d.sections[g.id] || {};
-    return `<section class="detail fb-group"><h3>${esc(g.title)}</h3>${g.context ? `<p class="fb-guide"><b>${esc(rfirst)} asks you to consider:</b> ${esc(g.context)}</p>` : ""}${g.areas.map(a => `<div class="fb-row"><span class="fb-area">${esc(a.title)}${a.context ? `<small class="fb-aguide">${esc(a.context)}</small>` : ""}</span><span class="fb-scale" role="group" aria-label="Score for ${esc(a.title)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fb-pt fb-s${n} ${d.scores[a.id] === n ? "on" : ""}" data-g-score="${esc(a.id)}:${n}" aria-pressed="${d.scores[a.id] === n}" title="${FB_SCALE[n - 1]}">${n}</button>`).join("")}</span></div>`).join("")}<label class="label" for="gw-${esc(g.id)}">What does ${esc(first)} do well in this area?</label><textarea class="text" id="gw-${esc(g.id)}" data-g-well="${esc(g.id)}" rows="4" maxlength="800">${esc(s.well || "")}</textarea><label class="label" for="gi-${esc(g.id)}">What could ${esc(first)} improve?</label><textarea class="text" id="gi-${esc(g.id)}" data-g-improve="${esc(g.id)}" rows="4" maxlength="800">${esc(s.improve || "")}</textarea></section>`;
+    return `<section class="detail fb-group"><div class="fb-ghead"><h3>${esc(g.title)}</h3><button type="button" class="btn small fb-hunsure ${g.areas.every(x => d.unsure[x.id]) ? "on" : ""}" data-g-hunsure="${esc(g.id)}">${g.areas.every(x => d.unsure[x.id]) ? "✓ " : ""}Not sure how to review this area</button></div>${g.context ? `<p class="fb-guide"><b>${esc(rfirst)} asks you to consider:</b> ${esc(g.context)}</p>` : ""}${g.areas.map(a => `<div class="fb-row ${d.unsure[a.id] ? "unsure" : ""}" data-g-row="${esc(a.id)}"><span class="fb-area">${esc(a.title)}${a.context ? `<small class="fb-aguide">${esc(a.context)}</small>` : ""}</span><span class="fb-scale" role="group" aria-label="Score for ${esc(a.title)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fb-pt fb-s${n} ${d.scores[a.id] === n ? "on" : ""}" data-g-score="${esc(a.id)}:${n}" aria-pressed="${d.scores[a.id] === n}" title="${FB_SCALE[n - 1]}">${n}</button>`).join("")}<button type="button" class="fb-unsure ${d.unsure[a.id] ? "on" : ""}" data-g-unsure="${esc(a.id)}" aria-pressed="${!!d.unsure[a.id]}" title="Choose this if you are not sure how to review them here">Not sure</button></span></div>`).join("")}<label class="label" for="gw-${esc(g.id)}">What does ${esc(first)} do well in this area?</label><textarea class="text" id="gw-${esc(g.id)}" data-g-well="${esc(g.id)}" rows="4" maxlength="800">${esc(s.well || "")}</textarea><label class="label" for="gi-${esc(g.id)}">What could ${esc(first)} improve?</label><textarea class="text" id="gi-${esc(g.id)}" data-g-improve="${esc(g.id)}" rows="4" maxlength="800">${esc(s.improve || "")}</textarea></section>`;
   }).join("");
   const mgr = r.team?.managerName || "the manager";
   const shareBox = r.team ? `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["both", `${esc(first)} and ${esc(mgr)}`], ["manager", `Only ${esc(mgr)}`], ["person", `Only ${esc(first)}`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${d.share === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">${r.requestedBy === "manager" ? esc(mgr) + " asked for this feedback." : esc(first) + " asked for this feedback."} Your name and relationship are shown with it either way.</p></section>` : `<p class="hint">Only ${esc(first)} will read this. Your name and relationship are shown with it.</p>`;
-  return `<header class="top"><div><div class="eyebrow">Feedback for ${esc(r.ownerName)}</div><h1 class="title">${esc(r.role)}</h1><p class="sub">${esc(r.requesterName)} ${r.requestedBy === "manager" ? "is gathering feedback on " + esc(first) : "has asked how you see them in this role"}. Score each competency, add a few comments, then finish with an overall summary.</p></div></header>${r.note ? `<section class="detail"><p>“${esc(r.note)}”<br><small>${esc(r.requesterName)}</small></p></section>` : ""}${r.headerCount && r.structure.length < r.headerCount ? `<section class="detail"><p>${esc(r.requesterName)} has asked about ${r.structure.length} of ${r.headerCount} areas: <b>${r.structure.map(g => esc(g.title)).join("</b>, <b>")}</b>.</p></section>` : ""}<section class="detail fb-legend"><b>Score from 1 to 5:</b> ${FB_SCALE.map((l, i) => `<span><span class="fb-pt fb-s${i + 1} on">${i + 1}</span> ${l}</span>`).join("")}<p class="hint">Not sure or haven't seen it? Leave it unscored. You are giving feedback as their ${esc(r.relationship)}. Your answers are kept only when you press send.</p></section>${sections}<section class="detail fb-group"><h3>Overall summary</h3><label class="label" for="gOverall">Anything else you'd like ${esc(first)} to hear? A summary of how you see them in this role.</label><textarea class="text" id="gOverall" data-g-overall rows="7" maxlength="1500">${esc(d.overall)}</textarea></section>${shareBox}<div class="actions fb-send"><button type="button" class="btn primary big" data-g-submit>${giveData.response ? "Update my feedback" : "Send feedback"}</button><span class="hint" id="gMsg"></span></div>`;
+  return `<header class="top"><div><div class="eyebrow">Feedback for ${esc(r.ownerName)}</div><h1 class="title">${esc(r.role)}</h1><p class="sub">${esc(r.requesterName)} ${r.requestedBy === "manager" ? "is gathering feedback on " + esc(first) : "has asked how you see them in this role"}. Score each competency, add a few comments, then finish with an overall summary.</p></div></header>${r.note ? `<section class="detail"><p>“${esc(r.note)}”<br><small>${esc(r.requesterName)}</small></p></section>` : ""}${r.headerCount && r.structure.length < r.headerCount ? `<section class="detail"><p>${esc(r.requesterName)} has asked about ${r.structure.length} of ${r.headerCount} areas: <b>${r.structure.map(g => esc(g.title)).join("</b>, <b>")}</b>.</p></section>` : ""}<section class="detail fb-legend"><b>Score from 1 to 5:</b> ${FB_SCALE.map((l, i) => `<span><span class="fb-pt fb-s${i + 1} on">${i + 1}</span> ${l}</span>`).join("")}<p class="hint">Not sure how to judge an area, or haven't seen it? Choose “Not sure” so ${esc(first)} knows it wasn't just skipped. You can also leave it blank. You are giving feedback as their ${esc(r.relationship)}. Your answers are kept only when you press send.</p></section>${sections}<section class="detail fb-group"><h3>Overall summary</h3><label class="label" for="gOverall">Anything else you'd like ${esc(first)} to hear? A summary of how you see them in this role.</label><textarea class="text" id="gOverall" data-g-overall rows="7" maxlength="1500">${esc(d.overall)}</textarea></section>${shareBox}<div class="actions fb-send"><button type="button" class="btn primary big" data-g-submit>${giveData.response ? "Update my feedback" : "Send feedback"}</button><span class="hint" id="gMsg"></span></div>`;
 }
 
 // ----- events -----
+function giveSyncUnsure() {
+  const d = giveDraft;
+  if (!d) return;
+  document.querySelectorAll("[data-g-row]").forEach(row => {
+    const id = row.dataset.gRow, un = !!d.unsure[id];
+    row.classList.toggle("unsure", un);
+    const b = row.querySelector("[data-g-unsure]");
+    if (b) { b.classList.toggle("on", un); b.setAttribute("aria-pressed", String(un)); }
+    row.querySelectorAll("[data-g-score]").forEach(p => { const k = p.dataset.gScore, i = k.lastIndexOf(":"), on = d.scores[k.slice(0, i)] === Number(k.slice(i + 1)); p.classList.toggle("on", on); p.setAttribute("aria-pressed", String(on)); });
+  });
+  document.querySelectorAll("[data-g-hunsure]").forEach(btn => {
+    const grp = giveData?.request?.structure?.find(x => x.id === btn.dataset.gHunsure), all = !!grp && grp.areas.every(x => d.unsure[x.id]);
+    btn.classList.toggle("on", all);
+    btn.textContent = (all ? "✓ " : "") + "Not sure how to review this area";
+  });
+}
 document.addEventListener("input", event => {
   const el = event.target;
   if (view !== "give" || !giveDraft) return;
@@ -4578,14 +4594,30 @@ document.addEventListener("click", async event => {
   if (sc && giveDraft) {
     const i = sc.dataset.gScore.lastIndexOf(":"), id = sc.dataset.gScore.slice(0, i), n = Number(sc.dataset.gScore.slice(i + 1));
     if (giveDraft.scores[id] === n) delete giveDraft.scores[id]; else giveDraft.scores[id] = n;
+    delete giveDraft.unsure[id];
     sc.parentElement.querySelectorAll(".fb-pt").forEach(b => { const on = giveDraft.scores[id] === Number(b.dataset.gScore.slice(b.dataset.gScore.lastIndexOf(":") + 1)); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+    giveSyncUnsure();
     return;
+  }
+  const un = t.closest?.("[data-g-unsure]");
+  if (un && giveDraft) {
+    const id = un.dataset.gUnsure;
+    if (giveDraft.unsure[id]) delete giveDraft.unsure[id]; else { giveDraft.unsure[id] = true; delete giveDraft.scores[id]; }
+    giveSyncUnsure(); return;
+  }
+  const hu = t.closest?.("[data-g-hunsure]");
+  if (hu && giveDraft) {
+    const grp = giveData?.request?.structure?.find(x => x.id === hu.dataset.gHunsure);
+    if (!grp) return;
+    const all = grp.areas.every(x => giveDraft.unsure[x.id]);
+    for (const x of grp.areas) { if (all) delete giveDraft.unsure[x.id]; else { giveDraft.unsure[x.id] = true; delete giveDraft.scores[x.id]; } }
+    giveSyncUnsure(); return;
   }
   if (t.closest?.("[data-g-submit]")) {
     const msg = document.getElementById("gMsg");
-    if (!Object.keys(giveDraft.scores).length) { if (msg) msg.textContent = "Score at least one competency first."; return; }
+    if (!Object.keys(giveDraft.scores).length && !Object.keys(giveDraft.unsure).length) { if (msg) msg.textContent = "Score at least one competency, or mark the areas you are not sure about, first."; return; }
     try {
-      await api("/api/feedback/submit", { method: "POST", body: JSON.stringify({ id: giveId, scores: giveDraft.scores, sections: giveDraft.sections, overall: giveDraft.overall, share: giveDraft.share }) });
+      await api("/api/feedback/submit", { method: "POST", body: JSON.stringify({ id: giveId, scores: giveDraft.scores, unsure: Object.keys(giveDraft.unsure), sections: giveDraft.sections, overall: giveDraft.overall, share: giveDraft.share }) });
       giveDone = true; render(); window.scrollTo({ top: 0 });
     } catch (error) { if (msg) msg.textContent = error.message; showToast(error.message); }
     return;

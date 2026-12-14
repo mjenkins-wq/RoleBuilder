@@ -1912,7 +1912,7 @@ function fbCompile(structure, items, self) {
   const groups = structure.map((g) => {
     const areas = g.areas.map((a) => {
       const scores = items.filter((i) => i.scores[a.id]).map((i) => ({ who: i.who, rel: i.rel, score: i.scores[a.id] }));
-      return { id: a.id, title: a.title, self: self?.[a.id] || null, avg: scores.length ? round(scores.reduce((n, s) => n + s.score, 0) / scores.length) : null, n: scores.length, scores };
+      return { id: a.id, title: a.title, self: self?.[a.id] || null, avg: scores.length ? round(scores.reduce((n, s) => n + s.score, 0) / scores.length) : null, n: scores.length, scores, unsure: items.filter((i) => (i.unsure || []).includes(a.id)).map((i) => ({ who: i.who, rel: i.rel })) };
     });
     const rated = areas.filter((a) => a.avg !== null);
     const pick = (field) => items.filter((i) => i.sections[g.id]?.[field]).map((i) => ({ who: i.who, rel: i.rel, text: i.sections[g.id][field] }));
@@ -3976,7 +3976,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       const visible = done && fbVisible(sc.role, r.response.share);
       if (sc.role === "manager" && !mine && !visible) continue;
       list.push({ id: r.id, heads: (r.structure || []).map((g) => g.title), invitee: r.invitee, status: r.status, requestedBy: r.requestedBy, requesterName: r.requesterName, createdAt: r.createdAt, submittedAt: r.response?.submittedAt || "", mine, hidden: done && !visible, remindedAt: r.remindedAt || "" });
-      if (visible) items.push({ who: r.response.name, rel: r.invitee.relationship, scores: r.response.scores, sections: r.response.sections, overall: r.response.overall });
+      if (visible) items.push({ who: r.response.name, rel: r.invitee.relationship, scores: r.response.scores, unsure: r.response.unsure || [], sections: r.response.sections, overall: r.response.overall });
     }
     const fullStructure = sc.board ? fbStructure(sc.board) : (sc.reqs[0]?.structure || []);
     const asked = new Set(sc.reqs.flatMap((r) => (r.structure || []).map((g) => g.id)));
@@ -4088,7 +4088,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const resp = r.status === "submitted" ? r.response : null;
     return {
       request: { id: r.id, ownerName: r.ownerName, role: r.role, requestedBy: r.requestedBy, requesterName: r.requesterName, note: r.note, status: r.status, structure: r.structure, headerCount: r.headerCount || 0, relationship: r.invitee.relationship, team: r.teamId ? { name: r.teamName, managerName: r.managerName || "the manager" } : null, defaultShare: r.teamId ? (r.requestedBy === "manager" ? "manager" : "person") : "person" },
-      response: resp ? { scores: resp.scores, sections: resp.sections, overall: resp.overall, share: resp.share } : null
+      response: resp ? { scores: resp.scores, unsure: resp.unsure || [], sections: resp.sections, overall: resp.overall, share: resp.share } : null
     };
   }
 
@@ -4102,7 +4102,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const ids = new Set(r.structure.flatMap((g) => g.areas.map((a) => a.id)));
     const scores = {};
     for (const [aid, v] of Object.entries(input?.scores || {})) if (ids.has(aid) && /^[1-5]$/.test(String(v))) scores[aid] = Number(v);
-    if (!Object.keys(scores).length) throw new TypeError("Score at least one competency before sending.");
+    const unsure = [...new Set((Array.isArray(input?.unsure) ? input.unsure : []).map((x) => String(x).slice(0, 60)).filter((x) => ids.has(x) && !scores[x]))];
+    if (!Object.keys(scores).length && !unsure.length) throw new TypeError("Score at least one competency, or mark the areas you are not sure about, before sending.");
     const sections = {};
     for (const g of r.structure) { const s = input?.sections?.[g.id] || {}; sections[g.id] = { well: fbTxt(s.well, 800), improve: fbTxt(s.improve, 800) }; }
     const overall = fbTxt(input?.overall, 1500);
@@ -4111,7 +4112,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const share = r.teamId ? (FB_SHARES.includes(input?.share) ? input.share : fallback) : "person";
     const first = !r.response;
     r.status = "submitted";
-    r.response = { subject, email, name: this.#fullName(profile, email), username: profile.username, scores, sections, overall, share, submittedAt: new Date().toISOString() };
+    r.response = { subject, email, name: this.#fullName(profile, email), username: profile.username, scores, unsure, sections, overall, share, submittedAt: new Date().toISOString() };
     await storage.put(key, r);
     if (first && (await this.consumeAllowance(`fbnotify:${subject}`, 30))) {
       const ownerNow = await this.#nameFor(r.ownerSubject, r.ownerName);
@@ -4181,7 +4182,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const clip = (s) => String(s || "").slice(0, 500);
     const data = {
       role: panel.boardRole, responders: panel.report.responders, reader: panel.role === "owner" ? "the person themself" : "their manager",
-      sections: panel.report.groups.map((g) => ({ section: g.title, average: g.avg, competencies: g.areas.map((a) => ({ name: a.title, others: a.avg, you: a.self, raters: a.n })), doesWell: g.well.map((x) => `${x.rel}: ${clip(x.text)}`), couldImprove: g.improve.map((x) => `${x.rel}: ${clip(x.text)}`) })),
+      sections: panel.report.groups.map((g) => ({ section: g.title, average: g.avg, competencies: g.areas.map((a) => ({ name: a.title, others: a.avg, you: a.self, raters: a.n, notSure: (a.unsure || []).length })), doesWell: g.well.map((x) => `${x.rel}: ${clip(x.text)}`), couldImprove: g.improve.map((x) => `${x.rel}: ${clip(x.text)}`) })),
       overall: panel.report.overall.map((x) => `${x.rel}: ${clip(x.text)}`),
       ...(fb && panel.summary ? { previousSummary: { headline: panel.summary.headline, strengths: panel.summary.strengths, development: panel.summary.development } } : {})
     };
