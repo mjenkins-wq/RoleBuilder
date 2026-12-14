@@ -197,7 +197,7 @@ function detail(b) {
 }
 function tableView(b) {
   if (!b?.groups.length) return `<div class="empty">Add headers to see the framework table.</div>`;
-  return `<div class="section-head"><p class="hint">Traditional table view of the same framework.</p><div class="actions"><button class="btn" data-export="table">⇩ Export / print</button></div></div><div class="table-wrap"><table class="matrix"><thead><tr>${b.groups.map(g => `<th>${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map(g => `<td>${g.activities.map(a => `<div class="cell">${esc(a.title)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>`;
+  return `<div class="section-head"><p class="hint">Traditional table view of the same framework.</p><div class="actions"><button class="btn" data-export="table">⇩ Export / print</button></div></div><div class="table-wrap"><table class="matrix"><thead><tr>${b.groups.map((g, i) => `<th class="mx-col" data-style="${hexColors(i, b.groups.length)}">${esc(g.title)}</th>`).join("")}</tr></thead><tbody><tr>${b.groups.map((g, i) => `<td class="mx-col" data-style="${hexColors(i, b.groups.length)}">${g.activities.map(a => `<div class="cell">${esc(a.title)}</div>`).join("") || `<span class="hint">No focus areas</span>`}</td>`).join("")}</tr></tbody></table></div>`;
 }
 function assessmentView(b) {
   if (!b) return `<div class="empty">Choose or create a role map to begin your assessment.</div>`;
@@ -1309,18 +1309,20 @@ function heatmapMarkup(b) {
     ...((b.skills?.items || []).length ? [{ title: "Top 10 skills", items: b.skills.items }] : [])
   ];
   const levels = ["1 · New", "2 · Learning", "3 · Practiced", "4 · Proficient", "5 · Expert"];
+  const ng = (b.groups || []).length;
+  const colourFor = i => hexColors(i < ng ? i : ng - 0.5 + (i - ng) * 0.25, ng);
   const stats = items => {
     const rated = items.filter(a => Number(a.notes?.score) >= 1 && Number(a.notes?.score) <= 5);
     return { rated: rated.length, total: items.length, avg: rated.length ? rated.reduce((s, a) => s + Number(a.notes.score), 0) / rated.length : null };
   };
   const glance = sections.map((s, i) => {
     const st = stats(s.items);
-    return `<span class="heat-chip" data-style="${hexColors(i, sections.length)}"><b>${esc(s.title)}</b><i>${st.avg === null ? "not scored" : st.avg.toFixed(1) + " / 5"}</i></span>`;
+    return `<span class="heat-chip" data-style="${colourFor(i)}"><b>${esc(s.title)}</b><i>${st.avg === null ? "not scored" : st.avg.toFixed(1) + " / 5"}</i></span>`;
   }).join("");
   const cards = sections.map((s, i) => {
     const st = stats(s.items);
     const rows = s.items.map(a => `<tr><th>${esc(a.title)}</th>${[1, 2, 3, 4, 5].map(n => `<td class="hit ${scoreClass(n)}" data-heat-area="${esc(a.id)}" data-heat-score="${n}" title="${window.matchMedia("(pointer: coarse)").matches ? "Tap" : "Double-click"} to set score ${n}">${Number(a.notes?.score) === n ? "●" : ""}</td>`).join("")}</tr>`).join("");
-    return `<section class="heat-card" data-style="${hexColors(i, sections.length)}"><header class="heat-card-head"><h3>${esc(s.title)}</h3><span class="heat-avg">${st.avg === null ? "Not scored yet" : `Average <b>${st.avg.toFixed(1)}</b> / 5`} · ${st.rated} of ${st.total} scored</span></header><table class="heat"><thead><tr><th>Focus area</th>${levels.map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><th colspan="6">No focus areas</th></tr>`}</tbody></table></section>`;
+    return `<section class="heat-card" data-style="${colourFor(i)}"><header class="heat-card-head"><h3>${esc(s.title)}</h3><span class="heat-avg">${st.avg === null ? "Not scored yet" : `Average <b>${st.avg.toFixed(1)}</b> / 5`} · ${st.rated} of ${st.total} scored</span></header><table class="heat"><thead><tr><th>Focus area</th>${levels.map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><th colspan="6">No focus areas</th></tr>`}</tbody></table></section>`;
   }).join("");
   return `<div class="heat-glance" aria-label="Average by section">${glance}</div><div class="heat-cards">${cards}</div>`;
 }
