@@ -795,6 +795,7 @@ export default {
           if (url.pathname === "/api/feedback/request") return json(await store.fbRequest(subject, email, p, url.origin));
           if (url.pathname === "/api/feedback/submit") return json(await store.fbSubmit(subject, email, String(p?.id || ""), p, url.origin));
           if (url.pathname === "/api/feedback/cancel") return json(await store.fbCancel(subject, String(p?.id || "")));
+          if (url.pathname === "/api/feedback/delete") return json(await store.fbDeleteReply(subject, String(p?.id || "")));
           if (url.pathname === "/api/feedback/remind") return json(await store.fbRemind(subject, String(p?.id || ""), url.origin));
           if (url.pathname === "/api/feedback/summarise") { if (!env.AI) return json({ error: "AI isn't available." }, 503); return json(await store.fbSummarise(subject, { boardId: p?.boardId, teamId: p?.teamId, member: p?.member }, p?.feedback)); }
         }
@@ -4088,6 +4089,18 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!r || r.requesterSubject !== subject) throw new TypeError("That request isn't available.");
     if (r.status !== "pending") throw new TypeError("They have already replied, so it can't be cancelled.");
     await this.#fbDrop(r);
+    return { ok: true };
+  }
+
+  async fbDeleteReply(subject, id) {
+    const r = await this.ctx.storage.get(`fbreq:${fbId(id)}`);
+    if (!r || r.requesterSubject !== subject) throw new TypeError("That feedback isn't available.");
+    if (r.status !== "submitted") throw new TypeError("They haven't replied yet. Use Cancel to withdraw the request.");
+    await this.#fbDrop(r);
+    // Summaries were written from the feedback that is now gone, so remove them. They can be generated again.
+    const keys = [`fbsum:${r.ownerSubject}:o:${r.boardId}`];
+    if (r.teamId && r.managerSubject) keys.push(`fbsum:${r.managerSubject}:m:${r.teamId}:${r.memberEmail || r.ownerEmail || ""}`);
+    await this.ctx.storage.delete(keys);
     return { ok: true };
   }
 

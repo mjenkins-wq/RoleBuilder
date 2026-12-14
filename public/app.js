@@ -4413,7 +4413,7 @@ function fbRequestList(d) {
   const other = d.role === "owner" ? (d.team ? d.team.managerName : "someone else") : "them";
   const rows = d.requests.map(r => {
     const status = r.status === "pending" ? `<span class="pill wait">Waiting</span>` : r.hidden ? `<span class="pill">Replied · shared with ${esc(other)}</span>` : `<span class="pill ok">Received</span>`;
-    const actions = r.status === "pending" ? `<button type="button" class="btn small" data-fb-copy="${esc(r.id)}">Copy link</button>${r.mine && d.mailReady ? `<button type="button" class="btn small" data-fb-remind="${esc(r.id)}">Remind</button>` : ""}${r.mine ? `<button type="button" class="btn small danger" data-fb-cancel="${esc(r.id)}">Cancel</button>` : ""}` : "";
+    const actions = r.status === "pending" ? `<button type="button" class="btn small" data-fb-copy="${esc(r.id)}">Copy link</button>${r.mine && d.mailReady ? `<button type="button" class="btn small" data-fb-remind="${esc(r.id)}">Remind</button>` : ""}${r.mine ? `<button type="button" class="btn small danger" data-fb-cancel="${esc(r.id)}">Cancel</button>` : ""}` : r.mine ? `<button type="button" class="btn small danger" data-fb-delete="${esc(r.id)}">Delete feedback</button>` : "";
     return `<tr><td>${esc(r.invitee.name || r.invitee.email)}${r.invitee.name ? `<br><small>${esc(r.invitee.email)}</small>` : ""}</td><td>${esc(r.invitee.relationship)}</td><td>${status}${r.remindedAt ? `<br><small>Reminded ${esc(timeAgo(r.remindedAt))}</small>` : ""}</td><td>${r.mine ? "You" : esc(r.requesterName)}<br><small>${esc(timeAgo(r.createdAt))}</small></td><td class="actions">${actions}</td></tr>`;
   }).join("");
   return `<section class="detail"><h3>Requests</h3><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Who</th><th>Relationship</th><th>Status</th><th>Asked by</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
@@ -4590,6 +4590,13 @@ document.addEventListener("click", async event => {
   if (cn) {
     if (!cn.dataset.armed) { cn.dataset.armed = "1"; cn.textContent = "Click again to cancel"; return; }
     try { await api("/api/feedback/cancel", { method: "POST", body: JSON.stringify({ id: cn.dataset.fbCancel }) }); showToast("Request cancelled."); await fbRefresh(); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  const dl = t.closest?.("[data-fb-delete]");
+  if (dl) {
+    if (!dl.dataset.armed) { dl.dataset.armed = "1"; dl.textContent = "Click again to delete for good"; return; }
+    try { await api("/api/feedback/delete", { method: "POST", body: JSON.stringify({ id: dl.dataset.fbDelete }) }); showToast("Feedback deleted."); await fbRefresh(); }
     catch (error) { showToast(error.message); }
     return;
   }
