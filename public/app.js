@@ -111,7 +111,7 @@ function brandBar() {
   const sec = full ? currentSection() : "";
   const navItem = (key, label, locked) => `<button type="button" class="navlink ${sec === key ? "active" : ""}" data-section="${key}">${label}${locked ? " 🔒" : ""}</button>`;
   const corp = !!features.corporate;
-  const nav = full ? `<nav class="mainnav" aria-label="Hive sections">${navItem("mine", "My Hive")}${navItem("community", "Community")}${navItem("jobs", "Role Map")}${navItem("flight", "Flight Path")}${corp || myTeams.length ? navItem("team", "My Team", !features.team && !myTeams.length) : ""}${corp ? navItem("strategy", "Strategy", !features.strategy) + navItem("recruit", "Recruit", !features.recruit) : ""}</nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(myFirstName() || profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
+  const nav = full ? `<nav class="mainnav" aria-label="Hive sections">${navItem("mine", "My Hive")}${navItem("community", "Community")}${navItem("jobs", "Role Map")}${navItem("flight", "Flight Path")}${navItem("pathways", "Pathways")}${corp || myTeams.length ? navItem("team", "My Team", !features.team && !myTeams.length) : ""}${corp ? navItem("strategy", "Strategy", !features.strategy) + navItem("recruit", "Recruit", !features.recruit) : ""}</nav><div class="brand-right"><button type="button" class="btn" data-profile-open title="Edit your profile">${avatarMarkup(profile?.username, profile?.avatarAt, "sm")} <span class="who">${esc(myFirstName() || profile?.username || "Profile")}</span></button>${company?.canEdit ? `<button type="button" class="btn" data-section="company">🏢 Company</button>` : ""}${viewer?.isAdmin ? `<button type="button" class="btn" data-view="admin">⚙ Admin</button>` : ""}</div>` : `<span class="brand-tag">Role frameworks &amp; self-assessment</span>`;
   return `<div class="brandbar"><a class="brand" href="/hive" data-home aria-label="Hive home">${hiveLogo()}<span>Hive</span></a>${companyBadge()}${nav}</div>`;
 }
 function hubTabs() {
@@ -267,9 +267,9 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role map is open.
-const VIEWS = ["hive", "feedback", "give", "evaluation", "invite", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "recruit", "company", "profile", "admin"];
+const VIEWS = ["hive", "feedback", "give", "evaluation", "invite", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "pathways", "recruit", "company", "profile", "admin"];
 var FP_NAME_T = "Flight Path";
-const TITLES = { hive: "My Hive", invite: "Invite people", feedback: "Feedback", evaluation: "Hive Evaluation", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const TITLES = { hive: "My Hive", invite: "Invite people", feedback: "Feedback", evaluation: "Hive Evaluation", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, pathways: "Pathways", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   if (view === "give") return "/give/" + encodeURIComponent(giveId);
@@ -281,6 +281,7 @@ function currentPath() {
   else if (view === "recruit" && rPlan && rSaved) path += "/" + encodeURIComponent(rPlan.id) + "/" + rStep;
   else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab;
   else if (view === "flight") path += fpPath();
+  else if (view === "pathways") path += pwPath();
   else if (view === "strategy" && stOpenShared) path += "/shared/" + encodeURIComponent(stOpenShared.strategy.id);
   else if (view === "strategy" && stRec) path += "/" + stStep;
   else if (view === "groups" && groupOpen) path += "/" + encodeURIComponent(groupOpen.id) + (postOpen ? "/" + encodeURIComponent(postOpen.id) : "");
@@ -322,6 +323,7 @@ async function applyLocation() {
   if (view === "skillstable") await loadSkillsCommunity();
   if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); if (features.recruit && parts[1]) await openRPlan(parts[1], parts[2]); }
   if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) await openTeam(parts[1], parts[2]); }
+  if (view === "pathways") { pwBoard = null; pwNew = false; await loadPathways(); if (parts[1]) await pwOpenBoard(parts[1]); }
   if (view === "flight") { fpTab = parts[1] === "library" ? "library" : "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight(); if (fpTab === "library") { await loadFpLib(); if (parts[2]) await fpOpenLib(parts[2]); } else if (parts[1] === "b" && parts[2]) await fpOpenBoard(parts[2]); }
   if (view === "strategy") { await loadStrategy(); if (parts[1] === "shared" && parts[2]) await stOpenSharedFn(decodeURIComponent(parts[2])); else if (stRec && ST_STEPS_UI.some(x => x[0] === parts[1])) stStep = parts[1]; }
   if (view === "company" && company?.canEdit) await loadCompany();
@@ -369,6 +371,12 @@ function render() {
   }
   if (view === "recruit") {
     root.innerHTML = `${brandBar()}${recruitHeader()}${recruitView()}<p class="foot">Interview plans are private to you. Questions are AI-drafted: review them before use.</p>`;
+    bind();
+    syncUrl();
+    return;
+  }
+  if (view === "pathways") {
+    root.innerHTML = `${brandBar()}${pwHeader()}${pathwaysView()}<p class="foot">Pathways are private to you. AI maps are a starting point: check them against your own situation before you rely on them.</p>`;
     bind();
     syncUrl();
     return;
@@ -1702,6 +1710,7 @@ function currentSection() {
   if (view === "team") return "team";
   if (view === "recruit") return "recruit";
   if (view === "flight") return "flight";
+  if (view === "pathways") return "pathways";
   if (view === "strategy") return "strategy";
   if (view === "company") return "company";
   if (view === "hiring") return "hiring";
@@ -1719,6 +1728,7 @@ async function loadViewData() {
   else if (view === "team") { teamOpen = null; fbMember = ""; fbPanelKey = ""; await loadTeams(); }
   else if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); }
   else if (view === "flight") { fpTab = "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight(); }
+  else if (view === "pathways") { pwBoard = null; pwNew = false; await loadPathways(); }
   else if (view === "strategy") { stStep = "context"; await loadStrategy(); }
   else if (view === "company") { if (company?.canEdit) await loadCompany(); }
   else if (view === "admin" && viewer?.isAdmin) { adminTab = "usage"; adminEdit = adminUserEdit = null; adminFilter = ""; await loadAdmin(); }
@@ -2951,6 +2961,7 @@ document.addEventListener("input", event => {
 // ---- Hive progress: a friendly progress bar for the slow AI jobs ----
 var HP_KINDS = [
   [/^\/api\/eval\/insight/, "evaluation", "Reading your time picture", ["Counting the hours in the comb…", "Seeing who you buzzed with…", "Comparing time with your role map…", "Looking for what stands out…"]],
+  [/^\/api\/pathways\/(?:generate|revise)/, "flight", "Mapping the conditions", ["Watching the bees scout the routes…", "Working out what has to be true first…", "Sorting the stages into order…", "Checking what can happen in any order…", "Laying out the foundations…"]],
   [/^\/api\/flight\/(?:generate|suggest|revise)/, "flight", "Mapping the whole journey", ["Watching the bees leave the hive…", "Plotting the flight path…", "Working out what has to happen first…", "Charting the action itself…", "Thinking about the trip home…", "Counting what needs restocking…"]],
   [/^\/api\/strategy\/(?:generate|condense|baseline)/, "strategy", "Shaping your strategy", ["Surveying the meadow for where to play…", "Asking the hive how to win…", "Weighing capabilities against the comb…", "Stress-testing the honey stores…", "Aligning the pillars of the hive…", "Polishing the roof…"]],
   [/^\/api\/generate-board/, "board", "Building your honeycomb", ["Surveying the meadow for your role…", "Gathering nectar from job descriptions…", "Sorting competencies into cells…", "Colouring each hexagon…", "Checking nothing overlaps in the comb…", "Adding the finishing wax…"]],
@@ -4266,6 +4277,7 @@ document.addEventListener("click", async event => {
   if (text.length < 3) { showToast("Tell Hive what you'd like to change first."); return; }
   let ok = false;
   if (key === "fp") ok = await fpRevise(text);
+  else if (key === "pw") ok = await pwRevise(text);
   else if (key === "cf") ok = await cfRegenerate(text);
   else if (key === "fbs") ok = await fbSummarise(text);
   else if (key === "evi") ok = await evInsight(text);
@@ -4316,6 +4328,8 @@ function hiveView() {
     hiveCard("💬", "Feedback", `${plural(d.feedback.received, "reply", "replies")} received${d.feedback.waiting ? ` · ${d.feedback.waiting} waiting` : ""}`, `<p class="hint">Ask people who see you work how you are doing in a role, then turn their replies into one report for a proper review.</p>`, boards.length ? `<button type="button" class="btn primary" data-section="feedback">Open feedback</button>` : `<span class="hint">Create a role map first.</span>`),
     hiveCard("🐝", FP_NAME, plural(d.flight.count, "board"), fpRows || `<p class="hint">Map any process, from taking out the bins to launching a product, and see the whole journey on one page.</p>`, `<button type="button" class="btn primary" data-section="flight">${d.flight.count ? "Open " + FP_NAME : "Map your first process"}</button>${d.flight.count ? `<button type="button" class="btn" data-hive-fp="">＋ New</button>` : ""}`)
   ];
+  { const pd = d.pathways || { count: 0, recent: [] }; const pwRows = pd.recent.map(x => `<button type="button" class="hive-row" data-hive-pw="${esc(x.id)}"><b>${esc(x.title)}</b><small>${esc(timeAgo(x.updatedAt))}</small></button>`).join("");
+    cards.push(hiveCard("🌱", "Pathways", plural(pd.count, "pathway"), pwRows || `<p class="hint">Name a big ambition, such as becoming a CEO, and see the routes to it and the conditions that need to be true.</p>`, `<button type="button" class="btn primary" data-hive-pw="">${pd.count ? "Open Pathways" : "Map an ambition"}</button>${pd.count ? `<button type="button" class="btn" data-hive-pw="new">＋ New</button>` : ""}`)); }
   if (corp || myTeams.length) cards.push(hiveCard("👥", "My Team", features.team ? plural(d.teams, "team") + (myTeams.length ? ` · member of ${myTeams.length}` : "") : myTeams.length ? `member of ${myTeams.length}` : "🔒 Not enabled", `<p class="hint">${features.team ? "Set up a team, assign role maps and run review cycles." : myTeams.length ? "Your team assessments and reviews are here." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.team || myTeams.length ? "primary" : ""}" data-section="team">Open My Team</button>`));
   if (corp) {
     cards.push(hiveCard("🧭", "Strategy", features.strategy ? (d.strategy ? "In progress · updated " + esc(timeAgo(d.strategy.updatedAt)) : "Not started") : "🔒 Not enabled", `<p class="hint">${features.strategy ? (d.strategy ? esc(d.strategy.unit || "Your team strategy") : "Build a one-page team strategy with Playing to Win.") : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.strategy ? "primary" : ""}" data-section="strategy">${d.strategy ? "Continue strategy" : "Open Strategy"}</button>`));
@@ -4627,6 +4641,13 @@ document.addEventListener("click", async event => {
   const hb = t.closest?.("[data-hive-board]");
   if (hb) { state.selectedBoardId = hb.dataset.hiveBoard; view = "framework"; screen = "overview"; activeGroupId = null; try { await save(); } catch { /* opens anyway */ } render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-hive-new]")) { view = "framework"; screen = "overview"; newFormOpen = true; render(); window.scrollTo({ top: 0 }); return; }
+  const hp = t.closest?.("[data-hive-pw]");
+  if (hp) {
+    view = "pathways"; pwBoard = null; pwNew = false; await loadPathways();
+    const w = hp.dataset.hivePw;
+    if (w === "new") pwNew = true; else if (w) await pwOpenBoard(w); else if (!pwBoards.length) pwNew = true;
+    render(); window.scrollTo({ top: 0 }); return;
+  }
   const hf = t.closest?.("[data-hive-fp]");
   if (hf) {
     view = "flight"; fpTab = "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight();
@@ -4923,6 +4944,171 @@ function mobileCenter() {
   });
 }
 new MutationObserver(() => { cancelAnimationFrame(mobileTick); mobileTick = requestAnimationFrame(mobileCenter); }).observe(root, { childList: true });
+
+// ---- Pathways: the conditions that have to be true for a future ambition ----
+var pwBoards = [], pwLoaded = false, pwBoard = null, pwNew = false, pwArm = "";
+var PW_TRY = ["Become a CEO", "Become a parent", "Buy a first home", "Run a marathon", "Change careers"];
+var PW_ICON = { none: "○", progress: "◐", done: "●" };
+var PW_NEXT = { none: "progress", progress: "done", done: "none" };
+var PW_LABEL = { none: "Not started", progress: "In progress", done: "In place" };
+async function loadPathways() {
+  pwLoaded = false;
+  try { pwBoards = (await api("/api/pathways")).boards || []; }
+  catch (error) { showToast(error.message); }
+  pwLoaded = true;
+}
+async function pwOpenBoard(id) {
+  try { pwBoard = (await api("/api/pathways/" + encodeURIComponent(id))).board; return true; }
+  catch (error) { showToast(error.message); pwBoard = null; return false; }
+}
+function pwPath() { return pwBoard ? "/" + encodeURIComponent(pwBoard.id) : ""; }
+function pwAll(b) {
+  return [...b.foundations, ...b.before.flatMap(s => s.conditions), ...b.after.flatMap(s => s.conditions), ...b.routes.flatMap(r => r.stages.flatMap(s => s.conditions))];
+}
+function pwPctOf(list) {
+  if (!list.length) return 0;
+  return Math.round(100 * list.reduce((n, c) => n + (c.status === "done" ? 1 : c.status === "progress" ? 0.5 : 0), 0) / list.length);
+}
+function pwRoutePct(b, r) {
+  return pwPctOf([...b.foundations, ...b.before.flatMap(s => s.conditions), ...b.after.flatMap(s => s.conditions), ...r.stages.flatMap(s => s.conditions)]);
+}
+function pwFindStage(b, id) {
+  return [...b.before, ...b.after, ...b.routes.flatMap(r => r.stages)].find(s => s.id === id) || null;
+}
+function pwHeader() {
+  return `<header class="top"><div><div class="eyebrow">Pathways</div><h1 class="title">Set up the conditions for what you want to become</h1><p class="sub">Name a significant ambition, such as becoming a CEO or a parent. Hive finds the different routes to it, then breaks each into stages and the conditions that need to be true, in the right order. Mark where you are today and see what to build next.</p><div class="fp-brand"><div class="fp-tag">Big ambitions are built from <b>conditions</b>.</div><p>Start with what has to be true. Then take each stage into a Flight Path to think it through in depth.</p></div></div></header>`;
+}
+function pwChip(c) {
+  return `<button type="button" class="pw-c pw-s-${c.status}" data-pw-cond="${esc(c.id)}" title="${esc(PW_LABEL[c.status])}. Click to change."><span class="pw-ic" aria-hidden="true">${PW_ICON[c.status]}</span><span>${esc(c.text)}</span><span class="pw-sr">${esc(PW_LABEL[c.status])}</span></button>`;
+}
+function pwStageCard(s) {
+  const done = s.conditions.filter(c => c.status === "done").length;
+  return `<div class="pw-stage"><h4>${esc(s.name)}</h4><div class="pw-count">${done} of ${s.conditions.length} in place</div>${s.conditions.map(pwChip).join("")}<button type="button" class="linklike pw-plan" data-pw-plan="${esc(s.id)}">Plan this in Flight Path ↗</button></div>`;
+}
+function pwRow(stages) {
+  const steps = [...new Set(stages.map(s => s.step))].sort((a, b) => a - b);
+  return `<div class="pw-row">${steps.map((st, i) => {
+    const col = stages.filter(s => s.step === st);
+    return `${i ? `<span class="pw-arrow" aria-hidden="true">→</span>` : ""}<div class="pw-col">${col.length > 1 ? `<span class="pw-any">${col.length} stages, any order</span>` : ""}${col.map(pwStageCard).join("")}</div>`;
+  }).join("")}</div>`;
+}
+function pwBoardView() {
+  const b = pwBoard;
+  const routes = b.routes.map((r, i) => `<section class="detail pw-route pw-r${i % 4}"><div class="pw-rhead"><div><h3>${esc(r.name)}</h3>${r.summary ? `<p class="hint">${esc(r.summary)}</p>` : ""}</div><div class="pw-pct"><b>${pwRoutePct(b, r)}%</b><small>in place</small></div></div>${pwRow(r.stages)}</section>`).join("");
+  const split = b.routes.length > 1;
+  return `<div class="fp-bar"><button type="button" class="btn" data-pw-back="1">← My pathways</button></div>
+<section class="detail fp-head"><input class="text fp-title" data-pw-title="1" maxlength="80" value="${esc(b.title)}" aria-label="Pathway title" placeholder="Name this pathway">
+<p class="pw-amb">Ambition: <b>${esc(b.ambition)}</b>${b.context ? ` · <span class="hint">${esc(b.context)}</span>` : ""}</p>
+${b.summary ? `<p>${esc(b.summary)}</p>` : ""}
+<p class="hint">Click a condition to move it from ○ not started, to ◐ in progress, to ● in place. Stages in the same column can be done in any order. Pathways are private to you.</p>
+<div class="pw-ready">${b.routes.map((r, i) => `<span class="pw-rd pw-r${i % 4}"><b>${esc(r.name)}</b> ${pwRoutePct(b, r)}%</span>`).join("")}</div>
+<div class="actions"><button type="button" class="btn" data-pw-print="1">🖨 Print / PDF</button><button type="button" class="btn danger" data-pw-del="1">${pwArm === "del" ? "Click again to delete" : "Delete"}</button></div></section>
+${fbBox("pw", "✨ Update the pathway", "e.g. Add a route through acquisition, split finances into two stages, make the conditions more specific")}
+<section class="detail pw-found"><h3>Foundations <small>true whichever route you take</small></h3><div class="pw-grid">${b.foundations.map(pwChip).join("")}</div></section>
+${b.before.length ? `<section class="detail pw-route"><div class="pw-rhead"><div><h3>Where every route starts</h3></div></div>${pwRow(b.before)}</section>` : ""}
+${split ? `<p class="pw-split">Then choose a route ⤵</p>` : ""}
+${routes}
+${b.after.length ? `<p class="pw-split">${split ? "The routes come together ⤵" : "Then ⤵"}</p><section class="detail pw-route"><div class="pw-rhead"><div><h3>${split ? "Where the routes meet" : "Finally"}</h3></div></div>${pwRow(b.after)}</section>` : ""}`;
+}
+function pwNewForm() {
+  return `<form class="detail fp-new" data-pw-form="1"><h2>What do you want to become or achieve?</h2>
+<p class="hint">Something significant that needs the right conditions to be true. Hive finds the routes to it and sets out what each needs, in order.</p>
+<label class="label">Your ambition<input class="text" name="ambition" maxlength="120" placeholder="e.g. Become a CEO" required></label>
+<div class="fp-tries">${PW_TRY.map(t => `<button type="button" class="fp-chip" data-pw-try="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+<label class="label">Where are you starting from? Anything Hive should know? (optional)<textarea class="text" name="context" rows="2" maxlength="400" placeholder="e.g. Ten years in marketing, now a director, in my late thirties"></textarea></label>
+<div class="actions"><button type="submit" class="btn primary">✨ Map my pathway</button>${pwBoards.length ? `<button type="button" class="btn" data-pw-cancel="1">Cancel</button>` : ""}</div></form>`;
+}
+function pwListView() {
+  const showNew = pwNew || !pwBoards.length;
+  const cards = pwBoards.map(b => `<article class="group-card fp-card"><div class="eyebrow">Pathway</div><h3>${esc(b.title || "Untitled")}</h3>${b.routes.map(r => `<p class="pw-mini"><span>${esc(r.name)}</span><b>${r.pct}%</b></p>`).join("")}<p class="hint">${esc(timeAgo(b.updatedAt))}</p><div class="actions"><button type="button" class="btn primary" data-pw-open="${esc(b.id)}">Open</button></div></article>`).join("");
+  return `${showNew ? pwNewForm() : ""}<section><div class="section-head"><div><h2>My pathways</h2><p class="hint">Your ambitions, each broken into routes, stages and conditions. Private to you.</p></div>${showNew ? "" : `<div class="actions"><button type="button" class="btn primary" data-pw-new="1">＋ New pathway</button></div>`}</div>${pwBoards.length ? `<div class="group-grid">${cards}</div>` : `<p class="hint">Nothing here yet. Describe an ambition above to begin.</p>`}</section>`;
+}
+function pathwaysView() {
+  if (!pwLoaded) return `<div class="empty">Loading…</div>`;
+  return pwBoard ? pwBoardView() : pwListView();
+}
+async function pwRevise(text) {
+  if (!pwBoard) return false;
+  try {
+    const r = await api("/api/pathways/revise", { method: "POST", body: JSON.stringify({ id: pwBoard.id, feedback: text }) });
+    pwBoard = r.board; render(); showToast("Pathway updated. Your progress on unchanged conditions is kept.");
+    return true;
+  } catch (error) { showToast(error.message); return false; }
+}
+function pwPrint(b) {
+  const list = cs => `<ul class="pw-pl">${cs.map(c => `<li>${PW_ICON[c.status]} ${esc(c.text)}</li>`).join("")}</ul>`;
+  const grid = stages => `<div class="pw-pgrid">${stages.map(s => `<div class="pw-pst"><h4>${esc(s.name)} <small>step ${s.step}</small></h4>${list(s.conditions)}</div>`).join("")}</div>`;
+  const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · Pathways</div><h1>${esc(b.title)}</h1><p>Ambition: ${esc(b.ambition)} · ○ not started · ◐ in progress · ● in place · stages with the same step number can be done in any order</p></div>
+<h2>Foundations <small>true whichever route you take</small></h2>${list(b.foundations)}
+${b.before.length ? `<h2>Where every route starts</h2>${grid(b.before)}` : ""}
+${b.routes.map(r => `<h2>${esc(r.name)} <small>${pwRoutePct(b, r)}% in place</small></h2>${r.summary ? `<p>${esc(r.summary)}</p>` : ""}${grid(r.stages)}`).join("")}
+${b.after.length ? `<h2>${b.routes.length > 1 ? "Where the routes meet" : "Finally"}</h2>${grid(b.after)}` : ""}</section>`;
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = `Pathways - ${b.title || "Hive"}`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  setTimeout(() => window.print(), 300);
+}
+document.addEventListener("submit", async event => {
+  const form = event.target.closest?.("[data-pw-form]");
+  if (!form) return;
+  event.preventDefault();
+  const f = new FormData(form);
+  const ambition = String(f.get("ambition") || "").trim();
+  if (ambition.length < 3) { showToast("Say what you want to become or achieve, in a few words."); return; }
+  try {
+    const r = await api("/api/pathways/generate", { method: "POST", body: JSON.stringify({ ambition, context: f.get("context") || "" }) });
+    pwBoard = r.board; pwNew = false; pwArm = "";
+    await loadPathways(); render(); syncUrl(); window.scrollTo({ top: 0 });
+  } catch (error) { showToast(error.message); }
+});
+document.addEventListener("change", async event => {
+  const el = event.target;
+  if (view !== "pathways" || !pwBoard || !el.matches?.("[data-pw-title]")) return;
+  const title = el.value.trim();
+  if (!title) { el.value = pwBoard.title; return; }
+  try { await api("/api/pathways/rename", { method: "POST", body: JSON.stringify({ id: pwBoard.id, title }) }); pwBoard.title = title; showToast("Saved."); }
+  catch (error) { showToast(error.message); el.value = pwBoard.title; }
+});
+document.addEventListener("click", async event => {
+  if (view !== "pathways") return;
+  const q = sel => event.target.closest?.(sel);
+  let el;
+  if ((el = q("[data-pw-try]"))) { const i = document.querySelector("[data-pw-form] [name=ambition]"); if (i) { i.value = el.dataset.pwTry; i.focus(); } return; }
+  if (q("[data-pw-new]")) { pwNew = true; render(); window.scrollTo({ top: 0 }); return; }
+  if (q("[data-pw-cancel]")) { pwNew = false; render(); return; }
+  if ((el = q("[data-pw-open]"))) { if (await pwOpenBoard(el.dataset.pwOpen)) { pwArm = ""; render(); syncUrl(); window.scrollTo({ top: 0 }); } return; }
+  if (q("[data-pw-back]")) { pwBoard = null; pwArm = ""; await loadPathways(); render(); syncUrl(); window.scrollTo({ top: 0 }); return; }
+  if (q("[data-pw-print]") && pwBoard) { pwPrint(pwBoard); return; }
+  if (q("[data-pw-del]") && pwBoard) {
+    if (pwArm !== "del") { pwArm = "del"; render(); return; }
+    try { await api("/api/pathways/delete", { method: "POST", body: JSON.stringify({ id: pwBoard.id }) }); pwBoard = null; pwArm = ""; await loadPathways(); render(); syncUrl(); showToast("Pathway deleted."); }
+    catch (error) { showToast(error.message); }
+    return;
+  }
+  if ((el = q("[data-pw-cond]")) && pwBoard) {
+    const c = pwAll(pwBoard).find(x => x.id === el.dataset.pwCond);
+    if (!c) return;
+    c.status = PW_NEXT[c.status];
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+    try { await api("/api/pathways/status", { method: "POST", body: JSON.stringify({ id: pwBoard.id, cond: c.id, status: c.status }) }); }
+    catch (error) { showToast(error.message); await pwOpenBoard(pwBoard.id); render(); }
+    return;
+  }
+  if ((el = q("[data-pw-plan]")) && pwBoard) {
+    const s = pwFindStage(pwBoard, el.dataset.pwPlan);
+    if (!s) return;
+    try {
+      const r = await api("/api/flight/generate", { method: "POST", body: JSON.stringify({ statement: (s.name + ": " + pwBoard.ambition).slice(0, 120), context: ("Conditions to establish: " + s.conditions.map(c => c.text).join("; ")).slice(0, 300), mode: "life", kind: "challenge" }) });
+      view = "flight"; fpTab = "mine"; fpBoard = fpMerge(r.board); fpNew = false; fpLibOpen = null; fpSug = null; fpArm = ""; fpDirty = false;
+      await loadFlight(); render(); syncUrl(); window.scrollTo({ top: 0 }); fpGrow();
+      showToast("Flight Path board created for this stage.");
+    } catch (error) { showToast(error.message); }
+    return;
+  }
+});
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 if (new URLSearchParams(location.search).has("renewed")) {
