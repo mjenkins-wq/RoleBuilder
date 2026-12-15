@@ -820,3 +820,5 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .pw-pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 14px;margin-bottom:10px}
 .pw-pst{break-inside:avoid;border:1px solid #ddd;border-radius:8px;padding:6px 8px}
 .pw-pst h4{margin:0 0 2px;font-size:13px}.pw-pst small{font-weight:400;color:#888}
+
+.pw-from{margin:6px 0;padding:6px 10px;background:var(--peach);border-radius:8px;font-size:14px}

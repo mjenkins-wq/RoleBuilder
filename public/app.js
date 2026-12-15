@@ -3919,7 +3919,7 @@ var fpLib = null, fpLibQ = "", fpLibCat = "", fpLibMode = "", fpLibOpen = null, 
 
 function fpMerge(b) {
   const verbs = (b?.verbs || []).map(v => ({ name: String(v.name || ""), items: (v.items || []).map(String) }));
-  return { id: b.id, title: b.title || "", mode: b.mode === "work" ? "work" : "life", kind: b.kind === "challenge" ? "challenge" : "process", category: b.category || "Other", core: Number.isInteger(b.core) ? Math.min(Math.max(b.core, 0), Math.max(verbs.length - 1, 0)) : 0, verbs, publishedId: b.publishedId || "", ownerName: b.ownerName || "", starter: !!b.starter, uses: b.uses || 0, fromId: b.fromId || "" };
+  return { id: b.id, title: b.title || "", mode: b.mode === "work" ? "work" : "life", kind: b.kind === "challenge" ? "challenge" : "process", category: b.category || "Other", core: Number.isInteger(b.core) ? Math.min(Math.max(b.core, 0), Math.max(verbs.length - 1, 0)) : 0, verbs, publishedId: b.publishedId || "", ownerName: b.ownerName || "", starter: !!b.starter, uses: b.uses || 0, fromId: b.fromId || "", pathway: b.pathway || null };
 }
 async function loadFlight() {
   fpLoaded = false;
@@ -4011,6 +4011,7 @@ function fpBoardView() {
   return `<div class="fp-bar"><button type="button" class="btn" data-fp-back="1">← My boards</button><span class="fp-status" id="fpStatus">Saved ✓</span></div>
 <section class="detail fp-head"><input class="text fp-title" data-fp-title="1" maxlength="80" value="${esc(b.title)}" aria-label="Board title" placeholder="Name this board">
 <div class="fp-meta"><label>Category <select data-fp-cat="1">${cats.map(c => `<option ${c === b.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label><span class="pill ok">${b.mode === "work" ? "Work" : "Personal"}${b.kind === "challenge" ? " · Challenge" : ""}</span>${b.publishedId ? `<span class="pill ok">Shared in the library</span>` : ""}</div>
+${b.pathway ? `<p class="pw-from">🌱 Part of the pathway <button type="button" class="linklike" data-fp-topw="${esc(b.pathway.id)}">${esc(b.pathway.title)}</button> · stage: <b>${esc(b.pathway.stage)}</b></p>` : ""}
 <p class="hint">Each box is a prompt, not an answer: ask yourself what sits behind it. Edit anything. Use ◀ ▶ to reorder, ★ to mark the action itself, and ＋ to add a prompt (up to ${FP_MAX_ITEMS} per verb).</p>
 <div class="actions"><button type="button" class="btn primary" data-fp-suggest="1">✨ What am I missing?</button><button type="button" class="btn" data-fp-print="1">🖨 One-page print / PDF</button>${b.publishedId ? `<button type="button" class="btn" data-fp-publish="1">Update shared copy</button><button type="button" class="btn" data-fp-unpublish="1">Stop sharing</button>` : `<button type="button" class="btn" data-fp-publish="1">Share to the library</button>`}<button type="button" class="btn" data-fp-dup="1">Copy board</button><button type="button" class="btn danger" data-fp-del="1">${fpArm === "board" ? "Click again to delete" : "Delete"}</button></div></section>
 ${fbBox("fp", "✨ Update the board", "e.g. Add more about travel, split Prepare into two verbs, make the prompts less technical", fpPrev ? `<button type="button" class="btn" data-fp-undo="1">↶ Undo last update</button>` : "")}
@@ -4983,7 +4984,7 @@ function pwChip(c) {
 }
 function pwStageCard(s) {
   const done = s.conditions.filter(c => c.status === "done").length;
-  return `<div class="pw-stage"><h4>${esc(s.name)}</h4><div class="pw-count">${done} of ${s.conditions.length} in place</div>${s.conditions.map(pwChip).join("")}<button type="button" class="linklike pw-plan" data-pw-plan="${esc(s.id)}">Plan this in Flight Path ↗</button></div>`;
+  return `<div class="pw-stage"><h4>${esc(s.name)}</h4><div class="pw-count">${done} of ${s.conditions.length} in place</div>${s.conditions.map(pwChip).join("")}<button type="button" class="linklike pw-plan" data-pw-plan="${esc(s.id)}">${s.flightId ? "Open its Flight Path ↗" : "Plan this in Flight Path ↗"}</button></div>`;
 }
 function pwRow(stages) {
   const steps = [...new Set(stages.map(s => s.step))].sort((a, b) => a - b);
@@ -5051,6 +5052,13 @@ ${b.after.length ? `<h2>${b.routes.length > 1 ? "Where the routes meet" : "Final
   window.addEventListener("afterprint", done);
   setTimeout(() => window.print(), 300);
 }
+document.addEventListener("click", async event => {
+  const el = event.target.closest?.("[data-fp-topw]");
+  if (!el) return;
+  await fpSaveNow();
+  view = "pathways"; pwNew = false; pwBoard = null; await loadPathways(); await pwOpenBoard(el.dataset.fpTopw);
+  render(); syncUrl(); window.scrollTo({ top: 0 });
+});
 document.addEventListener("submit", async event => {
   const form = event.target.closest?.("[data-pw-form]");
   if (!form) return;
@@ -5100,8 +5108,13 @@ document.addEventListener("click", async event => {
   if ((el = q("[data-pw-plan]")) && pwBoard) {
     const s = pwFindStage(pwBoard, el.dataset.pwPlan);
     if (!s) return;
+    if (s.flightId) {
+      if (await fpOpenBoard(s.flightId)) { view = "flight"; fpTab = "mine"; fpNew = false; fpLibOpen = null; render(); syncUrl(); window.scrollTo({ top: 0 }); fpGrow(); return; }
+      s.flightId = "";
+    }
     try {
-      const r = await api("/api/flight/generate", { method: "POST", body: JSON.stringify({ statement: (s.name + ": " + pwBoard.ambition).slice(0, 120), context: ("Conditions to establish: " + s.conditions.map(c => c.text).join("; ")).slice(0, 300), mode: "life", kind: "challenge" }) });
+      const r = await api("/api/flight/generate", { method: "POST", body: JSON.stringify({ pathway: { id: pwBoard.id, stageId: s.id }, statement: (s.name + ": " + pwBoard.ambition).slice(0, 120), context: ("Conditions to establish: " + s.conditions.map(c => c.text).join("; ")).slice(0, 300), mode: "life", kind: "challenge" }) });
+      s.flightId = r.board.id;
       view = "flight"; fpTab = "mine"; fpBoard = fpMerge(r.board); fpNew = false; fpLibOpen = null; fpSug = null; fpArm = ""; fpDirty = false;
       await loadFlight(); render(); syncUrl(); window.scrollTo({ top: 0 }); fpGrow();
       showToast("Flight Path board created for this stage.");

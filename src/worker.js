@@ -2076,7 +2076,7 @@ function pwStages(list, max, carry) {
     const name = stClip(s?.name, 48).replace(/\n/g, " ");
     if (!name) return;
     const step = Number.isFinite(Number(s?.step)) ? Number(s.step) : i + 1;
-    stages.push({ id: PW_ID.test(String(s?.id || "")) ? s.id : uid().slice(0, 8), name, step, conditions: pwConds(s?.conditions, carry).slice(0, PW_MAX_CONDS), i });
+    stages.push({ id: PW_ID.test(String(s?.id || "")) ? s.id : uid().slice(0, 8), name, step, conditions: pwConds(s?.conditions, carry).slice(0, PW_MAX_CONDS), flightId: PW_ID.test(String(s?.flightId || "")) ? s.flightId : "", i });
   });
   const steps = [...new Set(stages.map((s) => s.step))].sort((a, b) => a - b);
   stages.sort((a, b) => a.step - b.step || a.i - b.i);
@@ -2163,6 +2163,7 @@ function fpNormBoard(input, prev) {
     category: fpCategory(input?.category, mode),
     core, verbs,
     fromId: prev?.fromId || (input?.fromId ? String(input.fromId).slice(0, 60) : ""),
+    pathway: prev?.pathway || null,
     publishedId: prev?.publishedId || "",
     createdAt: prev?.createdAt || now,
     updatedAt: now,
@@ -3961,6 +3962,10 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const b = await this.fpGet(subject, id);
     if (!b) return true;
     if (b.publishedId) await this.ctx.storage.delete(`fppub:${b.publishedId}`);
+    if (b.pathway?.id) {
+      const pw = await this.pwGet(subject, b.pathway.id);
+      if (pw) { for (const st of [...pw.before, ...pw.after, ...pw.routes.flatMap((r) => r.stages)]) if (st.flightId === b.id) st.flightId = ""; await this.ctx.storage.put(`pw:${subject}:${pw.id}`, pw); }
+    }
     await this.ctx.storage.delete(`fp:${subject}:${b.id}`);
     return true;
   }
@@ -3988,6 +3993,12 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     draft.id = id;
     if (!draft.title) draft.title = statement;
     if (inappropriate(fpStrings(draft).join(" \n "))) throw new TypeError("The draft contained wording that isn't appropriate. Please rephrase and try again.");
+    const link = p?.pathway;
+    if (link && PW_ID.test(String(link.id || "")) && PW_ID.test(String(link.stageId || ""))) {
+      const pw = await this.pwGet(subject, link.id);
+      const st = pw && [...pw.before, ...pw.after, ...pw.routes.flatMap((r) => r.stages)].find((x) => x.id === link.stageId);
+      if (st) { st.flightId = id; await this.ctx.storage.put(`pw:${subject}:${pw.id}`, pw); draft.pathway = { id: pw.id, stageId: st.id, title: pw.title, stage: st.name }; }
+    }
     await this.ctx.storage.put(`fp:${subject}:${id}`, draft);
     return { board: draft };
   }
@@ -4764,6 +4775,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       fail: "The AI couldn't update this pathway just now.",
     });
     const next = { ...draft, id: b.id, ambition: b.ambition, context: b.context, title: b.title, createdAt: b.createdAt, updatedAt: new Date().toISOString() };
+    const fl = new Map([...b.before, ...b.after, ...b.routes.flatMap((r) => r.stages)].filter((x) => x.flightId).map((x) => [x.name.toLowerCase(), x.flightId]));
+    for (const x of [...next.before, ...next.after, ...next.routes.flatMap((r) => r.stages)]) if (!x.flightId && fl.has(x.name.toLowerCase())) x.flightId = fl.get(x.name.toLowerCase());
     if (inappropriate(pwStrings(next).join(" \n "))) throw new TypeError("The update contained wording that isn't appropriate. Please rephrase and try again.");
     await this.ctx.storage.put(`pw:${subject}:${b.id}`, next);
     return { board: next };
@@ -4813,7 +4826,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       max: 3000,
       fail: "The AI couldn't update this board just now.",
     });
-    const next = { ...draft, id: b.id, title: b.title, category: b.category, mode: b.mode, kind: b.kind, createdAt: b.createdAt, publishedId: b.publishedId, fromId: b.fromId, updatedAt: new Date().toISOString() };
+    const next = { ...draft, id: b.id, title: b.title, category: b.category, mode: b.mode, kind: b.kind, createdAt: b.createdAt, publishedId: b.publishedId, fromId: b.fromId, pathway: b.pathway || null, updatedAt: new Date().toISOString() };
     if (inappropriate(fpStrings(next).join(" \n "))) throw new TypeError("The update contained wording that isn't appropriate. Please rephrase and try again.");
     await this.ctx.storage.put(`fp:${subject}:${b.id}`, next);
     return { board: next };
