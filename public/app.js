@@ -185,7 +185,7 @@ window.addEventListener("resize", () => {
 function overview(b) {
   if (!b) return `<div class="empty">No role map yet. Choose <b>New role map</b> to create one.</div>`;
   if (screen === "detail") return detail(b);
-  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div>${boardTools(b)}</div>${b.basedOn ? `<p class="gen-note">Adapted from ${esc(b.basedOn.role)} by ${esc(b.basedOn.author)}</p>` : ""}${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${shareOpen ? shareForm(b) : ""}${honeycombMarkup(b)}</section>`;
+  return `<section><div class="section-head"><div><h2>${esc(b.role)}</h2><p>Core areas of focus · select a header to open and edit its focus areas.</p></div>${boardTools(b)}</div>${b.basedOn ? `<p class="gen-note">Adapted from ${esc(b.basedOn.role)} by ${esc(b.basedOn.author)}</p>` : ""}${lastGenerationNote && lastGenerationBoardId === b.id ? `<p class="gen-note">${esc(lastGenerationNote)}</p>` : ""}${refineFormOpen ? refineRoleForm(b) : ""}${shareOpen ? shareForm(b) : ""}${personShareOpen ? personShareForm(b) : ""}${honeycombMarkup(b)}</section>`;
 }
 function detail(b) {
   const group = b.groups.find(g => g.id === activeGroupId);
@@ -1507,14 +1507,15 @@ const TOOL_ICONS = {
   share: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>',
   people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14.2c2.4.3 4 2.4 4 5"/>',
   refine: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
-  header: '<path d="M8 3h8l5 9-5 9H8l-5-9z"/><path d="M12 9v6M9 12h6"/>'
+  header: '<path d="M8 3h8l5 9-5 9H8l-5-9z"/><path d="M12 9v6M9 12h6"/>',
+  person: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M19 8v6M16 11h6"/>'
 };
 function toolButton(icon, tip, attrs = "", on = false) {
   return `<button type="button" class="icon-btn${on ? " on" : ""}" ${attrs} data-tip="${esc(tip)}" aria-label="${esc(tip)}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TOOL_ICONS[icon]}</svg></button>`;
 }
 function boardTools(b) {
   const shared = myPublished[b.id];
-  return `<div class="board-tools" role="toolbar" aria-label="Board tools">${toolButton("header", "Add a header", "data-add-header")}${toolButton("refine", "Refine with AI: make a new, improved copy of this board", "data-refine-toggle")}${toolButton("share", shared ? "Shared publicly in " + shared.category + ". Click to update or stop sharing" : "Share this board publicly", "data-share-toggle", !!shared)}${toolButton("export", "Export this map (print or save as PDF)", 'data-export="map"')}</div>`;
+  return `<div class="board-tools" role="toolbar" aria-label="Board tools">${toolButton("header", "Add a header", "data-add-header")}${toolButton("refine", "Refine with AI: make a new, improved copy of this board", "data-refine-toggle")}${toolButton("share", shared ? "Shared publicly in " + shared.category + ". Click to update or stop sharing" : "Share this board publicly", "data-share-toggle", !!shared)}${toolButton("person", "Send a private copy to a person (not the community)", "data-sendp-toggle", personShareOpen)}${toolButton("export", "Export this map (print or save as PDF)", 'data-export="map"')}</div>`;
 }
 
 // ---- Editing headers and focus areas: safe deletes and easy moves ----
@@ -5151,7 +5152,7 @@ function offerBanner() {
   if (!offers?.length) return "";
   return offers.map(o => {
     const sh = o.offer.kind === "share", n = sh ? o.offer.snapshot.groups.reduce((t, g) => t + g.areas.length, 0) : 0;
-    return `<section class="detail give-banner offer-banner"><h2>${esc(o.inviterName || "Someone")} has set up a Role Map for you</h2><p><b>${esc(o.offer.role)}</b>${sh ? ` · ${plural(o.offer.snapshot.groups.length, "header")}, ${plural(n, "focus area")}` : " · Hive will build it for you"}. Add it to start mapping the role and scoring yourself.</p><div class="actions"><button type="button" class="btn primary" data-offer-take="${esc(o.id)}">${sh ? "Add it to my Role Maps" : "Build it for me"}</button><button type="button" class="linklike" data-offer-dismiss="${esc(o.id)}">No thanks</button></div></section>`;
+    return `<section class="detail give-banner offer-banner"><h2>${esc(o.inviterName || "Someone")} ${o.offer.direct ? "has shared a Role Map with you" : "has set up a Role Map for you"}</h2><p><b>${esc(o.offer.role)}</b>${sh ? ` · ${plural(o.offer.snapshot.groups.length, "header")}, ${plural(n, "focus area")}` : " · Hive will build it for you"}. Add it to start mapping the role and scoring yourself.</p>${o.offer.note ? `<p class="hint">“${esc(o.offer.note)}”</p>` : ""}<div class="actions"><button type="button" class="btn primary" data-offer-take="${esc(o.id)}">${sh ? "Add it to my Role Maps" : "Build it for me"}</button><button type="button" class="linklike" data-offer-dismiss="${esc(o.id)}">No thanks</button></div></section>`;
   }).join("");
 }
 document.addEventListener("change", event => {
@@ -5196,6 +5197,39 @@ document.addEventListener("click", async event => {
   }
   try { await api("/api/invites/offer", { method: "POST", body: JSON.stringify({ id }) }); } catch (error) { showToast(error.message); return; }
   offers = offers.filter(x => x.id !== id); render();
+});
+
+
+// ---- Sending a private copy of a role map to a person ----
+var personShareOpen = false, personShareText = "", personShareNote = "", personShareResults = null;
+function personShareForm(b) {
+  const res = personShareResults ? `<ul class="inv-results">${personShareResults.map(r => `<li class="${r.status === "skipped" ? "bad" : "ok"}"><b>${esc(r.email)}</b> · ${esc(r.message)}</li>`).join("")}</ul>` : "";
+  return `<div class="detail inline-form person-share"><h3>Send a copy to a person</h3><p class="hint">This is private: only the people you name get it, and it does not go to the community. They receive a fresh copy of the headers and focus areas${b.skills?.items?.length ? " and Top skills" : ""}, with none of your scores or notes, and choose whether to add it. They need to be on Hive already. Not yet? Invite them from Invite people and choose to share a Role Map.</p>
+<label class="label" for="psEmails">Their email address (up to 5, one per line)</label><textarea class="text" id="psEmails" rows="2" maxlength="600" placeholder="name@company.com">${esc(personShareText)}</textarea>
+<label class="label" for="psNote">A short note (optional)</label><textarea class="text" id="psNote" rows="2" maxlength="300" placeholder="Why you are sharing it">${esc(personShareNote)}</textarea>
+<div class="actions"><button type="button" class="btn primary" data-sendp-go>Send</button><button type="button" class="btn" data-sendp-close>Close</button></div>${res}</div>`;
+}
+document.addEventListener("input", event => {
+  if (event.target?.id === "psEmails") personShareText = event.target.value;
+  else if (event.target?.id === "psNote") personShareNote = event.target.value;
+});
+document.addEventListener("click", async event => {
+  const t = event.target;
+  if (t.closest?.("[data-sendp-toggle]")) { personShareOpen = !personShareOpen; personShareResults = null; render(); document.querySelector("#psEmails")?.focus(); return; }
+  if (t.closest?.("[data-sendp-close]")) { personShareOpen = false; render(); return; }
+  const go = t.closest?.("[data-sendp-go]");
+  if (!go) return;
+  const b = board(), people = invParse(personShareText);
+  if (!b || !people.length) { showToast("Add at least one email address."); return; }
+  go.disabled = true;
+  try {
+    const r = await api("/api/invites/share-board", { method: "POST", body: JSON.stringify({ boardId: b.id, people, note: personShareNote }) });
+    personShareResults = r.results;
+    personShareText = r.results.filter(x => x.status === "skipped").map(x => x.email).join("\n");
+    const n = r.results.filter(x => x.status === "sent").length;
+    if (n) { personShareNote = ""; showToast("Role Map sent to " + plural(n, "person", "people") + "."); }
+    render();
+  } catch (error) { go.disabled = false; showToast(error.message); }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----

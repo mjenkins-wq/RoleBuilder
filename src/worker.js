@@ -776,6 +776,7 @@ export default {
         if (text.length > 20_000) return json({ error: "That's too large." }, 413);
         const p = JSON.parse(text || "{}");
         if (url.pathname === "/api/invites/send") return json(await store.inviteSend(subject, email, p, url.origin));
+        if (url.pathname === "/api/invites/share-board") return json(await store.boardShare(subject, email, p, url.origin));
         if (url.pathname === "/api/invites/offer") return json({ ok: await store.offerClaim(email, p?.id) });
         if (url.pathname === "/api/invites/remind") return json(await store.inviteRemind(subject, email, p?.id, url.origin));
         if (url.pathname === "/api/invites/link") return json(await store.inviteLinkSet(subject, url.origin, String(p?.action || "")));
@@ -4745,6 +4746,41 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!link) return { inviterName: "" };
     const profile = await this.getProfile(link.subject);
     return { inviterName: profile ? this.#fullName(profile, "") : "" };
+  }
+
+  async boardShare(subject, email, p, origin) {
+    const profile = await this.getProfile(subject);
+    if (!profile) throw new TypeError("Please complete your profile first.");
+    const st = await this.getUserState(subject, email);
+    const b = (st.boards || []).find((x) => x.id === String(p?.boardId || "") && !x.assignedTeam);
+    if (!b) throw new TypeError("Choose one of your own role maps to send.");
+    const note = fbTxt(p?.note, 300);
+    if (note && inappropriate(note)) throw new TypeError("Please keep your note appropriate.");
+    const people = [...new Set((Array.isArray(p?.people) ? p.people : []).slice(0, 5).map((x) => emailLower(x?.email)).filter(Boolean))];
+    if (!people.length) throw new TypeError("Add at least one email address.");
+    const snapshot = {
+      role: cleanLine(b.role, 80),
+      groups: (b.groups || []).slice(0, 10).map((gr) => ({ title: cleanLine(gr.title, 80), areas: (gr.activities || []).slice(0, 20).map((x) => cleanLine(x.title, 120)).filter(Boolean) })).filter((gr) => gr.title),
+      skills: (b.skills?.items || []).slice(0, 10).map((x) => ({ title: cleanLine(x.title, 80), description: cleanLine(x.description, 200), category: cleanLine(x.category, 40) })).filter((x) => x.title),
+    };
+    if (typeof b.managesPeople === "boolean") snapshot.managesPeople = b.managesPeople;
+    if (!snapshot.role || !snapshot.groups.length) throw new TypeError("That role map has no headers to send yet.");
+    if (inappropriate(JSON.stringify(snapshot))) throw new TypeError("That role map has wording that isn't appropriate to share.");
+    if (!(await this.consumeAllowance(`bshare:${subject}`, 20))) throw new TypeError("You've reached the hourly limit for sharing role maps. Please try again later.");
+    const joined = await this.#joinedEmails(), inviterName = this.#fullName(profile, email), now = new Date().toISOString(), results = [];
+    for (const to of people) {
+      if (!EMAIL_RE.test(to)) { results.push({ email: to.slice(0, 80), status: "skipped", message: "Not a valid email address" }); continue; }
+      if (to === email) { results.push({ email: to, status: "skipped", message: "That's your own address" }); continue; }
+      if (!joined.has(to)) { results.push({ email: to, status: "skipped", message: "Not on Hive yet. Invite them from Invite people and choose to share a Role Map." }); continue; }
+      const id = uid();
+      await this.ctx.storage.put(`hoffer:${to}:${id}`, { id, inviterName, offer: { kind: "share", direct: true, role: snapshot.role, snapshot, note }, at: now, claimed: false });
+      const person = await this.#profileByEmail(to);
+      const body = `${inviterName} has shared a Role Map with you on Hive: "${snapshot.role}". It is a copy of their headers and focus areas, with none of their scores or notes. Open Hive and you will see it at the top of your home page, ready to add to your own Role Maps.`;
+      const mail = reviewMail({ greeting: this.#greet(person), paragraphs: [escHtml(body), ...(note ? [escHtml(`Their note: "${note}"`)] : [])], plain: [body, ...(note ? [`Their note: "${note}"`] : [])], cta: "Open Hive", url: `${origin}/hive` });
+      const sent = await this.#sendReviewMail(to, { email, name: inviterName }, `${inviterName} shared a Role Map with you on Hive`, mail);
+      results.push({ email: to, status: "sent", message: sent.sent ? "Sent. They will see it next time they open Hive, and we emailed them." : "Shared. They will see it next time they open Hive (the email couldn't be sent)." });
+    }
+    return { results };
   }
 
   async offersFor(email) {

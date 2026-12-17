@@ -827,3 +827,5 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .inv-offer legend{font-weight:700;padding:0 6px}
 .inv-offer .check{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
 .inv-offer select,.inv-offer input.text{max-width:300px}
+
+.person-share{margin:10px 0}
