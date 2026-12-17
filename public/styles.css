@@ -822,3 +822,8 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .pw-pst h4{margin:0 0 2px;font-size:13px}.pw-pst small{font-weight:400;color:#888}
 
 .pw-from{margin:6px 0;padding:6px 10px;background:var(--peach);border-radius:8px;font-size:14px}
+
+.inv-offer{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:12px 0}
+.inv-offer legend{font-weight:700;padding:0 6px}
+.inv-offer .check{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.inv-offer select,.inv-offer input.text{max-width:300px}

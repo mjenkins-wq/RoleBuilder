@@ -246,7 +246,7 @@ function welcomeView() {
     const unsorted = item.loose?.length ? `<section class="welcome-preview-group"><h4>Unsorted</h4><ul>${item.loose.map(area => `<li>${esc(area.title)}</li>`).join("")}</ul></section>` : "";
     return `<article class="welcome-board-card"><div class="welcome-board-heading"><div><div class="eyebrow">Role framework</div><h3>${esc(item.role || "Untitled role")}</h3><p class="hint">Created by ${esc(creator)} · ${(item.groups || []).length} headers · ${allAreas(item).length} focus areas</p></div><div class="welcome-board-actions"><button type="button" class="btn" data-welcome-preview="${esc(item.id)}" aria-expanded="false">Preview board</button><button type="button" class="btn primary" data-welcome-use="${esc(item.id)}">Use this board</button></div></div><div class="welcome-preview-content" id="welcome-preview-${esc(item.id)}" hidden><p class="hint">Framework structure only — scores and reflections are never shown in previews.</p><div class="welcome-preview-groups">${groups}${unsorted}</div></div></article>`;
   }).join("");
-  return `<section class="welcome">${heroMarkup("welcome")}${cards ? `<div class="welcome-catalog"><div class="section-head"><div><div class="eyebrow">Your role maps</div><h2>Preview a role map</h2><p>See the headers and focus areas before choosing one.</p></div></div>${cards}</div>` : ""}</section>`;
+  return `<section class="welcome">${heroMarkup("welcome")}${offerBanner()}${cards ? `<div class="welcome-catalog"><div class="section-head"><div><div class="eyebrow">Your role maps</div><h2>Preview a role map</h2><p>See the headers and focus areas before choosing one.</p></div></div>${cards}</div>` : ""}</section>`;
 }
 async function finishWelcome(boardId = null, openCreate = false) {
   const selectedBoardId = state.boards.some(item => item.id === boardId) ? boardId : state.selectedBoardId;
@@ -409,7 +409,7 @@ function render() {
   const b = board();
   if (["framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "feedback", "evaluation"].includes(view)) lastPersonalView = view;
   const needsBoard = !b && ["framework", "table", "assessment", "review", "cloudflare", "periodic", "feedback", "evaluation"].includes(view);
-  root.innerHTML = newFormOpen && view !== "profile" ? `${brandBar()}${newRoleHeader()}${newRoleForm()}<div id="similarBoards" class="similar" aria-live="polite"></div>` : `${brandBar()}${header()}${tabs()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : view === "periodic" ? periodicView(b) : view === "feedback" ? feedbackView(b) : view === "evaluation" ? evaluationView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
+  root.innerHTML = newFormOpen && view !== "profile" ? `${brandBar()}${newRoleHeader()}${newRoleForm()}<div id="similarBoards" class="similar" aria-live="polite"></div>` : `${brandBar()}${header()}${tabs()}${offerBanner()}${(view === "framework" || view === "assessment") && b ? assignedBanner(b) : ""}${view === "framework" && b ? groupOfferBanner(b) : ""}${view === "profile" ? profileForm(false) : needsBoard ? (newFormOpen ? "" : heroMarkup("empty")) : view === "framework" ? overview(b) : view === "table" ? tableView(b) : view === "skills" ? skillsView(b) : view === "assessment" ? assessmentView(b) : view === "review" ? reviewView(b) : view === "cloudflare" ? cloudflareView(b) : view === "periodic" ? periodicView(b) : view === "feedback" ? feedbackView(b) : view === "evaluation" ? evaluationView(b) : ""}<p class="foot">Your saved board and self-assessment are stored separately from other users’ data.</p>`;
   bind();
   syncUrl();
 }
@@ -1941,7 +1941,7 @@ function teamCompare(t) {
 function assignmentView() {
   const a = assignments[0];
   const preview = a.groups.map(g => `<section class="welcome-preview-group"><h4>${esc(g.title)}</h4><ul>${g.areas.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`).join("") + (a.skills.length ? `<section class="welcome-preview-group"><h4>Top skills</h4><ul>${a.skills.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>` : "");
-  return `<section class="welcome"><div class="detail assign-card"><div class="eyebrow">${esc(a.teamName)}</div><h1 class="title">${esc(a.manager)} has set up a board for you</h1><p class="sub"><b>${esc(a.role)}</b> is ready. Rate yourself 1 to 5 on each focus area and add your own notes. It takes about 20 minutes.</p><label class="check"><input type="checkbox" id="assignShare" checked> Share my 1–5 scores with ${esc(a.manager)}</label><p class="hint">Your reflection notes are never shared. You can change this at any time from the board.</p><div class="actions"><button type="button" class="btn primary" data-assign-accept="${esc(a.teamId)}">Start my board</button>${assignments.length > 1 ? `<span class="hint">${assignments.length - 1} more waiting</span>` : ""}<button type="button" class="linklike" data-assign-later>Not now</button></div><details><summary>Preview the board</summary><div class="welcome-preview">${preview}</div></details></div></section>`;
+  return `<section class="welcome"><div class="detail assign-card"><div class="eyebrow">${esc(a.teamName)}</div><h1 class="title">${esc(a.manager)} has set up a board for you</h1><p class="sub"><b>${esc(a.role)}</b> is ready. Rate yourself 1 to 5 on each focus area and add your own notes. It takes about 20 minutes.</p><label class="check"><input type="checkbox" id="assignShare" checked> Share my 1–5 scores with ${esc(a.manager)}</label>${personalWithContent().length ? `<label class="check"><input type="checkbox" id="assignImport" checked> I have already done a personal self-assessment. Help me bring my answers across (you choose what to copy)</label>` : ""}<p class="hint">Your reflection notes are never shared. You can change this at any time from the board.</p><div class="actions"><button type="button" class="btn primary" data-assign-accept="${esc(a.teamId)}">Start my board</button>${assignments.length > 1 ? `<span class="hint">${assignments.length - 1} more waiting</span>` : ""}<button type="button" class="linklike" data-assign-later>Not now</button></div><details><summary>Preview the board</summary><div class="welcome-preview">${preview}</div></details></div></section>`;
 }
 function assignedBanner(b) {
   if (!b.assignedTeam) return "";
@@ -1989,10 +1989,16 @@ document.addEventListener("click", async event => {
   const accept = t.closest?.("[data-assign-accept]");
   if (accept) {
     accept.disabled = true;
+    const wantImport = document.querySelector("#assignImport")?.checked === true;
     try {
       const result = await api("/api/team/accept", { method: "POST", body: JSON.stringify({ teamId: accept.dataset.assignAccept, share: document.querySelector("#assignShare")?.checked !== false }) });
       state = result.state; myTeams = result.myTeams; assignments = result.assignments; normalize();
-      view = "assessment"; assessmentStepIndex = 0; screen = "overview"; replaceNextNavigation = false; showToast("Your board is ready. Start with the self-assessment."); render(); window.scrollTo({ top: 0 });
+      view = "assessment"; assessmentStepIndex = 0; screen = "overview"; replaceNextNavigation = false; showToast("Your board is ready. Start with the self-assessment.");
+      if (wantImport) {
+        const tb = state.boards.find(x => x.assignedTeam?.teamId === accept.dataset.assignAccept);
+        const first = personalWithContent()[0];
+        if (tb && first) { state.selectedBoardId = tb.id; try { await save(); } catch { /* still opens */ } importPanel = { sourceId: first.id, overwrite: false, rows: [] }; refreshImportRows(tb); }
+      } render(); window.scrollTo({ top: 0 });
     } catch (error) { accept.disabled = false; showToast(error.message); }
     return;
   }
@@ -4336,7 +4342,7 @@ function hiveView() {
     cards.push(hiveCard("🧭", "Strategy", features.strategy ? (d.strategy ? "In progress · updated " + esc(timeAgo(d.strategy.updatedAt)) : "Not started") : "🔒 Not enabled", `<p class="hint">${features.strategy ? (d.strategy ? esc(d.strategy.unit || "Your team strategy") : "Build a one-page team strategy with Playing to Win.") : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.strategy ? "primary" : ""}" data-section="strategy">${d.strategy ? "Continue strategy" : "Open Strategy"}</button>`));
     cards.push(hiveCard("🎯", "Recruit", features.recruit ? plural(d.recruit, "interview plan") : "🔒 Not enabled", `<p class="hint">${features.recruit ? "Design the whole interview process from a role map." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.recruit ? "primary" : ""}" data-section="recruit">Open Recruit</button>`));
   }
-  return `${todo}<div class="hive-grid">${cards.join("")}</div><section class="detail hive-invite"><div><h2>Invite people to Hive</h2><p class="hint">Know someone who would benefit? Send them an invitation to create their own profile.</p></div><button type="button" class="btn primary" data-section="invite">Invite people</button></section>`;
+  return `${offerBanner()}${todo}<div class="hive-grid">${cards.join("")}</div><section class="detail hive-invite"><div><h2>Invite people to Hive</h2><p class="hint">Know someone who would benefit? Send them an invitation to create their own profile.</p></div><button type="button" class="btn primary" data-section="invite">Invite people</button></section>`;
 }
 
 // ----- shared panel loading -----
@@ -4874,11 +4880,12 @@ function invParse(text) {
 function invitePanel() {
   invEnsure();
   const d = invData;
-  const rows = (d?.invites || []).map(i => `<div class="inv-row"><span class="inv-who"><b>${esc(i.name || i.email)}</b>${i.name ? `<small>${esc(i.email)}</small>` : ""}<small>Invited ${esc(timeAgo(i.invitedAt))}${i.status === "waiting" && i.sends > 1 ? ` · reminded ${esc(timeAgo(i.lastSentAt))}` : ""}</small></span><span class="pill ${i.status === "joined" ? "ok" : "wait"}">${i.status === "joined" ? "Joined" : "Waiting"}</span>${i.status === "waiting" ? `<button type="button" class="btn small" data-inv="remind" data-id="${esc(i.id)}">Remind</button><button type="button" class="btn small" data-inv="cancel" data-id="${esc(i.id)}">Remove</button>` : ""}</div>`).join("");
+  const rows = (d?.invites || []).map(i => `<div class="inv-row"><span class="inv-who"><b>${esc(i.name || i.email)}</b>${i.name ? `<small>${esc(i.email)}</small>` : ""}<small>${i.offer ? "Role Map: " + esc(i.offer) + " · " : ""}Invited ${esc(timeAgo(i.invitedAt))}${i.status === "waiting" && i.sends > 1 ? ` · reminded ${esc(timeAgo(i.lastSentAt))}` : ""}</small></span><span class="pill ${i.status === "joined" ? "ok" : "wait"}">${i.status === "joined" ? "Joined" : "Waiting"}</span>${i.status === "waiting" ? `<button type="button" class="btn small" data-inv="remind" data-id="${esc(i.id)}">Remind</button><button type="button" class="btn small" data-inv="cancel" data-id="${esc(i.id)}">Remove</button>` : ""}</div>`).join("");
   const res = invResults ? `<ul class="inv-results">${invResults.map(r => `<li class="${r.status === "skipped" ? "bad" : "ok"}"><b>${esc(r.email)}</b> · ${esc(r.message)}${r.url ? ` <button type="button" class="btn small" data-inv="copy" data-url="${esc(r.url)}">Copy link</button>` : ""}</li>`).join("")}</ul>` : "";
   return `<section class="detail inv"><h3>Invite by email</h3><p class="hint">Send a colleague or friend an email inviting them to create their own free Hive profile. Their role maps and scores stay private to them.</p>
     <label class="label" for="invEmails">Email addresses</label><textarea class="text" id="invEmails" rows="3" maxlength="1200" placeholder="One per line, or separated by commas. Up to 10 at a time.">${esc(invText)}</textarea>
     <label class="label" for="invNote">A short note (optional)</label><textarea class="text" id="invNote" rows="2" maxlength="400" placeholder="Why you think Hive would help them">${esc(invNote)}</textarea>
+    ${invOfferMarkup()}
     <div class="actions"><button type="button" class="btn primary" data-inv="send">Send invitations</button><span class="hint">Emails come from Hive and replies reach you.</span></div>${res}${linkPanel()}
     ${d?.error ? `<p class="empty">${esc(d.error)}</p>` : rows ? `<h3>Your invitations</h3><div class="inv-list">${rows}</div>` : ""}</section>`;
 }
@@ -4914,7 +4921,12 @@ document.addEventListener("click", async (event) => {
     if (act === "send") {
       const people = invParse(invText);
       if (!people.length) { showToast("Add at least one email address."); return; }
-      const r = await api("/api/invites/send", { method: "POST", body: JSON.stringify({ people, note: invNote }) });
+      const mine = state.boards.filter(x => !x.assignedTeam && x.groups?.length);
+      let offer = null;
+      if (invOffer.kind === "share") offer = { kind: "share", boardId: invOffer.boardId || mine[0]?.id || "" };
+      else if (invOffer.kind === "create") { if (invOffer.role.trim().length < 3) { showToast("Give the job title for the role map you want to create."); return; } offer = { kind: "create", role: invOffer.role.trim() }; }
+      const r = await api("/api/invites/send", { method: "POST", body: JSON.stringify({ people, note: invNote, offer }) });
+      if (r.results.some(x => x.status !== "skipped")) invOffer = { kind: "", boardId: "", role: "" };
       invResults = r.results; invData = r.list;
       invText = r.results.filter(x => x.status === "skipped").map(x => x.email).join("\n");
       const n = r.results.filter(x => x.status === "sent").length;
@@ -5123,12 +5135,75 @@ document.addEventListener("click", async event => {
   }
 });
 
+
+// ---- Offers: a Role Map an inviter has set up for a new member ----
+var offers = [], invOffer = { kind: "", boardId: "", role: "" };
+function invOfferMarkup() {
+  const mine = state.boards.filter(x => !x.assignedTeam && x.groups?.length);
+  const boardId = invOffer.boardId || mine[0]?.id || "";
+  return `<fieldset class="inv-offer"><legend>Start them with a Role Map (optional)</legend>
+<label class="check"><input type="radio" name="invOfferKind" data-inv-offer="kind" value="" ${invOffer.kind === "" ? "checked" : ""}> No, just invite them</label>
+${mine.length ? `<label class="check"><input type="radio" name="invOfferKind" data-inv-offer="kind" value="share" ${invOffer.kind === "share" ? "checked" : ""}> Share one of my Role Maps <select class="text" data-inv-offer="board" aria-label="Role Map to share">${mine.map(x => `<option value="${esc(x.id)}" ${x.id === boardId ? "selected" : ""}>${esc(x.role || "Untitled")}</option>`).join("")}</select></label>` : ""}
+<label class="check"><input type="radio" name="invOfferKind" data-inv-offer="kind" value="create" ${invOffer.kind === "create" ? "checked" : ""}> Create one for them <input class="text" type="text" maxlength="80" data-inv-offer="role" placeholder="Job title, e.g. Partner Manager" value="${esc(invOffer.role)}"></label>
+<p class="hint">It is waiting for them the first time they sign in, and they choose whether to add it. A shared map is a fresh copy of your headers and focus areas, with none of your scores or notes.</p></fieldset>`;
+}
+function offerBanner() {
+  if (!offers?.length) return "";
+  return offers.map(o => {
+    const sh = o.offer.kind === "share", n = sh ? o.offer.snapshot.groups.reduce((t, g) => t + g.areas.length, 0) : 0;
+    return `<section class="detail give-banner offer-banner"><h2>${esc(o.inviterName || "Someone")} has set up a Role Map for you</h2><p><b>${esc(o.offer.role)}</b>${sh ? ` · ${plural(o.offer.snapshot.groups.length, "header")}, ${plural(n, "focus area")}` : " · Hive will build it for you"}. Add it to start mapping the role and scoring yourself.</p><div class="actions"><button type="button" class="btn primary" data-offer-take="${esc(o.id)}">${sh ? "Add it to my Role Maps" : "Build it for me"}</button><button type="button" class="linklike" data-offer-dismiss="${esc(o.id)}">No thanks</button></div></section>`;
+  }).join("");
+}
+document.addEventListener("change", event => {
+  const el = event.target, k = el.dataset?.invOffer;
+  if (k === undefined) return;
+  if (k === "kind") invOffer.kind = el.value;
+  else if (k === "board") { invOffer.boardId = el.value; invOffer.kind = "share"; }
+  else return;
+  render();
+});
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (el.dataset?.invOffer !== "role") return;
+  invOffer.role = el.value;
+  if (invOffer.kind !== "create") { invOffer.kind = "create"; const r = document.querySelector('[data-inv-offer="kind"][value="create"]'); if (r) r.checked = true; }
+});
+document.addEventListener("click", async event => {
+  const take = event.target.closest?.("[data-offer-take]"), no = event.target.closest?.("[data-offer-dismiss]");
+  if (!take && !no) return;
+  const id = (take || no).dataset.offerTake || (take || no).dataset.offerDismiss;
+  const o = offers.find(x => x.id === id);
+  if (!o) return;
+  if (take) {
+    take.disabled = true;
+    try {
+      if (o.offer.kind === "share") {
+        const sn = o.offer.snapshot;
+        const src = { role: sn.role, groups: sn.groups.map(g => ({ title: g.title, activities: g.areas.map(t => ({ title: t })) })), loose: [], ...(sn.skills?.length ? { skills: { items: sn.skills } } : {}), ...(typeof sn.managesPeople === "boolean" ? { managesPeople: sn.managesPeople } : {}) };
+        const copy = cloneBoard(src, sn.role);
+        const result = await api("/api/state", { method: "PUT", body: JSON.stringify({ ...state, boards: [...state.boards, copy], selectedBoardId: copy.id, welcomeComplete: true }) });
+        state = result.state;
+      } else {
+        await generateAndSaveBoard(o.offer.role, o.offer.context || "", o.offer.role);
+        if (state.welcomeComplete === false) await finishWelcome(state.selectedBoardId);
+      }
+      try { await api("/api/invites/offer", { method: "POST", body: JSON.stringify({ id }) }); } catch { /* it will be offered again */ }
+      offers = offers.filter(x => x.id !== id);
+      view = "framework"; screen = "overview"; newFormOpen = false; hiveData = null;
+      render(); window.scrollTo({ top: 0 }); showToast("Role Map added. Start by scoring yourself.");
+    } catch (error) { take.disabled = false; showToast(error.message); }
+    return;
+  }
+  try { await api("/api/invites/offer", { method: "POST", body: JSON.stringify({ id }) }); } catch (error) { showToast(error.message); return; }
+  offers = offers.filter(x => x.id !== id); render();
+});
+
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 if (new URLSearchParams(location.search).has("renewed")) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Hive</div><h1>You are signed in again</h1><p>You can close this tab and go back to the Hive tab you were using. It carries on by itself.</p><p><a class="btn primary" href="/hive">Open Hive here instead</a></p></section>`;
   try { window.close(); } catch { /* the user can close it */ }
 } else try {
-  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; features = result.features || {}; company = result.company || null; applyTheme(company); assignments = result.assignments || []; myTeams = result.myTeams || []; normalize(); await applyLocation(); render();
+  const result = await api("/api/state"); state = result.state; viewer = result.viewer; profile = result.profile || null; countries = result.countries || []; if (profile) viewer.username = profile.username; myPublished = result.published || {}; features = result.features || {}; company = result.company || null; applyTheme(company); assignments = result.assignments || []; myTeams = result.myTeams || []; offers = result.offers || []; normalize(); await applyLocation(); render();
 } catch (error) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Sign-in required</div><h1>Hive</h1><p>${esc(error.message)}</p><p class="hint">Open this app through its Cloudflare Access-protected link and sign in with an allowed account. If you’re still blocked, ask the Access administrator to add an Allow policy for your email.</p></section>`;
 }

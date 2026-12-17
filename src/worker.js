@@ -456,7 +456,7 @@ export default {
         try { await store.recordVisit(subject, email); } catch (error) { console.error("Visit tracking failed", String(error?.message || "").slice(0, 120)); }
         let teamInfo = { assignments: [], myTeams: [] };
         try { teamInfo = await store.teamContext(subject, email, state); } catch (error) { console.error("Team context failed", String(error?.message || "").slice(0, 120)); }
-        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES, features: { ...(await store.features(email, admin)), email: !!(env.EMAIL && String(env.EMAIL_FROM || "").includes("@")) }, assignments: teamInfo.assignments, myTeams: teamInfo.myTeams, company: await store.companyForUser(email, admin) });
+        return json({ state, viewer: { email, isAdmin: admin }, published: await store.myPublished(subject), profile: await store.getProfile(subject), countries: COUNTRIES, features: { ...(await store.features(email, admin)), email: !!(env.EMAIL && String(env.EMAIL_FROM || "").includes("@")) }, assignments: teamInfo.assignments, myTeams: teamInfo.myTeams, company: await store.companyForUser(email, admin), offers: await store.offersFor(email) });
       }
       if (url.pathname === "/api/state" && request.method === "PUT") {
         const text = await request.text();
@@ -776,6 +776,7 @@ export default {
         if (text.length > 20_000) return json({ error: "That's too large." }, 413);
         const p = JSON.parse(text || "{}");
         if (url.pathname === "/api/invites/send") return json(await store.inviteSend(subject, email, p, url.origin));
+        if (url.pathname === "/api/invites/offer") return json({ ok: await store.offerClaim(email, p?.id) });
         if (url.pathname === "/api/invites/remind") return json(await store.inviteRemind(subject, email, p?.id, url.origin));
         if (url.pathname === "/api/invites/link") return json(await store.inviteLinkSet(subject, url.origin, String(p?.action || "")));
         if (url.pathname === "/api/invites/cancel") return json(await store.inviteCancel(subject, p?.id));
@@ -4630,7 +4631,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const recs = [...(await this.ctx.storage.list({ prefix: `hinv:${subject}:` })).values()];
     if (!recs.length) return { invites: [] };
     const joined = await this.#joinedEmails();
-    return { invites: recs.sort((a, b) => String(b.invitedAt).localeCompare(String(a.invitedAt))).map((r) => ({ id: r.id, email: r.email, name: r.name || "", invitedAt: r.invitedAt, lastSentAt: r.lastSentAt, sends: r.sends || 1, status: joined.has(r.email) ? "joined" : "waiting" })) };
+    return { invites: recs.sort((a, b) => String(b.invitedAt).localeCompare(String(a.invitedAt))).map((r) => ({ id: r.id, email: r.email, name: r.name || "", invitedAt: r.invitedAt, lastSentAt: r.lastSentAt, sends: r.sends || 1, offer: r.offer?.role || "", status: joined.has(r.email) ? "joined" : "waiting" })) };
   }
 
   async #inviteMail(subject, rec, inviterName, inviterEmail, origin) {
@@ -4641,7 +4642,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const about = `${inviterName} has invited you to join Hive, a tool for understanding your role, assessing yourself honestly and planning how to grow.`;
     const how = "Create your free Hive profile in about a minute: your name, country and a username. Then map your role as a honeycomb of skills and focus areas, score yourself with evidence, and ask people you trust for feedback.";
     const noteLine = rec.note ? `Their note: "${rec.note}"` : "";
-    const mail = reviewMail({ greeting, paragraphs: [`<b>${escHtml(inviterName)}</b>${escHtml(about.slice(inviterName.length))}`, escHtml(noteLine), escHtml(how)].filter((x) => x), plain: [about, ...(noteLine ? [noteLine] : []), how], cta: "Create your profile", url });
+    const offerLine = rec.offer ? `${inviterName} has also set up a Role Map for you, "${rec.offer.role}". It will be waiting for you when you sign in.` : "";
+    const mail = reviewMail({ greeting, paragraphs: [`<b>${escHtml(inviterName)}</b>${escHtml(about.slice(inviterName.length))}`, escHtml(noteLine), escHtml(how), escHtml(offerLine)].filter((x) => x), plain: [about, ...(noteLine ? [noteLine] : []), how, ...(offerLine ? [offerLine] : [])], cta: "Create your profile", url });
     return this.#sendReviewMail(rec.email, { email: inviterEmail, name: inviterName }, `${inviterName} has invited you to Hive`, mail);
   }
 
@@ -4652,6 +4654,27 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (note && inappropriate(note)) throw new TypeError("Please keep your note appropriate.");
     const people = (Array.isArray(p?.people) ? p.people : []).slice(0, 10).map((x) => ({ email: emailLower(x?.email), name: cleanLine(x?.name, 60) })).filter((x) => x.email);
     if (!people.length) throw new TypeError("Add at least one email address.");
+    let offer = null;
+    const o = p?.offer;
+    if (o?.kind === "share") {
+      const st = await this.getUserState(subject, email);
+      const b = (st.boards || []).find((x) => x.id === String(o.boardId || "") && !x.assignedTeam);
+      if (!b) throw new TypeError("Choose one of your own role maps to share.");
+      const snapshot = {
+        role: cleanLine(b.role, 80),
+        groups: (b.groups || []).slice(0, 10).map((gr) => ({ title: cleanLine(gr.title, 80), areas: (gr.activities || []).slice(0, 20).map((x) => cleanLine(x.title, 120)).filter(Boolean) })).filter((gr) => gr.title),
+        skills: (b.skills?.items || []).slice(0, 10).map((x) => ({ title: cleanLine(x.title, 80), description: cleanLine(x.description, 200), category: cleanLine(x.category, 40) })).filter((x) => x.title),
+      };
+      if (typeof b.managesPeople === "boolean") snapshot.managesPeople = b.managesPeople;
+      if (!snapshot.role || !snapshot.groups.length) throw new TypeError("That role map has no headers to share yet.");
+      if (inappropriate(JSON.stringify(snapshot))) throw new TypeError("That role map has wording that isn't appropriate to share.");
+      offer = { kind: "share", role: snapshot.role, snapshot };
+    } else if (o?.kind === "create") {
+      const role = cleanLine(o.role, 80), context = cleanLine(o.context, 300);
+      if (role.length < 3) throw new TypeError("Give the job title for the role map you want to create.");
+      if (inappropriate(role + " " + context)) throw new TypeError("Please keep the job title appropriate.");
+      offer = { kind: "create", role, context };
+    }
     if (!(await this.consumeAllowance(`hinv:${subject}`, 20))) throw new TypeError("You've reached the hourly limit for invitations. Please try again later.");
     const existing = [...(await storage.list({ prefix: `hinv:${subject}:` })).values()], joined = await this.#joinedEmails();
     const inviterName = this.#fullName(profile, email), results = [], now = new Date().toISOString(), seen = new Set();
@@ -4664,9 +4687,10 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       if (seen.has(to) || existing.some((r) => r.email === to)) { results.push({ email: shown, status: "skipped", message: "Already invited. Use Remind in the list below." }); continue; }
       if (existing.length >= 200) { results.push({ email: shown, status: "skipped", message: "You've reached the limit of 200 invitations" }); continue; }
       seen.add(to);
-      const rec = { id: uid(), email: to, name: person.name, note, invitedAt: now, lastSentAt: now, sends: 1 };
+      const rec = { id: uid(), email: to, name: person.name, note, invitedAt: now, lastSentAt: now, sends: 1, ...(offer ? { offer: { kind: offer.kind, role: offer.role } } : {}) };
       await storage.put(`hinv:${subject}:${rec.id}`, rec);
       await storage.put(`hinvid:${rec.id}`, { subject, email: to });
+      if (offer) await storage.put(`hoffer:${to}:${rec.id}`, { id: rec.id, inviterName, offer, at: now, claimed: false });
       existing.push(rec);
       const sent = await this.#inviteMail(subject, rec, inviterName, email, origin);
       results.push(sent.sent ? { email: to, status: "sent", message: "Invitation sent" } : { email: to, status: "link", message: `The email couldn't be sent (${sent.reason}). Share this link instead.`, url: `${origin}/hive?invite=${rec.id}` });
@@ -4686,7 +4710,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
 
   async inviteCancel(subject, id) {
     const key = `hinv:${subject}:${fbId(id)}`, rec = await this.ctx.storage.get(key);
-    if (rec) await this.ctx.storage.delete([key, `hinvid:${rec.id}`]);
+    if (rec) await this.ctx.storage.delete([key, `hinvid:${rec.id}`, `hoffer:${rec.email}:${rec.id}`]);
     return { list: await this.inviteList(subject) };
   }
 
@@ -4721,6 +4745,17 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!link) return { inviterName: "" };
     const profile = await this.getProfile(link.subject);
     return { inviterName: profile ? this.#fullName(profile, "") : "" };
+  }
+
+  async offersFor(email) {
+    const rows = [...(await this.ctx.storage.list({ prefix: `hoffer:${email}:` })).values()].filter((x) => !x.claimed);
+    return rows.sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 5);
+  }
+
+  async offerClaim(email, id) {
+    const key = `hoffer:${email}:${fbId(id)}`, rec = await this.ctx.storage.get(key);
+    if (rec) { rec.claimed = true; rec.claimedAt = new Date().toISOString(); await this.ctx.storage.put(key, rec); }
+    return true;
   }
 
   // ---- Pathways ----
