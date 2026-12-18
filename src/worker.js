@@ -797,6 +797,7 @@ export default {
       }
       if (url.pathname.startsWith("/api/feedback")) {
         if (request.method === "GET") {
+          if (url.pathname === "/api/feedback/team" && request.method === "GET") return json(await store.fbTeamOverview(subject, { teamId: url.searchParams.get("teamId") }));
           if (url.pathname === "/api/feedback/panel") return json(await store.fbPanel(subject, { boardId: url.searchParams.get("boardId"), teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: url.searchParams.get("watch") }));
           if (url.pathname === "/api/feedback/give") return json(await store.fbGive(subject, url.searchParams.get("id")));
           if (url.pathname === "/api/feedback/todo") return json({ todo: await store.fbTodo(subject, email) });
@@ -4417,6 +4418,45 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     }
     await this.ctx.storage.put(key, next);
     return { ok: true, status: next.status, emailed: !!mail.sent, emailNote: mail.sent ? "" : mail.reason };
+  }
+
+  // ---- A manager's overview of feedback across the whole team ----
+  async fbTeamOverview(subject, p) {
+    const storage = this.ctx.storage, tid = fbId(p?.teamId);
+    await this.#ownedTeam(subject, tid);
+    const members = [...(await storage.list({ prefix: `tmember:${tid}:` })).values()].filter((m) => m.subject && m.status === "joined").slice(0, 40);
+    const round = (n) => Math.round(n * 10) / 10, avg = (a) => (a.length ? round(a.reduce((x, y) => x + y, 0) / a.length) : null);
+    const people = [];
+    for (const m of members) {
+      try {
+        const d = await this.fbPanel(subject, { teamId: tid, member: m.email });
+        const reqs = d.requests || [];
+        const replied = reqs.filter((r) => r.status === "submitted");
+        const waiting = reqs.filter((r) => r.status !== "submitted" && r.status !== "cancelled");
+        const areas = d.report.groups.flatMap((g) => g.areas);
+        const rated = areas.map((a) => ({ title: a.title, avg: avg(a.scores.filter((x) => !/ review$/.test(x.rel)).map((x) => x.score)), self: a.self, all: a.scores.map((x) => x.score) }));
+        const withAvg = rated.filter((a) => a.avg !== null);
+        const sorted = [...withAvg].sort((x, y) => y.avg - x.avg);
+        const top = sorted.slice(0, 2);
+        const low = sorted.slice(-2).filter((x) => !top.includes(x)).reverse();
+        const pairs = withAvg.filter((a) => a.self);
+        const selfAvg = avg(pairs.map((a) => a.self)), othersPairAvg = avg(pairs.map((a) => a.avg));
+        people.push({
+          email: m.email,
+          asked: reqs.length, replied: replied.length, waiting: waiting.length,
+          oldestWaiting: waiting.map((r) => r.createdAt).sort()[0] || "",
+          lastReplyAt: replied.map((r) => r.submittedAt).sort().pop() || "",
+          colleagues: d.report.reviewers.filter((x) => !/ review$/.test(x.rel)).length,
+          othersAvg: avg(withAvg.map((a) => a.avg)), selfAvg: avg(areas.filter((a) => a.self).map((a) => a.self)),
+          selfGap: selfAvg !== null && othersPairAvg !== null ? round(selfAvg - othersPairAvg) : null,
+          top: top.map((a) => ({ title: a.title, avg: a.avg })), low: low.map((a) => ({ title: a.title, avg: a.avg })),
+          splits: rated.filter((a) => a.all.length >= 2 && Math.max(...a.all) - Math.min(...a.all) >= 2).length,
+          headline: d.summary?.headline ? String(d.summary.headline).slice(0, 220) : "", summaryStale: !!d.summary?.stale,
+          managerReview: d.managerReview || null, watchers: (d.watchers || []).map((w) => w.name)
+        });
+      } catch (error) { people.push({ email: m.email, error: true }); }
+    }
+    return { people };
   }
 
   async fbRequest(subject, email, p, origin) {

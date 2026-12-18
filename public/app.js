@@ -4607,7 +4607,10 @@ function teamFeedbackPanel(t) {
   }
   const people = t.members.filter(m => m.accepted);
   if (!people.length) return `<section class="detail"><p class="hint">Once people have accepted their team board you can ask others for feedback about them here.</p></section>`;
-  return `<section><div class="section-head"><div><h2>Feedback</h2><p>Gather feedback on anyone in your team from the people who work with them, then build it into one report for their review. Each giver chooses whether to share with you, with the person or with both.</p></div></div><div class="group-grid">${people.map(m => `<article class="group-card"><h3>${esc(m.name || m.username || m.email)}</h3><p class="hint">${esc(m.email)}</p><div class="actions"><button type="button" class="btn primary" data-fb-member="${esc(m.email)}">Open feedback</button></div></article>`).join("")}</div></section>`;
+  if (fbOvTid !== t.team.id && !fbOvLoading) fbOvLoad(t.team.id);
+  const ov = fbOvTid === t.team.id && fbOv ? fbOv : null;
+  const byEmail = Object.fromEntries((ov || []).map(x => [x.email, x]));
+  return `<section><div class="section-head"><div><h2>Feedback</h2><p>Where everyone stands. Open a person to see the full report, ask for more feedback or add watchers. Each giver chooses whether to share with you, with the person or with both.</p></div></div>${ov ? fbOvStrip(ov) : `<p class="hint">Loading the overview…</p>`}<div class="group-grid">${people.map(m => fbOvCard(m, ov ? byEmail[m.email] || { asked: 0, replied: 0, waiting: 0 } : null)).join("")}</div></section>`;
 }
 
 // ----- giving feedback -----
@@ -4773,7 +4776,7 @@ document.addEventListener("click", async event => {
   if (t.closest?.("[data-fb-print]")) { fbPrint(); return; }
   const fm = t.closest?.("[data-fb-member]");
   if (fm) { fbMember = fm.dataset.fbMember; fbPanelKey = ""; fbReqOpen = false; render(); return; }
-  if (t.closest?.("[data-fb-back]")) { fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); return; }
+  if (t.closest?.("[data-fb-back]")) { fbMember = ""; fbPanelKey = ""; fbReqOpen = false; fbOvTid = ""; render(); return; }
 });
 
 // ---- Hive Evaluation: where your time goes (corporate) ----
@@ -5561,6 +5564,39 @@ document.addEventListener("submit", async event => {
   } catch (error) { showToast(error.message); button.disabled = false; }
 });
 
+var fbOv = null, fbOvTid = "", fbOvLoading = false;
+function fbOvLoad(tid) {
+  if (fbOvLoading) return;
+  fbOvLoading = true; fbOvTid = tid; fbOv = null;
+  api("/api/feedback/team?teamId=" + encodeURIComponent(tid)).then(r => { if (fbOvTid === tid) fbOv = r.people || []; }).catch(() => { if (fbOvTid === tid) fbOv = []; }).finally(() => { fbOvLoading = false; render(); });
+}
+function fbOvCard(m, o) {
+  const name = esc(m.name || m.username || m.email);
+  const btn = (label, primary) => `<button type="button" class="btn ${primary ? "primary" : ""}" data-fb-member="${esc(m.email)}">${label}</button>`;
+  if (!o || o.error) return `<article class="group-card fbo-card"><h3>${name}</h3><p class="hint">${esc(m.email)}</p><p class="hint">${o ? "Couldn't load their feedback just now." : "Loading…"}</p><div class="actions">${btn("Open feedback", true)}</div></article>`;
+  const chips = [];
+  if (!o.asked) chips.push(`<span class="pill fbo-none">No feedback requested</span>`);
+  else {
+    chips.push(`<span class="pill">${plural(o.replied, "reply", "replies")} in</span>`);
+    if (o.waiting) chips.push(`<span class="pill fbo-wait">${o.waiting} waiting${o.oldestWaiting ? " · since " + esc(timeAgo(o.oldestWaiting)) : ""}</span>`);
+  }
+  if (o.managerReview) chips.push(`<span class="pill">Review: ${esc(o.managerReview.status === "returned" ? "returned" : "in progress")}</span>`);
+  if (o.watchers?.length) chips.push(`<span class="pill">👁 ${o.watchers.length}</span>`);
+  const lines = [];
+  if (o.othersAvg !== null) lines.push(`<div class="fbo-line"><b>Colleagues average ${o.othersAvg}</b>${o.selfAvg !== null ? ` · self ${o.selfAvg}` : ""}${o.selfGap !== null && Math.abs(o.selfGap) >= 0.5 ? ` · <span class="${o.selfGap > 0 ? "fbo-over" : "fbo-under"}">${o.selfGap > 0 ? "rates themself higher than others do" : "rates themself lower than others do"}</span>` : ""}</div>`);
+  if (o.top?.length) lines.push(`<div class="fbo-line"><span class="fbo-k">Strongest</span> ${o.top.map(a => `${esc(a.title)} (${a.avg})`).join(", ")}</div>`);
+  if (o.low?.length) lines.push(`<div class="fbo-line"><span class="fbo-k">Development</span> ${o.low.map(a => `${esc(a.title)} (${a.avg})`).join(", ")}</div>`);
+  if (o.splits) lines.push(`<div class="fbo-line"><span class="fbo-k">Views differ</span> on ${plural(o.splits, "area", "areas")}</div>`);
+  if (o.headline) lines.push(`<p class="fbo-sum">“${esc(o.headline)}”${o.summaryStale ? ` <small>(newer replies since)</small>` : ""}</p>`);
+  const empty = !lines.length && o.asked ? `<p class="hint">No scores in yet.</p>` : "";
+  return `<article class="group-card fbo-card"><h3>${name}</h3><p class="hint">${esc(m.email)}${o.lastReplyAt ? " · last reply " + esc(timeAgo(o.lastReplyAt)) : ""}</p><div class="fbo-chips">${chips.join("")}</div>${lines.join("")}${empty}<div class="actions">${btn(o.asked ? "Open feedback" : "Ask for feedback", true)}</div></article>`;
+}
+function fbOvStrip(list) {
+  const ok = list.filter(o => !o.error);
+  const replies = ok.reduce((n, o) => n + o.replied, 0), waiting = ok.reduce((n, o) => n + o.waiting, 0), none = ok.filter(o => !o.asked).length, splits = ok.filter(o => o.splits).length;
+  const stat = (n, l) => `<div class="fbo-stat"><b>${n}</b><span>${l}</span></div>`;
+  return `<div class="fbo-strip">${stat(replies, "replies received")}${stat(waiting, "waiting on replies")}${stat(none, none === 1 ? "person with no requests" : "people with no requests")}${stat(splits, splits === 1 ? "person with differing views" : "people with differing views")}</div>`;
+}
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 if (new URLSearchParams(location.search).has("renewed")) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Hive</div><h1>You are signed in again</h1><p>You can close this tab and go back to the Hive tab you were using. It carries on by itself.</p><p><a class="btn primary" href="/hive">Open Hive here instead</a></p></section>`;
