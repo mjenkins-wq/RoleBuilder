@@ -3812,7 +3812,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const team = await this.#ownedTeam(subject, tid);
     const found = await this.#findReview(tid, String(id || ""));
     if (!found) throw new TypeError("That review isn't available.");
-    if (found.rec.status !== "submitted") throw new TypeError("This review has already been returned.");
+    const wasReturned = found.rec.status === "returned";
     const mgr = {};
     for (const [areaId, v] of Object.entries(input?.mgr && typeof input.mgr === "object" ? input.mgr : {})) {
       if (!found.rec.items[areaId]) continue;
@@ -3827,13 +3827,13 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     let mail = { sent: true };
     if (returnIt) {
       if (!Object.values(mgr).some(v => v.score)) throw new TypeError("Add at least one score before returning the review.");
-      found.rec.status = "returned"; found.rec.returnedAt = new Date().toISOString();
+      found.rec.status = "returned"; if (wasReturned) found.rec.updatedAt = new Date().toISOString(); else found.rec.returnedAt = new Date().toISOString();
       await this.ctx.storage.put(found.key, found.rec);
       mail = { sent: false, reason: "You've reached the hourly email limit." };
       if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
         const profile = await this.getProfile(subject), name = this.#fullName(profile, managerEmail);
-        const content = reviewMail({ greeting: this.#greet(await this.getProfile(found.rec.memberSubject)), paragraphs: [`<b>${escHtml(name)}</b> has reviewed your self-assessment and returned it to you.`, `${escHtml(found.rec.label)} · ${escHtml(found.rec.role)}`, "They have added their own scores and a comment on each competency. Open Hive and go to My Team to see their perspective and how your assessment has changed over time."], plain: [`${name} has reviewed your self-assessment and returned it to you.`, `${found.rec.label} - ${found.rec.role}`, "Open Hive and go to My Team to see their scores and comments, and how your assessment has changed over time."], cta: "See your feedback", url: `${origin}/team` });
-        mail = await this.#sendReviewMail(found.rec.memberEmail, { email: managerEmail, name }, `${name} has returned your review`, content);
+        const content = reviewMail({ greeting: this.#greet(await this.getProfile(found.rec.memberSubject)), paragraphs: [`<b>${escHtml(name)}</b> has ${wasReturned ? "updated their feedback on" : "reviewed"} your self-assessment${wasReturned ? "" : " and returned it to you"}.`, `${escHtml(found.rec.label)} · ${escHtml(found.rec.role)}`, "They have added their own scores and a comment on each competency. Open Hive and go to My Team to see their perspective and how your assessment has changed over time."], plain: [`${name} has ${wasReturned ? "updated their feedback on" : "reviewed"} your self-assessment${wasReturned ? "" : " and returned it to you"}.`, `${found.rec.label} - ${found.rec.role}`, "Open Hive and go to My Team to see their scores and comments, and how your assessment has changed over time."], cta: "See your feedback", url: `${origin}/team` });
+        mail = await this.#sendReviewMail(found.rec.memberEmail, { email: managerEmail, name }, `${name} has ${wasReturned ? "updated" : "returned"} your review`, content);
       }
     }
     return { ok: true, status: found.rec.status, emailed: mail.sent, emailNote: mail.sent ? "" : mail.reason };

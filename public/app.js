@@ -3082,7 +3082,7 @@ function teamReviewsPanel(t) {
     const recs = teamReviews.filter(r => r.memberEmail === m.email), pending = recs.find(r => r.status === "submitted");
     const last = [...recs].reverse().find(r => r.status === "returned");
     const status = pending ? `<span class="pill wait">Awaiting your review</span><br><small>${esc(pending.label)} · submitted ${esc(rvDate(pending.submittedAt))}</small>` : last ? `<span class="pill ok">Up to date</span><br><small>${esc(last.label)} returned ${esc(rvDate(last.returnedAt))}</small>` : `<span class="pill">No review yet</span>`;
-    return `<tr><td>${esc(m.name || m.username || m.email)}${m.name || m.username ? `<br><small>${esc(m.email)}</small>` : ""}</td><td>${status}</td><td>${recs.length}</td><td class="actions">${pending ? `<button type="button" class="btn primary small" data-rv-open="${esc(pending.id)}">Review now</button>` : ""}${recs.length ? `<button type="button" class="btn small" data-rv-progress="${esc(m.email)}">Progress over time</button>` : ""}</td></tr>`;
+    return `<tr><td>${esc(m.name || m.username || m.email)}${m.name || m.username ? `<br><small>${esc(m.email)}</small>` : ""}</td><td>${status}</td><td>${recs.length}</td><td class="actions">${pending ? `<button type="button" class="btn primary small" data-rv-open="${esc(pending.id)}">Review now</button>` : last ? `<button type="button" class="btn small" data-rv-open="${esc(last.id)}">Edit your review</button>` : ""}${recs.length ? `<button type="button" class="btn small" data-rv-progress="${esc(m.email)}">Progress over time</button>` : ""}</td></tr>`;
   }).join("");
   return `<section><p class="hint">When someone submits their self-assessment, you'll get an email. Add your own score and a comment on each competency, then return it to them. Each review is kept, so you can both see how things change.</p>${people.length ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Status</th><th>Reviews</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one has started their team assessment yet.</div>`}</section>`;
 }
@@ -3096,7 +3096,7 @@ function reviewEditor(t) {
     return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span>${hist}</div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips" data-rv-chips="${esc(a.id)}">${rvChips(a.id, mg.score || "")}</div><textarea class="text" rows="2" maxlength="700" data-rv-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
   }).join("")).join("");
   const scored = Object.values(rec.mgr).filter(v => v.score).length, total = Object.keys(rec.items).length;
-  return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}<p class="hint">Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">Return to ${esc(name)}</button><button type="button" class="btn" data-rv-save>Save draft</button><span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
+  return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}<p class="hint">${rec.status === "returned" ? `This review has already been returned. Change any score or comment: your changes save automatically and ${esc(name)} sees them straight away. Use “Save and notify” if you also want to email them that it has been updated.` : `Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">${rec.status === "returned" ? "Save and notify " + esc(name) : "Return to " + esc(name)}</button><button type="button" class="btn" data-rv-save>${rec.status === "returned" ? "Save changes" : "Save draft"}</button><span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
 }
 async function rvPersist(returnIt) {
   if (!reviewOpen || !teamOpen) return null;
@@ -3163,13 +3163,13 @@ document.addEventListener("click", async event => {
   }
   const ret = t.closest?.("[data-rv-return]");
   if (ret && reviewOpen) {
-    if (!ret.dataset.armed) { ret.dataset.armed = "1"; ret.textContent = "Click again to return it"; return; }
+    if (!ret.dataset.armed) { ret.dataset.armed = "1"; ret.dataset.label = ret.textContent; ret.textContent = reviewOpen.status === "returned" ? "Click again to notify them" : "Click again to return it"; return; }
     clearTimeout(rvSaveTimer);
     try {
       const r = await rvPersist(true);
-      showToast(r.emailed ? "Returned. They've been emailed." : `Returned. ${r.emailNote || "They were not emailed."}`);
+      showToast(r.emailed ? "Done. They've been emailed." : `Saved. ${r.emailNote || "They were not emailed."}`);
       const tid = teamOpen.team.id; reviewOpen = null; await loadTeamReviews(tid); render(); window.scrollTo({ top: 0 });
-    } catch (error) { showToast(error.message); ret.dataset.armed = ""; ret.textContent = "Return"; }
+    } catch (error) { showToast(error.message); ret.dataset.armed = ""; ret.textContent = ret.dataset.label || "Return"; }
     return;
   }
   const wd = t.closest?.("[data-rv-withdraw]");
