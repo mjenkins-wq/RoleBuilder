@@ -851,3 +851,5 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .fbo-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.fbo-wait{background:#fff3d6}.fbo-none{background:#f1ebe5;color:var(--muted)}
 .fbo-line{font-size:.88rem;margin:4px 0}.fbo-k{display:inline-block;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-right:4px}
 .fbo-sum{font-size:.88rem;font-style:italic;margin:8px 0}.fbo-over{color:#b45309}.fbo-under{color:#0f766e}
+
+.fbo-table td{vertical-align:top;font-size:.88rem}.fbo-name small{display:block;color:var(--muted)}.fbo-sumcell{font-style:italic;min-width:200px}

@@ -4610,7 +4610,7 @@ function teamFeedbackPanel(t) {
   if (fbOvTid !== t.team.id && !fbOvLoading) fbOvLoad(t.team.id);
   const ov = fbOvTid === t.team.id && fbOv ? fbOv : null;
   const byEmail = Object.fromEntries((ov || []).map(x => [x.email, x]));
-  return `<section><div class="section-head"><div><h2>Feedback</h2><p>Where everyone stands. Open a person to see the full report, ask for more feedback or add watchers. Each giver chooses whether to share with you, with the person or with both.</p></div></div>${ov ? fbOvStrip(ov) : `<p class="hint">Loading the overview…</p>`}<div class="group-grid">${people.map(m => fbOvCard(m, ov ? byEmail[m.email] || { asked: 0, replied: 0, waiting: 0 } : null)).join("")}</div></section>`;
+  return `<section><div class="section-head"><div><h2>Feedback</h2><p>Where everyone stands. Open a person to see the full report, ask for more feedback or add watchers. Each giver chooses whether to share with you, with the person or with both.</p></div></div>${ov ? fbOvStrip(ov) : `<p class="hint">Loading the overview…</p>`}${fbOvTable(people, ov, byEmail)}</section>`;
 }
 
 // ----- giving feedback -----
@@ -5570,26 +5570,22 @@ function fbOvLoad(tid) {
   fbOvLoading = true; fbOvTid = tid; fbOv = null;
   api("/api/feedback/team?teamId=" + encodeURIComponent(tid)).then(r => { if (fbOvTid === tid) fbOv = r.people || []; }).catch(() => { if (fbOvTid === tid) fbOv = []; }).finally(() => { fbOvLoading = false; render(); });
 }
-function fbOvCard(m, o) {
+function fbOvRow(m, o) {
   const name = esc(m.name || m.username || m.email);
-  const btn = (label, primary) => `<button type="button" class="btn ${primary ? "primary" : ""}" data-fb-member="${esc(m.email)}">${label}</button>`;
-  if (!o || o.error) return `<article class="group-card fbo-card"><h3>${name}</h3><p class="hint">${esc(m.email)}</p><p class="hint">${o ? "Couldn't load their feedback just now." : "Loading…"}</p><div class="actions">${btn("Open feedback", true)}</div></article>`;
-  const chips = [];
-  if (!o.asked) chips.push(`<span class="pill fbo-none">No feedback requested</span>`);
-  else {
-    chips.push(`<span class="pill">${plural(o.replied, "reply", "replies")} in</span>`);
-    if (o.waiting) chips.push(`<span class="pill fbo-wait">${o.waiting} waiting${o.oldestWaiting ? " · since " + esc(timeAgo(o.oldestWaiting)) : ""}</span>`);
-  }
-  if (o.managerReview) chips.push(`<span class="pill">Review: ${esc(o.managerReview.status === "returned" ? "returned" : "in progress")}</span>`);
-  if (o.watchers?.length) chips.push(`<span class="pill">👁 ${o.watchers.length}</span>`);
-  const lines = [];
-  if (o.othersAvg !== null) lines.push(`<div class="fbo-line"><b>Colleagues average ${o.othersAvg}</b>${o.selfAvg !== null ? ` · self ${o.selfAvg}` : ""}${o.selfGap !== null && Math.abs(o.selfGap) >= 0.5 ? ` · <span class="${o.selfGap > 0 ? "fbo-over" : "fbo-under"}">${o.selfGap > 0 ? "rates themself higher than others do" : "rates themself lower than others do"}</span>` : ""}</div>`);
-  if (o.top?.length) lines.push(`<div class="fbo-line"><span class="fbo-k">Strongest</span> ${o.top.map(a => `${esc(a.title)} (${a.avg})`).join(", ")}</div>`);
-  if (o.low?.length) lines.push(`<div class="fbo-line"><span class="fbo-k">Development</span> ${o.low.map(a => `${esc(a.title)} (${a.avg})`).join(", ")}</div>`);
-  if (o.splits) lines.push(`<div class="fbo-line"><span class="fbo-k">Views differ</span> on ${plural(o.splits, "area", "areas")}</div>`);
-  if (o.headline) lines.push(`<p class="fbo-sum">“${esc(o.headline)}”${o.summaryStale ? ` <small>(newer replies since)</small>` : ""}</p>`);
-  const empty = !lines.length && o.asked ? `<p class="hint">No scores in yet.</p>` : "";
-  return `<article class="group-card fbo-card"><h3>${name}</h3><p class="hint">${esc(m.email)}${o.lastReplyAt ? " · last reply " + esc(timeAgo(o.lastReplyAt)) : ""}</p><div class="fbo-chips">${chips.join("")}</div>${lines.join("")}${empty}<div class="actions">${btn(o.asked ? "Open feedback" : "Ask for feedback", true)}</div></article>`;
+  const first = `<td class="fbo-name"><b>${name}</b><small>${esc(m.email)}</small></td>`;
+  const btn = label => `<td><button type="button" class="btn small primary" data-fb-member="${esc(m.email)}">${label}</button></td>`;
+  if (!o || o.error) return `<tr>${first}<td colspan="6" class="hint">${o ? "Couldn't load their feedback just now." : "Loading…"}</td>${btn("Open")}</tr>`;
+  const replies = !o.asked ? `<span class="pill fbo-none">None requested</span>` : `<b>${o.replied}</b> in${o.waiting ? `<br><span class="pill fbo-wait">${o.waiting} waiting${o.oldestWaiting ? " · " + esc(timeAgo(o.oldestWaiting)) : ""}</span>` : ""}${o.lastReplyAt ? `<br><small>last ${esc(timeAgo(o.lastReplyAt))}</small>` : ""}`;
+  const gap = o.selfGap !== null && Math.abs(o.selfGap) >= 0.5 ? `<br><small class="${o.selfGap > 0 ? "fbo-over" : "fbo-under"}">${o.selfGap > 0 ? "self higher than others" : "self lower than others"}</small>` : "";
+  const scores = o.othersAvg !== null ? `<b>${o.othersAvg}</b> others${o.selfAvg !== null ? ` · ${o.selfAvg} self` : ""}${gap}` : "–";
+  const list = arr => arr?.length ? arr.map(a => `${esc(a.title)} <small>(${a.avg})</small>`).join("<br>") : "–";
+  const review = [o.managerReview ? `Review ${o.managerReview.status === "returned" ? "returned" : "in progress"}` : "", o.watchers?.length ? `👁 ${o.watchers.length} watching` : ""].filter(Boolean).join("<br>") || "–";
+  const sum = o.headline ? `“${esc(o.headline)}”${o.summaryStale ? ` <small>(newer replies since)</small>` : ""}` : "–";
+  return `<tr>${first}<td>${replies}</td><td>${scores}</td><td>${list(o.top)}</td><td>${list(o.low)}</td><td>${o.splits ? plural(o.splits, "area", "areas") : "–"}</td><td>${review}</td><td class="fbo-sumcell">${sum}</td>${btn(o.asked ? "Open" : "Ask")}</tr>`;
+}
+function fbOvTable(people, ov, byEmail) {
+  const head = ["Person", "Replies", "Scores", "Strongest", "Development", "Views differ", "Review", "Summary", ""].map(h => `<th>${h}</th>`).join("");
+  return `<div class="table-wrap"><table class="team-table fbo-table"><thead><tr>${head}</tr></thead><tbody>${people.map(m => fbOvRow(m, ov ? byEmail[m.email] || { asked: 0, replied: 0, waiting: 0 } : null)).join("")}</tbody></table></div>`;
 }
 function fbOvStrip(list) {
   const ok = list.filter(o => !o.error);
