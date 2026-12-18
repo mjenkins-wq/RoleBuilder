@@ -1840,7 +1840,7 @@ async function adminSetAccess(body) {
 
 // ---- My Team: managers build teams, assign boards and compare self-assessments ----
 var features = {}, assignments = [], myTeams = [], teamsData = null, teamOpen = null, teamTab = "people", teamTpl = "", lastInvite = null;
-const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["reviews", "Reviews"], ["feedback", "Feedback"]];
+const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["reviews", "Reviews"], ["feedback", "Feedback"], ["cf", "Cloudflare review"]];
 async function loadTeams() {
   if (myTeams.length) await loadReviewsMine();
   if (!features.team) return;
@@ -1870,7 +1870,7 @@ function teamView() {
   }
   const t = teamOpen;
   const tabs = `<nav class="tabs" aria-label="Team sections">${TEAM_TABS.map(([k, l]) => `<button type="button" class="tab ${teamTab === k ? "active" : ""}" data-team-tab="${k}">${l}</button>`).join("")}</nav>`;
-  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamTab === "reviews" ? teamReviewsPanel(t) : teamTab === "feedback" ? teamFeedbackPanel(t) : teamPeoplePanel(t);
+  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamTab === "reviews" ? teamReviewsPanel(t) : teamTab === "feedback" ? teamFeedbackPanel(t) : teamTab === "cf" ? teamCfPanel(t) : teamPeoplePanel(t);
   return `<section><button class="back" type="button" data-team-back>← All teams</button><div class="section-head"><div><div class="eyebrow">Team</div><h2>${esc(t.team.name)}</h2></div><div class="actions"><button type="button" class="btn danger" data-team-delete="${esc(t.team.id)}">Delete team</button></div></div>${tabs}${body}</section>`;
 }
 function tplOptions(t, selected, blankLabel) {
@@ -1971,7 +1971,7 @@ document.addEventListener("click", async event => {
   if (open) { await openTeam(open.dataset.teamOpen, "people"); render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-team-back]")) { teamOpen = null; await loadTeams(); render(); return; }
   const tab = t.closest?.("[data-team-tab]");
-  if (tab) { teamTab = tab.dataset.teamTab; render(); return; }
+  if (tab) { teamTab = tab.dataset.teamTab; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); return; }
   const del = t.closest?.("[data-team-delete]");
   if (del) {
     if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = "Click again to delete the team"; return; }
@@ -4382,20 +4382,12 @@ function feedbackView(b) {
   fbEnsure("o:" + b.id, "/api/feedback/panel?boardId=" + encodeURIComponent(b.id));
   return fbPanelView();
 }
-var fbSub = "feedback", fbSubKey = "";
-function fbSubTabs(d) {
-  if (d.role !== "manager") return "";
-  const tab = (k, l) => `<button class="tab ${fbSub === k ? "active" : ""}" type="button" data-fb-sub="${k}">${l}</button>`;
-  return `<nav class="tabs fb-subtabs" aria-label="Feedback sections">${tab("feedback", "Feedback and review")}${tab("cf", "Cloudflare review")}</nav>`;
-}
 function fbPanelView() {
   const d = fbPanelData;
   if (!d) return `<div class="empty">Loading feedback…</div>`;
   if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
-  if (d.role === "manager" && fbSubKey !== fbPanelKey) { fbSubKey = fbPanelKey; fbSub = "feedback"; }
-  if (d.role === "manager" && fbSub === "cf") return fbSubTabs(d) + cfmSection(d);
-  if (d.watcher) return fbSubTabs(d) + `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d);
-  return fbSubTabs(d) + fbIntro(d) + watchersNote(d) + watchersSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
+  if (d.watcher) return `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d);
+  return fbIntro(d) + watchersNote(d) + watchersSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
 }
 function fbIntro(d) {
   const owner = d.role === "owner";
@@ -4598,6 +4590,16 @@ async function fbSummarise(feedback = "") {
 }
 
 // ----- the manager's tab inside My Team -----
+function teamCfPanel(t) {
+  if (fbMember) {
+    fbEnsure(`m:${t.team.id}:${fbMember}`, `/api/feedback/panel?teamId=${encodeURIComponent(t.team.id)}&member=${encodeURIComponent(fbMember)}`);
+    const d = fbPanelData;
+    return `<section><button class="back" type="button" data-fb-back>← Everyone</button>${!d ? '<div class="empty">Loading…</div>' : d.error ? `<div class="empty">${esc(d.error)}</div>` : cfmSection(d)}</section>`;
+  }
+  const people = t.members.filter(m => m.accepted);
+  if (!people.length) return `<section class="detail"><p class="hint">Once people have accepted their team board you can draft your Cloudflare review responses here.</p></section>`;
+  return `<section><div class="section-head"><div><h2>Cloudflare review</h2><p>Draft your answers to the four Cloudflare review questions for anyone in your team. Hive reads their self-assessment, the feedback from colleagues and your own team review together.</p></div></div><div class="group-grid">${people.map(m => `<article class="group-card"><h3>${esc(m.name || m.username || m.email)}</h3><p class="hint">${esc(m.email)}</p><div class="actions"><button type="button" class="btn primary" data-fb-member="${esc(m.email)}">Open Cloudflare review</button></div></article>`).join("")}</div></section>`;
+}
 function teamFeedbackPanel(t) {
   if (fbMember) {
     fbEnsure(`m:${t.team.id}:${fbMember}`, `/api/feedback/panel?teamId=${encodeURIComponent(t.team.id)}&member=${encodeURIComponent(fbMember)}`);
@@ -5460,7 +5462,7 @@ function watchingView() {
   if (!wtOpen) return wtPeople();
   fbEnsure(`w:${wtOpen.teamId}:${wtOpen.member}`, `/api/feedback/panel?teamId=${encodeURIComponent(wtOpen.teamId)}&member=${encodeURIComponent(wtOpen.member)}&watch=1`);
   const tab = (k, l) => `<button class="tab ${wtTab === k ? "active" : ""}" type="button" data-wt-tab="${k}">${l}</button>`;
-  return `<section><button class="back" type="button" data-wt-back>← People you watch</button><nav class="tabs" aria-label="Watching">${tab("feedback", "Feedback")}${tab("report", "Your report")}</nav>${wtTab === "report" ? wtReportView() : fbPanelView()}</section>`;
+  return `<section><button class="back" type="button" data-wt-back>← People you watch</button><nav class="tabs" aria-label="Watching">${tab("feedback", "Feedback")}${tab("report", "Your report")}${tab("cf", "Cloudflare review")}</nav>${wtTab === "report" ? wtReportView() : wtTab === "cf" ? (fbPanelData && !fbPanelData.error ? cfmSection(fbPanelData) : fbPanelView()) : fbPanelView()}</section>`;
 }
 function wtReportView() {
   const key = wtOpen.teamId + "|" + wtOpen.member;
@@ -5509,8 +5511,6 @@ function watchersNote(d) {
 }
 document.addEventListener("click", async event => {
   const t = event.target;
-  const sb = t.closest?.("[data-fb-sub]");
-  if (sb) { fbSub = sb.dataset.fbSub; render(); return; }
   const op = t.closest?.("[data-wt-open]");
   if (op) { const [tid, member] = op.dataset.wtOpen.split("|"); await wtOpenPerson(tid, member); syncUrl(); render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-wt-back]")) { wtOpen = null; fbPanelKey = ""; syncUrl(); render(); window.scrollTo({ top: 0 }); return; }
