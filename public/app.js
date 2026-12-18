@@ -267,9 +267,9 @@ async function finishWelcome(boardId = null, openCreate = false) {
 //   /review               Heatmap                 /review/top-bottom     Top 5 / bottom 5
 //   /admin                Admin console (admins only): /admin, /admin/users, /admin/boards
 // ?board=<id> records which role map is open.
-const VIEWS = ["hive", "feedback", "give", "evaluation", "invite", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "pathways", "recruit", "company", "profile", "admin"];
+const VIEWS = ["hive", "feedback", "give", "evaluation", "invite", "framework", "table", "skills", "assessment", "review", "cloudflare", "periodic", "skillstable", "public", "groups", "feed", "team", "strategy", "flight", "pathways", "watching", "recruit", "company", "profile", "admin"];
 var FP_NAME_T = "Flight Path";
-const TITLES = { hive: "My Hive", invite: "Invite people", feedback: "Feedback", evaluation: "Hive Evaluation", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, pathways: "Pathways", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
+const TITLES = { hive: "My Hive", watching: "Watching", invite: "Invite people", feedback: "Feedback", evaluation: "Hive Evaluation", give: "Give feedback", framework: "Framework map", table: "Table view", skills: "Top 10 skills", assessment: "Self-assessment", review: "Review", cloudflare: "Cloudflare review", periodic: "Skills table", skillstable: "Skills table", public: "Public boards", team: "My Team", recruit: "Recruit", strategy: "Strategy", flight: FP_NAME_T, pathways: "Pathways", company: "Company", groups: "Hive Groups", feed: "Latest activity", profile: "Profile", admin: "Admin console" };
 let replaceNextNavigation = true;
 function currentPath() {
   if (view === "give") return "/give/" + encodeURIComponent(giveId);
@@ -282,6 +282,7 @@ function currentPath() {
   else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab;
   else if (view === "flight") path += fpPath();
   else if (view === "pathways") path += pwPath();
+  else if (view === "watching" && wtOpen) path += "/" + encodeURIComponent(wtOpen.teamId) + "/" + encodeURIComponent(wtOpen.member);
   else if (view === "strategy" && stOpenShared) path += "/shared/" + encodeURIComponent(stOpenShared.strategy.id);
   else if (view === "strategy" && stRec) path += "/" + stStep;
   else if (view === "groups" && groupOpen) path += "/" + encodeURIComponent(groupOpen.id) + (postOpen ? "/" + encodeURIComponent(postOpen.id) : "");
@@ -308,6 +309,7 @@ async function applyLocation() {
   view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "hive";
   { const iv = new URLSearchParams(location.search).get("invite"); if (iv) { inviteRef = iv; try { inviteInfo = await api("/api/invite/" + encodeURIComponent(iv)); } catch { inviteInfo = null; } } }
   if (view === "invite") { invData = null; invResults = null; }
+  if (view === "watching") { wtOpen = null; fbPanelKey = ""; await loadWatching(); if (parts[1] && parts[2]) await wtOpenPerson(parts[1], parts[2]); }
   if (view === "give") await loadGive(parts[1]);
   if (view === "evaluation") { evKey = ""; evData = null; evArm = false; const sp = new URLSearchParams(location.search); if (sp.get("evError")) showToast(sp.get("evError")); else if (sp.get("connected")) showToast("Google connected. Choose how far back to look, then run your evaluation."); }
   if (view === "feedback" || view === "hive") { fbPanelKey = ""; hiveData = null; fbMember = ""; }
@@ -365,6 +367,12 @@ function render() {
   }
   if (view === "hive") {
     root.innerHTML = `${brandBar()}${hiveHeader()}${hiveView()}<p class="foot">Everything here is private to you unless you choose to share it.</p>`;
+    bind();
+    syncUrl();
+    return;
+  }
+  if (view === "watching") {
+    root.innerHTML = `${brandBar()}${wtHeader()}${watchingView()}<p class="foot">You can see this person's feedback and review and add your own report. Everything else stays with their manager.</p>`;
     bind();
     syncUrl();
     return;
@@ -1707,7 +1715,7 @@ function feedView() {
 }
 function currentSection() {
   if (["public", "groups", "feed", "skillstable"].includes(view)) return "community";
-  if (view === "hive" || view === "give" || view === "profile" || view === "invite") return "mine";
+  if (view === "hive" || view === "give" || view === "profile" || view === "invite" || view === "watching") return "mine";
   if (view === "team") return "team";
   if (view === "recruit") return "recruit";
   if (view === "flight") return "flight";
@@ -1725,6 +1733,7 @@ async function loadViewData() {
   else if (view === "skillstable") await loadSkillsCommunity();
   else if (view === "hive") { hiveData = null; }
   else if (view === "invite") { invData = null; invResults = null; }
+  else if (view === "watching") { wtOpen = null; fbPanelKey = ""; await loadWatching(); }
   else if (view === "feedback") { fbPanelKey = ""; fbReqOpen = false; }
   else if (view === "team") { teamOpen = null; fbMember = ""; fbPanelKey = ""; await loadTeams(); }
   else if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); }
@@ -2513,7 +2522,7 @@ function rStep5() {
   const withEmail = rPlan.team.filter(m => m.email).length;
   return `<div class="detail"><h3>Review your interview process</h3><p class="hint"><b>${esc(rPlan.role)}</b> · ${plural(rPlan.interviews.length, "interview")} · ${total} minutes of candidate time.</p>${issues.length ? `<div class="warn-box"><b>Worth a look</b><ul>${issues.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : `<p class="ok-note">✓ Coverage and timing look sound.</p>`}<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>#</th><th>Interview</th><th>Interviewer</th><th>Format</th><th>Length</th><th>Competencies</th><th>Qs</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="actions"><button type="button" class="btn" data-r-print="all">⇩ Print the full interview pack</button></div><p class="hint">The pack has an overview, then a question guide and a scorecard for every interview.</p></div>
 <div class="detail"><h3>Your interview team</h3>${team ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Email</th><th>Interviews</th></tr></thead><tbody>${team}</tbody></table></div>` : `<p class="hint">No team added yet. Add them in the Team step.</p>`}<p class="hint">People with an email address get read-only access to this plan in Hive (Recruit → Shared with me), with the briefing and their own interview guides. They must use your company email domain and be able to sign in to Hive. Change the team in the Team step.</p></div>
-<div class="detail"><h3>Hiring team briefing call</h3><p class="hint">Hive packages the plan into a briefing for your hiring team, with a 30-minute call agenda you can run straight from the page.</p><div class="rfield"><label class="label" for="rWhen">When is the briefing call? (optional)</label><input class="text" id="rWhen" data-r-field="briefingWhen" maxlength="120" value="${esc(rPlan.briefingWhen)}" placeholder="e.g. Tuesday 14 October, 10:00 (30 min)"></div><div class="rfield"><label class="label" for="rBNotes">Notes for the hiring team (optional)</label><textarea class="text" id="rBNotes" data-r-field="briefingNotes" rows="3" maxlength="1500" placeholder="Why we are hiring, timeline, decision process, anything sensitive…">${esc(rPlan.briefingNotes)}</textarea></div><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Time</th><th>Agenda</th><th>Cover</th></tr></thead><tbody>${agenda}</tbody></table></div><div class="actions"><button type="button" class="btn primary" data-r-print="briefing">⇩ Print / save the briefing pack</button>${features.email && withEmail ? `<button type="button" class="btn" data-r-notify>✉ Email the interview team</button>` : ""}</div></div>`;
+<div class="detail"><h3>Hiring team briefing call</h3><p class="hint">Hive packages the plan into a briefing for your hiring team, with a 30-minute call agenda you can run straight from the page.</p><div class="rfield"><label class="label" for="rWhen">When is the briefing call? (optional)</label><input class="text" id="rWhen" data-r-field="briefingWhen" maxlength="120" value="${esc(rPlan.briefingWhen)}" placeholder="e.g. Tuesday 14 October, 10:00 (30 min)"></div><div class="rfield"><label class="label" for="rBNotes">Notes for the hiring team (optional)</label><textarea class="text" id="rBNotes" data-r-field="briefingNotes" rows="3" maxlength="1500" placeholder="Why we are hiring, timeline, decision process, anything sensitive…">${esc(rPlan.briefingNotes)}</textarea></div><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Time</th><th>Agenda</th><th>Cover</th></tr></thead><tbody>${agenda}</tbody></table></div><div class="actions"><button type="button" class="btn primary" data-r-print="briefing">⇩ Print / save the briefing pack</button>${features.email && withEmail ? `<button type="button" class="btn" data-r-notify>✉ Email the interview team</button><label class="check"><input type="checkbox" id="rInvite" checked> Also invite anyone not on Hive yet</label>` : ""}</div></div>`;
 }
 // ---- Printing ----
 function rPrintHead(label, title) {
@@ -2647,10 +2656,12 @@ document.addEventListener("click", async event => {
   const tmRemove = t.closest?.("[data-r-tm-remove]");
   if (tmRemove) { const id = tmRemove.dataset.rTmRemove; rPlan.team = rPlan.team.filter(m => m.id !== id); rPlan.interviews.forEach(i => { i.interviewers = i.interviewers.filter(x => x !== id); i.backups = i.backups.filter(x => x !== id); }); render(); return; }
   if (t.closest?.("[data-r-notify]")) {
+    const inviteToo = document.getElementById("rInvite")?.checked;
     try {
       await saveRPlan(true);
       const r = await api("/api/recruit/notify-team", { method: "POST", body: JSON.stringify({ planId: rPlan.id, emails: rPlan.team.map(m => m.email) }) });
       showToast(r.failed.length ? `Emailed ${r.sent.length}. ${r.failed[0].email}: ${r.failed[0].reason}` : `Emailed ${r.sent.length} ${r.sent.length === 1 ? "person" : "people"} on the hiring team.`);
+      if (inviteToo) api("/api/invites/also", { method: "POST", body: JSON.stringify({ kind: "recruit", emails: rPlan.team.map(m => m.email).filter(Boolean) }) }).then(x => { if (x.count) setTimeout(() => showToast(`Also invited ${plural(x.count, "person", "people")} to Hive.`), 2000); }).catch(() => {});
     } catch (error) { showToast(error.message); }
     render();
   }
@@ -3118,7 +3129,7 @@ function reviewReadOnly(rec) {
     const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
     return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">You ${rvPill(it.score)}</span><span class="rv-self">${esc(rec.manager)} ${rvPill(mg.score)}</span></div>${mg.comment ? `<p class="rv-comment">${esc(mg.comment)}</p>` : ""}</div>`;
   }).join("")).join("");
-  return `<section class="detail"><button class="back" type="button" data-rv-back>← Back</button><div class="eyebrow">${esc(rec.label)} · returned ${esc(rvDate(rec.returnedAt))}</div><h3>Feedback from ${esc(rec.manager)}</h3>${rec.mgrSummary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(rec.mgrSummary)}</p></div>` : ""}${sections}</section>`;
+  return `<section class="detail"><button class="back" type="button" data-rv-back>← Back</button><div class="eyebrow">${esc(rec.label)} · returned ${esc(rvDate(rec.returnedAt))}</div><h3>Feedback from ${esc(rec.manager)}</h3>${rec.mgrSummary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(rec.mgrSummary)}</p></div>` : ""}${sections}${(rec.watchers || []).map(w => `<h3 class="rv-sec">Feedback from ${esc(w.name)} <small>(watcher)</small></h3>${w.summary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(w.summary)}</p></div>` : ""}` + rvSections(rec).map(sec => sec.areas.filter(a => w.mgr?.[a.id]?.score || w.mgr?.[a.id]?.comment).map(a => `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">${esc(w.name)} ${rvPill(w.mgr[a.id].score)}</span></div>${w.mgr[a.id].comment ? `<p class="rv-comment">${esc(w.mgr[a.id].comment)}</p>` : ""}</div>`).join("")).join("")).join("")}</section>`;
 }
 function memberReviewsPanel(mt) {
   const mine = (reviewsMine || []).filter(r => r.teamId === mt.teamId);
@@ -3725,7 +3736,7 @@ ${stRec[kind] ? fbBox("st:" + kind, "✨ Update the page", "e.g. Sharpen the vis
 <ul class="st-checks">${checks.map(([l, ok]) => `<li class="${ok ? "ok" : ""}">${ok ? "✓" : "○"} ${esc(l)}</li>`).join("")}</ul>
 ${fmt === "brief" ? "" : stArrange()}
 <div class="sx-wrap">${stOnePage(stRec, stOwnOpts(), fmt)}</div>
-<div class="detail"><h3>Share with your team</h3><p class="hint">Private by default. Colleagues you list here (same company email domain) can view all three formats, read-only. Your baseline stays private.</p><textarea class="text st-ta" id="stShareBox" rows="3" placeholder="name@company.com, one per line">${esc((stRec.sharedWith || []).join("\n"))}</textarea><div class="actions"><button type="button" class="btn primary" data-st-share-save="1">Save sharing</button></div></div>
+<div class="detail"><h3>Share with your team</h3><p class="hint">Private by default. Colleagues you list here (same company email domain) can view all three formats, read-only. Your baseline stays private.</p><textarea class="text st-ta" id="stShareBox" rows="3" placeholder="name@company.com, one per line">${esc((stRec.sharedWith || []).join("\n"))}</textarea><label class="check"><input type="checkbox" id="stShareInvite" checked> Also invite anyone who isn't on Hive yet</label><div class="actions"><button type="button" class="btn primary" data-st-share-save="1">Save sharing</button></div></div>
 <div class="actions"><button type="button" class="btn danger" data-st-delete="1">${stArmed === "delete" ? "Click again to delete this strategy" : "Delete this strategy"}</button></div>
 ${stNav("onepage")}`;
 }
@@ -3884,8 +3895,9 @@ document.addEventListener("click", async event => {
   if ((el = q("[data-st-layout]"))) { stRec.layout = el.dataset.stLayout; stQueue(); render(); return; }
   if (q("[data-st-print]")) { stPrint(stRec, stOwnOpts(), stRec.layout); return; }
   if (q("[data-st-share-save]")) {
-    const lines = document.getElementById("stShareBox").value.split("\n");
-    try { const r = await api("/api/strategy/save", { method: "POST", body: JSON.stringify({ ...stRec, sharedWith: lines }) }); stRec.sharedWith = r.saved.sharedWith || []; showToast(stRec.sharedWith.length ? `Shared with ${stRec.sharedWith.length} ${stRec.sharedWith.length === 1 ? "person" : "people"}.` : "Not shared with anyone."); render(); }
+    const lines = document.getElementById("stShareBox").value.split("\n"), inviteToo = document.getElementById("stShareInvite")?.checked;
+    try { const r = await api("/api/strategy/save", { method: "POST", body: JSON.stringify({ ...stRec, sharedWith: lines }) }); stRec.sharedWith = r.saved.sharedWith || [];
+      if (inviteToo && stRec.sharedWith.length) api("/api/invites/also", { method: "POST", body: JSON.stringify({ kind: "strategy", emails: stRec.sharedWith }) }).then(x => { if (x.count) setTimeout(() => showToast(`Also invited ${plural(x.count, "person", "people")} to Hive.`), 2000); }).catch(() => {}); showToast(stRec.sharedWith.length ? `Shared with ${stRec.sharedWith.length} ${stRec.sharedWith.length === 1 ? "person" : "people"}.` : "Not shared with anyone."); render(); }
     catch (error) { showToast(error.message); }
     return;
   }
@@ -4345,6 +4357,7 @@ function hiveView() {
     cards.push(hiveCard("🧭", "Strategy", features.strategy ? (d.strategy ? "In progress · updated " + esc(timeAgo(d.strategy.updatedAt)) : "Not started") : "🔒 Not enabled", `<p class="hint">${features.strategy ? (d.strategy ? esc(d.strategy.unit || "Your team strategy") : "Build a one-page team strategy with Playing to Win.") : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.strategy ? "primary" : ""}" data-section="strategy">${d.strategy ? "Continue strategy" : "Open Strategy"}</button>`));
     cards.push(hiveCard("🎯", "Recruit", features.recruit ? plural(d.recruit, "interview plan") : "🔒 Not enabled", `<p class="hint">${features.recruit ? "Design the whole interview process from a role map." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.recruit ? "primary" : ""}" data-section="recruit">Open Recruit</button>`));
   }
+  if (d.watching?.length) cards.push(hiveCard("👁", "People you watch", plural(d.watching.length, "person", "people"), d.watching.map(x => `<button type="button" class="hive-row" data-section="watching"><b>${esc(x.name)}</b><small>${esc(x.role || x.teamName)}</small></button>`).join(""), `<button type="button" class="btn primary" data-section="watching">Open</button>`));
   return `${offerBanner()}${todo}<div class="hive-grid">${cards.join("")}</div><section class="detail hive-invite"><div><h2>Invite people to Hive</h2><p class="hint">Know someone who would benefit? Send them an invitation to create their own profile.</p></div><button type="button" class="btn primary" data-section="invite">Invite people</button></section>`;
 }
 
@@ -4360,7 +4373,7 @@ async function fbRefresh() {
 }
 function fbScopeBody() {
   const k = fbPanelKey.split(":");
-  return k[0] === "m" ? { teamId: k[1], member: k.slice(2).join(":") } : { boardId: k[1] };
+  return k[0] === "m" ? { teamId: k[1], member: k.slice(2).join(":") } : k[0] === "w" ? { teamId: k[1], member: k.slice(2).join(":"), watch: true } : { boardId: k[1] };
 }
 const fbChip = (n, cls = "") => n ? `<span class="fb-pt fb-s${Math.min(5, Math.max(1, Math.round(n)))} on ${cls}" title="${esc(FB_SCALE[Math.round(n) - 1] || "")}">${Number.isInteger(n) ? n : n.toFixed(1)}</span>` : `<span class="fb-pt none">·</span>`;
 
@@ -4373,7 +4386,8 @@ function fbPanelView() {
   const d = fbPanelData;
   if (!d) return `<div class="empty">Loading feedback…</div>`;
   if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
-  return fbIntro(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d) + cfmSection(d);
+  if (d.watcher) return `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d) + cfmSection(d);
+  return fbIntro(d) + watchersNote(d) + watchersSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d) + cfmSection(d);
 }
 function fbIntro(d) {
   const owner = d.role === "owner";
@@ -4409,6 +4423,7 @@ ${guide ? `<div class="fb-guide-wrap"><h4>Guide your reviewers <span class="hint
 <textarea class="text fb-msg" data-fbp-msg rows="5" maxlength="600" aria-label="Your message">${esc(fbMsg)}</textarea>
 <p class="hint">They will create a free Hive profile before giving feedback, and their name and relationship are shown with what they write. ${d.mailReady ? "" : "Email sending isn't set up yet, so copy each link from the list afterwards and send it yourself."}</p>
 <label class="check"><input type="checkbox" name="send" ${d.mailReady ? "checked" : ""}> Email them the request now</label>
+<label class="check"><input type="checkbox" name="invite" checked> Also invite anyone who isn't on Hive yet to join it</label>
 <div class="actions"><button class="btn primary" type="submit">Send requests</button><button class="btn" type="button" data-fb-req-toggle>Cancel</button></div></form>`;
 }
 document.addEventListener("input", event => {
@@ -4549,7 +4564,7 @@ function fbReport(d) {
     return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div>${fbCompare ? fbMatrix(g, d) : simple}${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
-  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button><button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copy>Copy summary</button><button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbSummaryBlock(d)}${fbDiffPanel(d)}${fbHighlights(d)}${groups}${overall}</section>`;
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button><button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copysum>Copy summary</button><button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbSummaryBlock(d)}${fbDiffPanel(d)}${fbHighlights(d)}${groups}${overall}</section>`;
 }
 var fbCompare = true;
 document.addEventListener("click", event => { if (event.target.closest?.("[data-fb-compare]")) { fbCompare = !fbCompare; render(); } });
@@ -4609,7 +4624,7 @@ function giveView() {
     return `<section class="detail fb-group"><div class="fb-ghead"><h3>${esc(g.title)}</h3><button type="button" class="btn small fb-hunsure ${g.areas.every(x => d.unsure[x.id]) ? "on" : ""}" data-g-hunsure="${esc(g.id)}">${g.areas.every(x => d.unsure[x.id]) ? "✓ " : ""}Not sure how to review this area</button></div>${g.context ? `<p class="fb-guide"><b>${esc(rfirst)} asks you to consider:</b> ${esc(g.context)}</p>` : ""}${g.areas.map(a => `<div class="fb-row ${d.unsure[a.id] ? "unsure" : ""}" data-g-row="${esc(a.id)}"><span class="fb-area">${esc(a.title)}${a.context ? `<small class="fb-aguide">${esc(a.context)}</small>` : ""}</span><span class="fb-scale" role="group" aria-label="Score for ${esc(a.title)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fb-pt fb-s${n} ${d.scores[a.id] === n ? "on" : ""}" data-g-score="${esc(a.id)}:${n}" aria-pressed="${d.scores[a.id] === n}" title="${FB_SCALE[n - 1]}">${n}</button>`).join("")}<button type="button" class="fb-unsure ${d.unsure[a.id] ? "on" : ""}" data-g-unsure="${esc(a.id)}" aria-pressed="${!!d.unsure[a.id]}" title="Choose this if you are not sure how to review them here">Not sure</button></span></div>`).join("")}<label class="label" for="gw-${esc(g.id)}">What does ${esc(first)} do well in this area?</label><textarea class="text" id="gw-${esc(g.id)}" data-g-well="${esc(g.id)}" rows="4" maxlength="800">${esc(s.well || "")}</textarea><label class="label" for="gi-${esc(g.id)}">What could ${esc(first)} improve?</label><textarea class="text" id="gi-${esc(g.id)}" data-g-improve="${esc(g.id)}" rows="4" maxlength="800">${esc(s.improve || "")}</textarea></section>`;
   }).join("");
   const mgr = r.team?.managerName || "the manager";
-  const shareBox = r.team ? `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["both", `${esc(first)} and ${esc(mgr)}`], ["manager", `Only ${esc(mgr)}`], ["person", `Only ${esc(first)}`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${d.share === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">${r.requestedBy === "manager" ? esc(mgr) + " asked for this feedback." : esc(first) + " asked for this feedback."} Your name and relationship are shown with it either way.</p></section>` : `<p class="hint">Only ${esc(first)} will read this. Your name and relationship are shown with it.</p>`;
+  const shareBox = r.team ? `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["both", `${esc(first)} and ${esc(mgr)}`], ["manager", `Only ${esc(mgr)}`], ["person", `Only ${esc(first)}`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${d.share === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">${r.requestedBy === "manager" ? esc(mgr) + " asked for this feedback." : esc(first) + " asked for this feedback."} Your name and relationship are shown with it either way. Anyone watching the review for the manager sees what the manager sees.</p></section>` : `<p class="hint">Only ${esc(first)} will read this. Your name and relationship are shown with it.</p>`;
   return `<header class="top"><div><div class="eyebrow">Feedback for ${esc(r.ownerName)}</div><h1 class="title">${esc(r.role)}</h1><p class="sub">${esc(r.requesterName)} ${r.requestedBy === "manager" ? "is gathering feedback on " + esc(first) : "has asked how you see them in this role"}. Score each competency, add a few comments, then finish with an overall summary.</p></div></header>${r.note ? `<section class="detail"><p>“${esc(r.note)}”<br><small>${esc(r.requesterName)}</small></p></section>` : ""}${r.headerCount && r.structure.length < r.headerCount ? `<section class="detail"><p>${esc(r.requesterName)} has asked about ${r.structure.length} of ${r.headerCount} areas: <b>${r.structure.map(g => esc(g.title)).join("</b>, <b>")}</b>.</p></section>` : ""}<section class="detail fb-legend"><b>Score from 1 to 5:</b> ${FB_SCALE.map((l, i) => `<span><span class="fb-pt fb-s${i + 1} on">${i + 1}</span> ${l}</span>`).join("")}<p class="hint">Not sure how to judge an area, or haven't seen it? Choose “Not sure” so ${esc(first)} knows it wasn't just skipped. You can also leave it blank. You are giving feedback as their ${esc(r.relationship)}. Your answers are kept only when you press send.</p></section>${sections}<section class="detail fb-group"><h3>Overall summary</h3><label class="label" for="gOverall">Anything else you'd like ${esc(first)} to hear? A summary of how you see them in this role.</label><textarea class="text" id="gOverall" data-g-overall rows="7" maxlength="1500">${esc(d.overall)}</textarea></section>${shareBox}<div class="actions fb-send"><button type="button" class="btn primary big" data-g-submit>${giveData.response ? "Update my feedback" : "Send feedback"}</button><span class="hint" id="gMsg"></span></div>`;
 }
 
@@ -4656,10 +4671,10 @@ document.addEventListener("submit", async event => {
   fbPeople = filled.map(p => ({ name: p.name.trim(), email: p.email.trim(), rel: p.rel }));
   button.disabled = true;
   try {
-    const r = await api("/api/feedback/request", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), people: fbPeople, note: fbMsg, send: form.has("send"), headers: fbHeads, context: fbContextBody() }) });
+    const r = await api("/api/feedback/request", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), people: fbPeople, note: fbMsg, send: form.has("send"), invite: form.has("invite"), headers: fbHeads, context: fbContextBody() }) });
     const failed = (r.emails || []).filter(e => !e.sent), skipped = r.skipped || [];
     fbReqOpen = false; fbPeople = null; fbHeads = []; fbCtx = {};
-    showToast(`${plural(r.created.length, "request")} created${r.created.length && form.has("send") ? (failed.length ? `. ${failed.length} email${failed.length === 1 ? "" : "s"} couldn't be sent (${failed[0].reason}). Use “Copy link”.` : ", emails sent") : ""}${skipped.length ? `. Skipped: ${skipped.map(s => s.email + " (" + s.reason + ")").join("; ")}` : ""}`);
+    showToast(`${plural(r.created.length, "request")} created${r.invited ? ` (and ${r.invited} invited to Hive)` : ""}${r.created.length && form.has("send") ? (failed.length ? `. ${failed.length} email${failed.length === 1 ? "" : "s"} couldn't be sent (${failed[0].reason}). Use “Copy link”.` : ", emails sent") : ""}${skipped.length ? `. Skipped: ${skipped.map(s => s.email + " (" + s.reason + ")").join("; ")}` : ""}`);
     await fbRefresh();
   } catch (error) { showToast(error.message); button.disabled = false; }
 });
@@ -5257,9 +5272,10 @@ document.addEventListener("click", async event => {
 var personShareOpen = false, personShareText = "", personShareNote = "", personShareResults = null;
 function personShareForm(b) {
   const res = personShareResults ? `<ul class="inv-results">${personShareResults.map(r => `<li class="${r.status === "skipped" ? "bad" : "ok"}"><b>${esc(r.email)}</b> · ${esc(r.message)}</li>`).join("")}</ul>` : "";
-  return `<div class="detail inline-form person-share"><h3>Send a copy to a person</h3><p class="hint">This is private: only the people you name get it, and it does not go to the community. They receive a fresh copy of the headers and focus areas${b.skills?.items?.length ? " and Top skills" : ""}, with none of your scores or notes, and choose whether to add it. They need to be on Hive already. Not yet? Invite them from Invite people and choose to share a Role Map.</p>
+  return `<div class="detail inline-form person-share"><h3>Send a copy to a person</h3><p class="hint">This is private: only the people you name get it, and it does not go to the community. They receive a fresh copy of the headers and focus areas${b.skills?.items?.length ? " and Top skills" : ""}, with none of your scores or notes, and choose whether to add it. If they are not on Hive yet, tick the box below and we will invite them, with the Role Map waiting for them.</p>
 <label class="label" for="psEmails">Their email address (up to 5, one per line)</label><textarea class="text" id="psEmails" rows="2" maxlength="600" placeholder="name@company.com">${esc(personShareText)}</textarea>
 <label class="label" for="psNote">A short note (optional)</label><textarea class="text" id="psNote" rows="2" maxlength="300" placeholder="Why you are sharing it">${esc(personShareNote)}</textarea>
+<label class="check"><input type="checkbox" id="psInvite" ${personShareInvite ? "checked" : ""}> Also invite anyone who isn't on Hive yet</label>
 <div class="actions"><button type="button" class="btn primary" data-sendp-go>Send</button><button type="button" class="btn" data-sendp-close>Close</button></div>${res}</div>`;
 }
 document.addEventListener("input", event => {
@@ -5276,7 +5292,7 @@ document.addEventListener("click", async event => {
   if (!b || !people.length) { showToast("Add at least one email address."); return; }
   go.disabled = true;
   try {
-    const r = await api("/api/invites/share-board", { method: "POST", body: JSON.stringify({ boardId: b.id, people, note: personShareNote }) });
+    const r = await api("/api/invites/share-board", { method: "POST", body: JSON.stringify({ boardId: b.id, people, note: personShareNote, invite: personShareInvite }) });
     personShareResults = r.results;
     personShareText = r.results.filter(x => x.status === "skipped").map(x => x.email).join("\n");
     const n = r.results.filter(x => x.status === "sent").length;
@@ -5287,7 +5303,7 @@ document.addEventListener("click", async event => {
 
 // ---- Manager's Cloudflare review response, and the shareable feedback summary ----
 var cfmRec = null, cfmKey = "", cfmLoading = false, cfmBusy = false, cfmTrack = "P", cfmLevel = "3";
-function cfmQuery() { const b = fbScopeBody(); return `teamId=${encodeURIComponent(b.teamId)}&member=${encodeURIComponent(b.member)}`; }
+function cfmQuery() { const b = fbScopeBody(); return `teamId=${encodeURIComponent(b.teamId)}&member=${encodeURIComponent(b.member)}${b.watch ? "&watch=1" : ""}`; }
 async function cfmLoad() {
   if (cfmLoading) return;
   cfmLoading = true;
@@ -5359,8 +5375,8 @@ function fbShareModel(d) {
   const headers = r.groups.map(g => ({
     title: g.title,
     self: avgOf(g.areas.map(a => a.self).filter(Boolean)),
-    others: avgOf(g.areas.flatMap(a => a.scores.filter(x => x.rel !== "Manager review").map(x => x.score))),
-    manager: avgOf(g.areas.flatMap(a => a.scores.filter(x => x.rel === "Manager review").map(x => x.score)))
+    others: avgOf(g.areas.flatMap(a => a.scores.filter(x => !/ review$/.test(x.rel)).map(x => x.score))),
+    manager: avgOf(g.areas.flatMap(a => a.scores.filter(x => x.rel === "Manager review" || x.rel === "Watcher review").map(x => x.score)))
   }));
   return {
     name: String(d.ownerName || "").trim(), role: d.boardRole, replies: r.responders, headers, summarised: !!s,
@@ -5398,7 +5414,7 @@ document.addEventListener("click", async event => {
   }
   if (t.closest?.("[data-cfm-print]")) { cfmPrint(); return; }
   if (t.closest?.("[data-fb-share]")) { if (!fbPanelData?.summary) showToast("Tip: use “Summarise with Hive” first for a fuller summary."); fbSharePrint(); return; }
-  if (t.closest?.("[data-fb-copy]") && fbPanelData) {
+  if (t.closest?.("[data-fb-copysum]") && fbPanelData) {
     try { await navigator.clipboard.writeText(fbShareText(fbShareModel(fbPanelData))); showToast("Summary copied."); }
     catch { showToast("Copy didn't work here. Use the PDF instead."); }
   }
@@ -5414,6 +5430,125 @@ document.addEventListener("input", event => {
   if (!el.dataset?.cfmAnswer) return;
   const c = document.querySelector(`[data-cfm-count="${el.dataset.cfmAnswer}"]`);
   if (c) c.textContent = el.value.split(/\s+/).filter(Boolean).length;
+});
+
+var personShareInvite = true;
+document.addEventListener("change", event => { if (event.target?.id === "psInvite") personShareInvite = event.target.checked; });
+// ---- Watching: read-only access to a colleague's feedback and review, plus your own report ----
+var wtList = null, wtOpen = null, wtTab = "feedback", wtRev = null, wtRevKey = "", wtLoading = false, wtRevLoading = false, wtSaveTimer = null;
+function wtHeader() { return `<header class="top"><div><div class="eyebrow">Watching</div><h1 class="title">People you watch</h1><p class="sub">You can see their feedback and review, and add your own report on them. You can't change anything else.</p></div></header>`; }
+async function loadWatching() { try { wtList = (await api("/api/watching")).people; } catch (error) { wtList = []; showToast(error.message); } }
+async function wtOpenPerson(tid, member) {
+  const p = (wtList || []).find(x => x.teamId === tid && x.member === member);
+  if (!p) { wtOpen = null; return; }
+  wtOpen = p; wtTab = "feedback"; wtRev = null; wtRevKey = ""; fbPanelKey = ""; fbPanelData = null; cfmKey = ""; cfmRec = null;
+}
+function wtPeople() {
+  if (!wtList) { if (!wtLoading) { wtLoading = true; loadWatching().finally(() => { wtLoading = false; if (view === "watching") render(); }); } return `<div class="empty">Loading…</div>`; }
+  if (!wtList.length) return `<div class="empty">You aren't watching anyone yet. A manager can add you from a person's feedback page in My Team.</div>`;
+  return `<div class="group-grid">${wtList.map(p => `<article class="group-card"><h3>${esc(p.name)}</h3><p class="hint">${esc(p.role || "Team assessment")} · team ${esc(p.teamName)}<br>Manager: ${esc(p.managerName)}</p><div class="actions"><button type="button" class="btn primary" data-wt-open="${esc(p.teamId)}|${esc(p.member)}">Open</button></div></article>`).join("")}</div>`;
+}
+function watchingView() {
+  if (!wtOpen) return wtPeople();
+  fbEnsure(`w:${wtOpen.teamId}:${wtOpen.member}`, `/api/feedback/panel?teamId=${encodeURIComponent(wtOpen.teamId)}&member=${encodeURIComponent(wtOpen.member)}&watch=1`);
+  const tab = (k, l) => `<button class="tab ${wtTab === k ? "active" : ""}" type="button" data-wt-tab="${k}">${l}</button>`;
+  return `<section><button class="back" type="button" data-wt-back>← People you watch</button><nav class="tabs" aria-label="Watching">${tab("feedback", "Feedback")}${tab("report", "Your report")}</nav>${wtTab === "report" ? wtReportView() : fbPanelView()}</section>`;
+}
+function wtReportView() {
+  const key = wtOpen.teamId + "|" + wtOpen.member;
+  if (wtRevKey !== key) {
+    if (!wtRevLoading) {
+      wtRevLoading = true;
+      api(`/api/watching/review?teamId=${encodeURIComponent(wtOpen.teamId)}&member=${encodeURIComponent(wtOpen.member)}`).then(r => { wtRev = r.review; wtRevKey = key; }).catch(error => { wtRev = null; wtRevKey = key; showToast(error.message); }).finally(() => { wtRevLoading = false; if (view === "watching") render(); });
+    }
+    return `<div class="empty">Loading…</div>`;
+  }
+  const first = esc(String(wtOpen.name).split(" ")[0]);
+  if (!wtRev) return `<section class="detail"><p class="hint">${first} hasn't submitted a team assessment yet. Once they do, you can add your own scores and comments here.</p></section>`;
+  const rec = wtRev, returned = rec.mstatus === "returned";
+  const sections = rvSections(rec).map(sec => `<h3 class="rv-sec">${esc(sec.title)}</h3>` + sec.areas.map(a => {
+    const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
+    const notes = [["Outcomes and successes", it.done], ["Where they are today", it.today], ["Gap left to fill", it.gap]].filter(n => n[1]).map(n => `<p class="rv-note"><b>${n[0]}</b> ${esc(n[1])}</p>`).join("");
+    return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span></div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips">${rvChips(a.id, mg.score || "").split("data-rv-score").join("data-wr-score")}</div><textarea class="text" rows="2" maxlength="700" data-wr-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
+  }).join("")).join("");
+  const scored = Object.values(rec.mgr).filter(v => v.score).length, total = Object.keys(rec.items).length;
+  return `<section class="rv-editor"><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>Your report on ${esc(wtOpen.name)}</h2><p>${esc(rec.role)}</p></div></div><p class="hint">Their self-assessment is shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and stay private to you until you share them. ${returned ? "You have shared this report. Changes are visible straight away; use “Save and notify” to email them too." : `Sharing sends your report to ${first} and to the team manager, and emails them.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-wr-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-wr-return>${returned ? "Save and notify" : "Share my report"}</button><button type="button" class="btn" data-wr-save>${returned ? "Save changes" : "Save draft"}</button><span class="hint" data-wr-status>${scored} of ${total} scored by you</span></div></section>`;
+}
+async function wrPersist(returnIt) {
+  if (!wtRev || !wtOpen) return null;
+  return api("/api/watching/review", { method: "POST", body: JSON.stringify({ teamId: wtOpen.teamId, member: wtOpen.member, id: wtRev.id, mgr: wtRev.mgr, summary: wtRev.mgrSummary || "", returnIt: !!returnIt }) });
+}
+function wrQueueSave() {
+  clearTimeout(wtSaveTimer);
+  const label = document.querySelector("[data-wr-status]");
+  if (label) label.textContent = "Saving…";
+  wtSaveTimer = setTimeout(async () => {
+    try { await wrPersist(false); const n = Object.values(wtRev.mgr).filter(v => v.score).length; const l = document.querySelector("[data-wr-status]"); if (l) l.textContent = `Saved · ${n} of ${Object.keys(wtRev.items).length} scored by you`; }
+    catch (error) { showToast(error.message); const l = document.querySelector("[data-wr-status]"); if (l) l.textContent = "Not saved"; }
+  }, 900);
+}
+// A manager's panel for adding and removing watchers on one person
+function watchersSection(d) {
+  if (d.role !== "manager" || d.watcher || !d.team) return "";
+  const first = esc(String(d.ownerName || "them").split(" ")[0]);
+  const rows = (d.watchers || []).map(w => `<li><b>${esc(w.name)}</b> <small>${esc(w.email)}${w.joined ? "" : " · not on Hive yet"}</small> <button type="button" class="btn small danger" data-wt-remove="${esc(w.email)}">Remove</button></li>`).join("");
+  return `<section class="detail fb-watch"><h3>Watchers</h3><p class="hint">For split reporting, you can give a colleague read-only access to ${first}'s feedback and review. They can add their own report on ${first}, but they can't change anything else. ${first} can see who is watching.</p>${rows ? `<ul class="fb-watchers">${rows}</ul>` : ""}<form id="wtAddForm" class="inline-form"><input class="text" type="email" name="email" placeholder="colleague@company.com" required maxlength="120" aria-label="Watcher's email"><input class="text" name="name" placeholder="Name (optional)" maxlength="60" aria-label="Watcher's name"><label class="check"><input type="checkbox" name="invite" checked> Also invite them to Hive if they aren't on it yet</label><button class="btn primary" type="submit">Add watcher</button></form></section>`;
+}
+function watchersNote(d) {
+  if (!d.watchers?.length || d.role === "manager" && !d.watcher) return "";
+  const names = d.watchers.map(w => esc(w.name)).join(", ");
+  return d.watcher ? `<p class="hint">Also watching: ${names}.</p>` : `<section class="detail"><p class="hint"><b>Watching your feedback and review:</b> ${names}. They see what your manager sees and can add their own report, but can't change anything.</p></section>`;
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const op = t.closest?.("[data-wt-open]");
+  if (op) { const [tid, member] = op.dataset.wtOpen.split("|"); await wtOpenPerson(tid, member); syncUrl(); render(); window.scrollTo({ top: 0 }); return; }
+  if (t.closest?.("[data-wt-back]")) { wtOpen = null; fbPanelKey = ""; syncUrl(); render(); window.scrollTo({ top: 0 }); return; }
+  const tb = t.closest?.("[data-wt-tab]");
+  if (tb) { wtTab = tb.dataset.wtTab; render(); return; }
+  const chip = t.closest?.("[data-wr-score]");
+  if (chip && wtRev) {
+    const id = chip.dataset.wrScore, v = chip.dataset.v;
+    const cur = wtRev.mgr[id] || (wtRev.mgr[id] = { score: "", comment: "" });
+    cur.score = cur.score === v ? "" : v;
+    for (const b of chip.parentElement.children) { const on = b.dataset.v === cur.score; b.classList.toggle("sel", on); b.setAttribute("aria-pressed", String(on)); }
+    wrQueueSave(); return;
+  }
+  if (t.closest?.("[data-wr-save]")) { clearTimeout(wtSaveTimer); try { await wrPersist(false); showToast("Saved."); } catch (error) { showToast(error.message); } return; }
+  const ret = t.closest?.("[data-wr-return]");
+  if (ret && wtRev) {
+    if (!ret.dataset.armed) { ret.dataset.armed = "1"; ret.dataset.label = ret.textContent; ret.textContent = "Click again to confirm"; return; }
+    clearTimeout(wtSaveTimer);
+    try {
+      const r = await wrPersist(true);
+      wtRev.mstatus = "returned"; fbPanelKey = "";
+      showToast(r.emailed ? "Shared. They've been emailed." : `Shared. ${r.emailNote || "They were not emailed."}`);
+      render();
+    } catch (error) { showToast(error.message); ret.dataset.armed = ""; ret.textContent = ret.dataset.label || "Share my report"; }
+    return;
+  }
+  const rm = t.closest?.("[data-wt-remove]");
+  if (rm && fbPanelData) {
+    if (!rm.dataset.armed) { rm.dataset.armed = "1"; rm.textContent = "Click again to remove"; return; }
+    try { await api("/api/feedback/watcher/remove", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), email: rm.dataset.wtRemove }) }); showToast("Watcher removed."); await fbRefresh(); } catch (error) { showToast(error.message); }
+  }
+});
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (!wtRev) return;
+  if (el.dataset?.wrComment) { const cur = wtRev.mgr[el.dataset.wrComment] || (wtRev.mgr[el.dataset.wrComment] = { score: "", comment: "" }); cur.comment = el.value; wrQueueSave(); }
+  else if (el.dataset && "wrSummary" in el.dataset) { wtRev.mgrSummary = el.value; wrQueueSave(); }
+});
+document.addEventListener("submit", async event => {
+  if (event.target.id !== "wtAddForm") return;
+  event.preventDefault();
+  const f = new FormData(event.target), button = event.target.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    const r = await api("/api/feedback/watcher/add", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), email: f.get("email"), name: f.get("name") || "", invite: f.has("invite") }) });
+    showToast(`Watcher added${r.emailed ? " and emailed" : ""}${r.invited ? ". Hive invitation sent too" : ""}.`);
+    await fbRefresh();
+  } catch (error) { showToast(error.message); button.disabled = false; }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----

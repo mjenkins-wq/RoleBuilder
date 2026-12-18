@@ -842,3 +842,6 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .fb-why{font-size:13px}
 .fb-matrix th.fb-rv{min-width:74px}.fb-matrix th.fb-rv small{display:block;font-weight:400;color:var(--muted);font-size:11px}
 .fb-cell-diff{background:#fde8e4}
+
+.fb-watch .fb-watchers{list-style:none;margin:8px 0;padding:0}.fb-watch .fb-watchers li{padding:6px 0;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.fb-watch form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}.fb-watch form .text{flex:1 1 180px}
