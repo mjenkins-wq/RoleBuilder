@@ -1418,6 +1418,34 @@ function parseCf(raw) {
     gaps: list(p.gaps, 260, 8)
   };
 }
+const CF_QSPEC = {
+  q1: ["Question 1: Describe this individual's overall impact for the year, including their key contributions.", "150 to 220 words"],
+  q2: ["Question 2: What are the key strengths of this individual? Give specific examples and use the Cloudflare Capabilities as the reference.", "150 to 200 words"],
+  q3: ["Question 3: Where do they have opportunities to develop? Give specific examples and use the Cloudflare Capabilities as the reference.", "120 to 180 words"],
+  q4: ["Question 4: Anything else you would like to share? Showcase accomplishments or strengths the other answers did not have room for. Do not repeat questions 1 to 3.", "80 to 130 words"]
+};
+// The model sometimes leaves a later answer empty. Write any missing answer in its own small call.
+async function cfFillMissing(env, system, data, report, feedback) {
+  const tool = { name: "submit_answer", description: "Submit the drafted answer.", input_schema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"] } };
+  for (const k of ["q1", "q2", "q3", "q4"]) {
+    if (String(report[k]?.answer || "").trim()) continue;
+    const sys = system + "\n\nNow write ONLY the answer to " + CF_QSPEC[k][0] + " (" + CF_QSPEC[k][1] + "), as plain paragraphs, following all the rules above. Do not write anything else.";
+    const user = "Data (JSON): " + JSON.stringify({ ...data, alreadyAnswered: { q1: report.q1?.answer || "", q2: report.q2?.answer || "", q3: report.q3?.answer || "" } }) + fbLine(feedback);
+    let text = "";
+    const routes = [];
+    if (env.ANTHROPIC_MODEL && String(env.ANTHROPIC_MODEL).includes("/")) routes.push("binding");
+    if (env.ANTHROPIC_MODEL && env.ANTHROPIC_API_KEY) routes.push("direct");
+    for (const route of routes) {
+      if (text) break;
+      try { const raw = await generateWithClaude(env, sys, user, route, tool, '{"answer":"..."}', 1500); text = String(typeof raw === "string" ? (raw.match(/"answer"\s*:\s*"([\s\S]*)"/)?.[1] || raw) : raw?.answer || "").replace(/\\n/g, "\n").trim(); }
+      catch (error) { console.error("CF fill failed", k, String(error?.message || "").slice(0, 160)); }
+    }
+    if (!text) {
+      try { const res = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sys }, { role: "user", content: user }], max_tokens: 900, temperature: 0.4 }); text = String(res?.response ?? res?.choices?.[0]?.message?.content ?? "").trim(); } catch { /* leave empty */ }
+    }
+    if (text) report[k] = { ...(report[k] || {}), answer: text.slice(0, 2500) };
+  }
+}
 async function generateCfReport(env, data, system = CF_SYSTEM) {
   const { feedback: fbk, ...dataRest } = data;
   const user = `Data (JSON): ${JSON.stringify(dataRest)}${fbLine(fbk)}`;
@@ -1427,13 +1455,14 @@ async function generateCfReport(env, data, system = CF_SYSTEM) {
   if (env.ANTHROPIC_MODEL && String(env.ANTHROPIC_MODEL).includes("/")) routes.push("binding");
   if (env.ANTHROPIC_MODEL && env.ANTHROPIC_API_KEY) routes.push("direct");
   for (const route of routes) {
-    try { return { report: parseCf(await generateWithClaude(env, system, user, route, CF_TOOL, CF_SHAPE, 6000)), by: route }; }
+    try { const rep = parseCf(await generateWithClaude(env, system, user, route, CF_TOOL, CF_SHAPE, 8000)); await cfFillMissing(env, system, dataRest, rep, fbk); return { report: rep, by: route }; }
     catch (error) { console.error("CF report failed", { route, message: String(error?.message || "").slice(0, 200) }); note(route === "direct" ? "Claude (Anthropic API)" : "Claude (AI Gateway)", error); }
   }
   for (const model of [...new Set([env.AI_MODEL, "@cf/meta/llama-3.3-70b-instruct-fp8-fast"].filter(Boolean))]) {
     try {
       const result = await env.AI.run(model, { messages: [{ role: "system", content: `${system}\n\nRespond with only a JSON object of the form ${CF_SHAPE} and nothing else.` }, { role: "user", content: user }], max_tokens: 4000, temperature: 0.4 });
-      return { report: parseCf(result?.response ?? result?.choices?.[0]?.message?.content), by: "workers-ai" };
+      const rep = parseCf(result?.response ?? result?.choices?.[0]?.message?.content); await cfFillMissing(env, system, dataRest, rep, fbk);
+      return { report: rep, by: "workers-ai" };
     } catch (error) { note(model, error); }
   }
   throw new TypeError("The AI couldn't write the summary just now. " + attempts.join(" | ").slice(0, 300));

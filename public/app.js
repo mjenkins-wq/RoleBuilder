@@ -4382,12 +4382,20 @@ function feedbackView(b) {
   fbEnsure("o:" + b.id, "/api/feedback/panel?boardId=" + encodeURIComponent(b.id));
   return fbPanelView();
 }
+var fbSub = "feedback", fbSubKey = "";
+function fbSubTabs(d) {
+  if (d.role !== "manager") return "";
+  const tab = (k, l) => `<button class="tab ${fbSub === k ? "active" : ""}" type="button" data-fb-sub="${k}">${l}</button>`;
+  return `<nav class="tabs fb-subtabs" aria-label="Feedback sections">${tab("feedback", "Feedback and review")}${tab("cf", "Cloudflare review")}</nav>`;
+}
 function fbPanelView() {
   const d = fbPanelData;
   if (!d) return `<div class="empty">Loading feedback…</div>`;
   if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
-  if (d.watcher) return `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d) + cfmSection(d);
-  return fbIntro(d) + watchersNote(d) + watchersSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d) + cfmSection(d);
+  if (d.role === "manager" && fbSubKey !== fbPanelKey) { fbSubKey = fbPanelKey; fbSub = "feedback"; }
+  if (d.role === "manager" && fbSub === "cf") return fbSubTabs(d) + cfmSection(d);
+  if (d.watcher) return fbSubTabs(d) + `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d);
+  return fbSubTabs(d) + fbIntro(d) + watchersNote(d) + watchersSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
 }
 function fbIntro(d) {
   const owner = d.role === "owner";
@@ -5501,6 +5509,8 @@ function watchersNote(d) {
 }
 document.addEventListener("click", async event => {
   const t = event.target;
+  const sb = t.closest?.("[data-fb-sub]");
+  if (sb) { fbSub = sb.dataset.fbSub; render(); return; }
   const op = t.closest?.("[data-wt-open]");
   if (op) { const [tid, member] = op.dataset.wtOpen.split("|"); await wtOpenPerson(tid, member); syncUrl(); render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-wt-back]")) { wtOpen = null; fbPanelKey = ""; syncUrl(); render(); window.scrollTo({ top: 0 }); return; }
