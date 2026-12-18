@@ -2880,22 +2880,22 @@ function cfReadiness(b) {
   const outcomes = areas.filter(a => String(a.notes?.done || "").trim()).length;
   return { total: areas.length, scored, outcomes };
 }
-function cfResults(r) {
-  const rep = r.report;
+function cfResults(r, m) {
+  const rep = r.report, A = m ? "data-cfm-" : "data-cf-";
   const cap = rep.capabilities.map(c => `<tr><td>${cfCapChip(c.name)}</td><td><span class="cf-rate ${esc(c.rating)}">${esc(CF_RATING_LABEL[c.rating] || c.rating)}</span></td><td>${esc(c.note)}${c.evidence?.length ? `<br><small>Evidence: ${c.evidence.map(esc).join("; ")}</small>` : ""}</td></tr>`).join("");
   const answerCard = ([key, label, question]) => {
     const q = rep[key];
     const extra = key === "q1" && q.contributions?.length ? `<h4>Key contributions</h4><ul>${q.contributions.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`
       : key === "q2" && q.strengths?.length ? `<h4>Strengths to mention</h4><ul class="cf-items">${q.strengths.map(s => `<li>${cfCapChip(s.capability)} <b>${esc(s.headline)}</b>${s.evidence ? `<br><small>${esc(s.evidence)}</small>` : ""}</li>`).join("")}</ul>`
       : key === "q3" && q.areas?.length ? `<h4>Development areas</h4><ul class="cf-items">${q.areas.map(s => `<li>${cfCapChip(s.capability)} <b>${esc(s.headline)}</b>${s.nextLevel ? `<br><small><b>Next level:</b> ${esc(s.nextLevel)}</small>` : ""}${s.action ? `<br><small><b>Action:</b> ${esc(s.action)}</small>` : ""}</li>`).join("")}</ul>` : "";
-    return `<section class="detail cf-q"><div class="cf-qhead"><div><span class="eyebrow">${esc(label)}</span><p class="cf-question">${esc(question)}</p></div><button class="btn small" type="button" data-cf-copy="${key}">Copy answer</button></div><textarea class="text cf-answer" rows="9" maxlength="2500" data-cf-answer="${key}" aria-label="${esc(label)} draft answer">${esc(q.answer)}</textarea><p class="hint"><span data-cf-count="${key}">${q.answer.split(/\s+/).filter(Boolean).length}</span> words. Edit freely; changes save automatically. Replace anything in [square brackets] with your real detail.</p>${extra}</section>`;
+    return `<section class="detail cf-q"><div class="cf-qhead"><div><span class="eyebrow">${esc(label)}</span><p class="cf-question">${esc(question)}</p></div><button class="btn small" type="button" ${A}copy="${key}">Copy answer</button></div><textarea class="text cf-answer" rows="9" maxlength="2500" ${A}answer="${key}" aria-label="${esc(label)} draft answer">${esc(q.answer)}</textarea><p class="hint"><span ${A}count="${key}">${q.answer.split(/\s+/).filter(Boolean).length}</span> words. Edit freely; changes save automatically. Replace anything in [square brackets] with your real detail.</p>${extra}</section>`;
   };
-  return `${r.by ? `<p class="hint">Drafted by: ${esc(r.by === "workers-ai" ? "backup model (Llama), so quality may be lower" : "Claude")}.${r.q4Note ? ` ${esc(r.q4Note)}` : ""}</p>` : ""}<section class="detail"><h3>How your role maps to the level</h3><p>${esc(rep.levelMap)}</p></section>
-  <section class="detail"><h3>Cloudflare Capabilities snapshot</h3><div class="table-wrap"><table class="cf-table"><thead><tr><th>Capability</th><th>Your evidence</th><th>How it compares with your level</th></tr></thead><tbody>${cap}</tbody></table></div></section>
+  return `${r.by ? `<p class="hint">Drafted by: ${esc(r.by === "workers-ai" ? "backup model (Llama), so quality may be lower" : "Claude")}.${r.q4Note ? ` ${esc(r.q4Note)}` : ""}</p>` : ""}<section class="detail"><h3>${m ? "How their role maps to the level" : "How your role maps to the level"}</h3><p>${esc(rep.levelMap)}</p></section>
+  <section class="detail"><h3>Cloudflare Capabilities snapshot</h3><div class="table-wrap"><table class="cf-table"><thead><tr><th>Capability</th><th>${m ? "Evidence" : "Your evidence"}</th><th>${m ? "How it compares with their level" : "How it compares with your level"}</th></tr></thead><tbody>${cap}</tbody></table></div></section>
   ${CF_QUESTIONS.map(answerCard).join("")}
-  ${rep.gaps?.length ? `<section class="detail"><h3>Before you submit: strengthen your evidence</h3><ul>${rep.gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul></section>` : ""}
-  ${fbBox("cf", "✨ Update my drafts", "e.g. Make question 2 more about influence, shorter overall, add my work on the migration")}
-  <div class="actions"><button class="btn primary" type="button" data-cf-print>Print / save as PDF</button><button class="btn" type="button" data-cf-generate>${cfBusy ? "Writing…" : "Regenerate drafts"}</button></div>
+  ${rep.gaps?.length ? `<section class="detail"><h3>${m ? "Before you submit: check these" : "Before you submit: strengthen your evidence"}</h3><ul>${rep.gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul></section>` : ""}
+  ${m ? fbBox("cfm", "✨ Update the draft", "e.g. Make question 3 more direct, keep it shorter, say more about how they lead the team") : fbBox("cf", "✨ Update my drafts", "e.g. Make question 2 more about influence, shorter overall, add my work on the migration")}
+  <div class="actions"><button class="btn primary" type="button" ${A}print>Print / save as PDF</button><button class="btn" type="button" ${A}generate>${(m ? cfmBusy : cfBusy) ? "Writing…" : "Regenerate drafts"}</button></div>
   <p class="hint">Regenerating replaces any edits you've made to the drafts.</p>`;
 }
 function cloudflareView(b) {
@@ -2975,6 +2975,7 @@ var HP_KINDS = [
   [/^\/api\/generate-skills/, "skills", "Finding your top skills", ["Listening to the buzz around your role…", "Picking out the soft skills that cut across everything…", "Calibrating for your seniority…", "Polishing the ten best…"]],
   [/^\/api\/cf-report\/generate/, "cf", "Drafting your Cloudflare answers", ["Reading your self-assessment cell by cell…", "Matching your evidence to the Cloudflare Capabilities…", "Mapping your role to the right level…", "Drafting question 1: your overall impact…", "Drafting question 2: your key strengths…", "Drafting question 3: where you can grow…", "Drafting question 4: the things worth shouting about…", "Checking every claim comes from your own notes…", "Smoothing out the wax…"]],
   [/^\/api\/periodic\/generate/, "periodic", "Mapping the skills", ["Laying out the periodic table…", "Reading every header and focus area…", "Working out which skills the role really needs…", "Weighing core against nice-to-have…", "Lighting up the tiles…"]],
+  [/^\/api\/feedback\/cf\/generate/, "cf", "Drafting your review response", ["Reading the self-assessment…", "Weighing what colleagues said…", "Setting your own review beside it…", "Noting where the views differ…", "Matching it to the Cloudflare Capabilities…", "Drafting your four answers…"]],
   [/^\/api\/feedback\/summarise/, "feedback", "Reading the feedback", ["Gathering every reply from around the hive…", "Reading the scores cell by cell…", "Looking for what several people agree on…", "Comparing how you see it with how others do…", "Picking out the strengths worth celebrating…", "Choosing questions for the conversation…"]],
   [/^\/api\/recruit\/generate/, "recruit", "Writing interview questions", ["Briefing the hive on the role…", "Matching questions to competencies…", "Adding a few follow-up probes…", "Balancing the interview so no cell is left empty…"]]
 ];
@@ -4288,6 +4289,7 @@ document.addEventListener("click", async event => {
   else if (key === "pw") ok = await pwRevise(text);
   else if (key === "cf") ok = await cfRegenerate(text);
   else if (key === "fbs") ok = await fbSummarise(text);
+  else if (key === "cfm") ok = await cfmGenerate(text);
   else if (key === "evi") ok = await evInsight(text);
   else if (key.startsWith("st:")) { const k = key.slice(3); ok = (k === "page" || k === "briefing") ? await stCondense(k, text) : await stDraft(k, text); }
   else if (key.startsWith("rq:")) {
@@ -4371,7 +4373,7 @@ function fbPanelView() {
   const d = fbPanelData;
   if (!d) return `<div class="empty">Loading feedback…</div>`;
   if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
-  return fbIntro(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
+  return fbIntro(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d) + cfmSection(d);
 }
 function fbIntro(d) {
   const owner = d.role === "owner";
@@ -4489,15 +4491,15 @@ function fbSummaryBlock(d) {
   return `<div class="fb-sum"><p class="fb-headline">${esc(s.headline)}</p>${s.stale ? `<p class="hint">New replies have arrived since this summary was written. Use “Update the summary” to include them.</p>` : ""}<div class="fb-sum-cols"><div>${ul("Strengths", s.strengths)}</div><div>${ul("Development", s.development)}</div></div>${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}</div>${fbBox("fbs", "✨ Update the summary", "e.g. Focus more on leadership, keep it shorter, be more direct about the development areas")}`;
 }
 function fbHasSelf(d) { return d.report.groups.some(g => g.areas.some(a => a.self)); }
-function fbDiffs(d) {
-  const owner = d.role === "owner", first = String(d.ownerName || "They").split(" ")[0], out = [];
+function fbDiffs(d, anon) {
+  const owner = d.role === "owner" && !anon, first = String(d.ownerName || "They").split(" ")[0], out = [];
   for (const g of d.report.groups) for (const a of g.areas) {
     const tags = []; let sev = 0;
     const vals = a.scores.map(s => s.score);
     if (vals.length >= 2) {
       const hi = Math.max(...vals), lo = Math.min(...vals);
       if (hi - lo >= 2) {
-        const nm = arr => arr.map(s => String(s.who).split(" ")[0] + " (" + s.rel + ")").join(", ");
+        const nm = arr => arr.map(s => anon ? s.rel : String(s.who).split(" ")[0] + " (" + s.rel + ")").join(", ");
         tags.push({ kind: "split", text: "Reviewers disagree: " + nm(a.scores.filter(s => s.score === lo)) + " gave " + lo + ", " + nm(a.scores.filter(s => s.score === hi)) + " gave " + hi });
         sev = Math.max(sev, hi - lo);
       }
@@ -4547,7 +4549,7 @@ function fbReport(d) {
     return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div>${fbCompare ? fbMatrix(g, d) : simple}${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
-  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button><button type="button" class="btn" data-fb-print>Print / save as PDF</button></div></div>${fbSummaryBlock(d)}${fbDiffPanel(d)}${fbHighlights(d)}${groups}${overall}</section>`;
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button><button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copy>Copy summary</button><button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbSummaryBlock(d)}${fbDiffPanel(d)}${fbHighlights(d)}${groups}${overall}</section>`;
 }
 var fbCompare = true;
 document.addEventListener("click", event => { if (event.target.closest?.("[data-fb-compare]")) { fbCompare = !fbCompare; render(); } });
@@ -5281,6 +5283,137 @@ document.addEventListener("click", async event => {
     if (n) { personShareNote = ""; showToast("Role Map sent to " + plural(n, "person", "people") + "."); }
     render();
   } catch (error) { go.disabled = false; showToast(error.message); }
+});
+
+// ---- Manager's Cloudflare review response, and the shareable feedback summary ----
+var cfmRec = null, cfmKey = "", cfmLoading = false, cfmBusy = false, cfmTrack = "P", cfmLevel = "3";
+function cfmQuery() { const b = fbScopeBody(); return `teamId=${encodeURIComponent(b.teamId)}&member=${encodeURIComponent(b.member)}`; }
+async function cfmLoad() {
+  if (cfmLoading) return;
+  cfmLoading = true;
+  const key = fbPanelKey;
+  try {
+    const r = await api(`/api/feedback/cf?${cfmQuery()}`);
+    if (fbPanelKey === key) { cfmRec = r.record || null; cfmKey = key; if (cfmRec) { cfmTrack = cfmRec.track; cfmLevel = cfmRec.level; } }
+  } catch (error) { cfmKey = key; cfmRec = null; }
+  cfmLoading = false;
+  render();
+}
+async function cfmGenerate(feedback = "") {
+  if (cfmBusy) return false;
+  cfmBusy = true; render();
+  let ok = false;
+  try {
+    cfmRec = (await api("/api/feedback/cf/generate", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), track: cfmTrack, level: cfmLevel, feedback }) })).record;
+    cfmKey = fbPanelKey; showToast("Draft ready. Review and edit it before you use it."); ok = true;
+  } catch (error) { showToast(error.message); }
+  cfmBusy = false; render();
+  return ok;
+}
+async function cfmSaveEdits() {
+  if (!cfmRec) return;
+  try { cfmRec = (await api("/api/feedback/cf/save", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), report: cfmRec.report }) })).record; }
+  catch (error) { showToast(error.message); }
+}
+function cfmSection(d) {
+  if (d.role !== "manager" || !d.ready) return "";
+  if (cfmKey !== fbPanelKey && !cfmLoading) cfmLoad();
+  const first = esc(String(d.ownerName || "them").split(" ")[0]);
+  if (!d.report.responders) return `<section class="detail cf-intro"><h2>Your Cloudflare review response</h2><p class="hint">Once there is at least one reply, or you have scored ${first}'s team review, Hive can draft your answers to the four Cloudflare review questions from everything together.</p></section>`;
+  const levels = ["1", "2", "3", "4", "5", "6", "VP"].map(l => `<option value="${l}" ${cfmLevel === l ? "selected" : ""}>${l === "VP" ? "VP" : "Level " + l}</option>`).join("");
+  const ready = cfmKey === fbPanelKey;
+  const b = cfmRec?.basedOn;
+  const stale = ready && cfmRec && b && b.replies !== d.report.responders ? `<p class="hint cf-warn">The views have changed since this draft was written. Use Regenerate to include them.</p>` : "";
+  const used = `Using ${d.report.responders === 1 ? "1 view" : d.report.responders + " views"}${fbHasSelf(d) ? ", including their self-assessment" : ", without a self-assessment to compare"}${d.managerReview ? " and your team review" : ""}.`;
+  const intro = `<section class="detail cf-intro"><h2>Your Cloudflare review response for ${first}</h2><p>Hive uses the same approach as the self-assessment summary. It reads ${first}'s self-assessment, the colleague feedback and your own review together, maps them to the Cloudflare Capabilities, and drafts <b>your</b> answers to the four review questions, written about ${first}. Where views disagree, it says so constructively. Edit every draft before you use it.</p><p class="hint">${esc(used)}</p>${stale}
+  <div class="cf-controls"><div class="rfield"><label class="label" for="cfmTrack">Their track</label><select class="select" id="cfmTrack"><option value="P" ${cfmTrack === "P" ? "selected" : ""}>Professional (individual contributor)</option><option value="M" ${cfmTrack === "M" ? "selected" : ""}>Manager</option></select></div><div class="rfield"><label class="label" for="cfmLevel">Their level</label><select class="select" id="cfmLevel">${levels}</select></div><button class="btn primary" type="button" data-cfm-generate ${cfmBusy ? "disabled" : ""}>${cfmBusy ? "Writing the draft…" : cfmRec ? "Regenerate draft" : "Draft my response"}</button></div>${cfmBusy ? `<p class="hint">This can take up to a minute.</p>` : ""}</section>`;
+  return intro + (ready ? (cfmRec ? cfResults(cfmRec, true) : "") : `<div class="empty">Loading…</div>`);
+}
+function cfmPrint() {
+  const d = fbPanelData;
+  if (!d || !cfmRec) return;
+  const rep = cfmRec.report;
+  const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const head = `<header class="pr-head"><div class="pr-brand">${hiveLogo()}<div><b>Hive</b><span>Understand the role. Assess yourself. Grow.</span></div></div><div class="pr-eyebrow">Manager response · Cloudflare review</div><h1>${esc(d.ownerName)}</h1><p>${esc(d.boardRole)} · ${esc(date)} · ${cfmRec.track === "M" ? "Manager track" : "Professional track"}, ${cfmRec.level === "VP" ? "VP" : "Level " + esc(cfmRec.level)}</p></header>`;
+  const paras = t => String(t || "").split(/\n+/).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join("");
+  const cap = rep.capabilities.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(CF_RATING_LABEL[c.rating] || c.rating)}</td><td>${esc(c.note)}</td></tr>`).join("");
+  const qs = CF_QUESTIONS.map(([key, label, question]) => `<h3 class="pr-group">${esc(label)}</h3><p class="pr-note"><b>${esc(question)}</b></p>${paras(rep[key].answer)}`).join("");
+  const html = `<section class="pr-sec pr-first">${head}<h3 class="pr-group">How their role maps to the level</h3>${paras(rep.levelMap)}<h3 class="pr-group">Cloudflare Capabilities snapshot</h3><table class="pr-table"><thead><tr><th>Capability</th><th>Rating</th><th>Comparison with their level</th></tr></thead><tbody>${cap}</tbody></table></section><section class="pr-sec">${qs}</section>`;
+  fbPrintHtml(html, `${d.ownerName} - Manager response`);
+}
+function fbPrintHtml(html, title) {
+  document.getElementById("printRoot")?.remove();
+  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
+  const oldTitle = document.title; document.title = title;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  showToast("In the print window, choose “Save as PDF”.");
+  setTimeout(() => window.print(), 300);
+}
+function fbShareModel(d) {
+  const r = d.report, s = d.summary;
+  const rated = r.groups.flatMap(g => g.areas.filter(a => a.avg !== null));
+  const sorted = [...rated].sort((a, b) => b.avg - a.avg);
+  const avgOf = arr => arr.length ? arr.reduce((x, y) => x + y, 0) / arr.length : null;
+  const headers = r.groups.map(g => ({
+    title: g.title,
+    self: avgOf(g.areas.map(a => a.self).filter(Boolean)),
+    others: avgOf(g.areas.flatMap(a => a.scores.filter(x => x.rel !== "Manager review").map(x => x.score))),
+    manager: avgOf(g.areas.flatMap(a => a.scores.filter(x => x.rel === "Manager review").map(x => x.score)))
+  }));
+  return {
+    name: String(d.ownerName || "").trim(), role: d.boardRole, replies: r.responders, headers, summarised: !!s,
+    hasSelf: fbHasSelf(d), hasMgr: headers.some(h => h.manager !== null),
+    headline: s?.headline || "",
+    strengths: s?.strengths?.length ? s.strengths : sorted.filter(a => a.avg >= 4).slice(0, 4).map(a => `${a.title} (${a.avg.toFixed(1)})`),
+    development: s?.development?.length ? s.development : sorted.slice(-3).reverse().filter(a => a.avg < 4).map(a => `${a.title} (${a.avg.toFixed(1)})`),
+    gaps: s?.gaps || [], questions: s?.questions || [],
+    differ: fbDiffs(d, true).slice(0, 8).map(x => `${x.a.title}: ${x.tags.map(t => t.text).join("; ")}`)
+  };
+}
+function fbShareText(m) {
+  const f = n => n === null ? "-" : n.toFixed(1);
+  const list = (t, a) => a.length ? `\n${t}\n${a.map(x => "- " + x).join("\n")}\n` : "";
+  return `Feedback summary: ${m.name}${m.role ? " (" + m.role + ")" : ""}\n${m.replies} view${m.replies === 1 ? "" : "s"}, scored 1 (developing) to 5 (expert). Individual comments and reviewer names are not included.\n${m.headline ? "\n" + m.headline + "\n" : ""}\nBy header${m.hasSelf ? " (self / colleagues" : " (colleagues"}${m.hasMgr ? " / manager)" : ")"}\n${m.headers.map(h => `- ${h.title}: ${[m.hasSelf ? f(h.self) : null, f(h.others), m.hasMgr ? f(h.manager) : null].filter(x => x !== null).join(" / ")}`).join("\n")}\n${list("Strengths", m.strengths)}${list("Development", m.development)}${list("Where views differ", m.differ)}${list("Questions for the review conversation", m.questions)}`;
+}
+function fbSharePrint() {
+  const d = fbPanelData; if (!d) return;
+  const m = fbShareModel(d);
+  const f = n => n === null ? "·" : n.toFixed(1);
+  const ul = (t, a) => a.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const table = `<table class="pr-table fb-ptable"><thead><tr><th>Header</th>${m.hasSelf ? "<th>Self</th>" : ""}<th>Colleagues</th>${m.hasMgr ? "<th>Manager</th>" : ""}</tr></thead><tbody>${m.headers.map(h => `<tr><td>${esc(h.title)}</td>${m.hasSelf ? `<td>${f(h.self)}</td>` : ""}<td>${f(h.others)}</td>${m.hasMgr ? `<td>${f(h.manager)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+  const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · Feedback summary</div><h1>${esc(m.name)}${m.role ? " · " + esc(m.role) : ""}</h1><p>${plural(m.replies, "view", "views")} · scores from 1 (developing) to 5 (expert) · ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p><p class="pr-note">Individual comments and reviewer names are not included in this summary.</p></div>${m.headline ? `<p><b>${esc(m.headline)}</b></p>` : ""}<h3>Scores by header</h3>${table}${ul("Strengths", m.strengths)}${ul("Development", m.development)}${ul("Where views differ", m.differ)}${ul("Questions for the review conversation", m.questions)}</section>`;
+  fbPrintHtml(html, `Feedback summary - ${m.name || d.boardRole || "Hive"}`);
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  if (t.closest?.("[data-cfm-generate]")) { await cfmGenerate(); return; }
+  const copy = t.closest?.("[data-cfm-copy]");
+  if (copy && cfmRec) {
+    const text = cfmRec.report[copy.dataset.cfmCopy]?.answer || "";
+    try { await navigator.clipboard.writeText(text); showToast("Copied."); }
+    catch { showToast("Copy didn't work here. Select the text and copy it manually."); }
+    return;
+  }
+  if (t.closest?.("[data-cfm-print]")) { cfmPrint(); return; }
+  if (t.closest?.("[data-fb-share]")) { if (!fbPanelData?.summary) showToast("Tip: use “Summarise with Hive” first for a fuller summary."); fbSharePrint(); return; }
+  if (t.closest?.("[data-fb-copy]") && fbPanelData) {
+    try { await navigator.clipboard.writeText(fbShareText(fbShareModel(fbPanelData))); showToast("Summary copied."); }
+    catch { showToast("Copy didn't work here. Use the PDF instead."); }
+  }
+});
+document.addEventListener("change", event => {
+  const el = event.target;
+  if (el.id === "cfmTrack") cfmTrack = el.value === "M" ? "M" : "P";
+  else if (el.id === "cfmLevel") cfmLevel = el.value;
+  else if (el.dataset?.cfmAnswer && cfmRec) { cfmRec.report[el.dataset.cfmAnswer].answer = el.value; cfmSaveEdits(); }
+});
+document.addEventListener("input", event => {
+  const el = event.target;
+  if (!el.dataset?.cfmAnswer) return;
+  const c = document.querySelector(`[data-cfm-count="${el.dataset.cfmAnswer}"]`);
+  if (c) c.textContent = el.value.split(/\s+/).filter(Boolean).length;
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
