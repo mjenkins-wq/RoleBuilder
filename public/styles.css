@@ -829,3 +829,16 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .inv-offer select,.inv-offer input.text{max-width:300px}
 
 .person-share{margin:10px 0}
+
+.fb-diff{border:1px solid #f0c987;background:#fff8e8;border-radius:12px;padding:10px 16px;margin:12px 0}
+.fb-diff.ok{border-color:#b9dfc8;background:#eef9f2}
+.fb-diff h3{margin:0 0 6px}.fb-diff h3 small{font-weight:400;color:var(--muted);margin-left:6px}
+.fb-diff ul{list-style:none;margin:6px 0;padding:0}.fb-diff li{padding:7px 0;border-top:1px solid #f0dfb7;line-height:1.55}
+.fb-diff li>small{color:var(--muted);margin-left:6px}
+.fb-tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid}
+.fb-tag.split{background:#fde8e4;border-color:#e0715f;color:#9c2a18}
+.fb-tag.high{background:#fff1d6;border-color:#e6a23c;color:#8a5200}
+.fb-tag.low{background:#e3f0fd;border-color:#5b9bd5;color:#1a4f86}
+.fb-why{font-size:13px}
+.fb-matrix th.fb-rv{min-width:74px}.fb-matrix th.fb-rv small{display:block;font-weight:400;color:var(--muted);font-size:11px}
+.fb-cell-diff{background:#fde8e4}

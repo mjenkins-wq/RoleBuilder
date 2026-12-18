@@ -4475,10 +4475,10 @@ function fbHighlights(d) {
   const sorted = [...rated].sort((a, b) => b.avg - a.avg);
   const list = arr => arr.map(a => `<li>${esc(a.title)} <b>${a.avg.toFixed(1)}</b></li>`).join("");
   let gaps = "";
-  if (d.role === "owner") {
+  if (fbHasSelf(d)) {
     const diff = rated.filter(a => a.self).map(a => ({ a, d: a.avg - a.self }));
     const up = diff.filter(x => x.d >= 1).sort((x, y) => y.d - x.d).slice(0, 4), down = diff.filter(x => x.d <= -1).sort((x, y) => x.d - y.d).slice(0, 4);
-    if (up.length || down.length) gaps = `<div><h4>Others rate you higher</h4><ul>${up.map(x => `<li>${esc(x.a.title)} <small>you ${x.a.self}, others ${x.a.avg.toFixed(1)}</small></li>`).join("") || "<li><small>None</small></li>"}</ul></div><div><h4>Others rate you lower</h4><ul>${down.map(x => `<li>${esc(x.a.title)} <small>you ${x.a.self}, others ${x.a.avg.toFixed(1)}</small></li>`).join("") || "<li><small>None</small></li>"}</ul></div>`;
+    if (up.length || down.length) gaps = `<div><h4>${d.role === "owner" ? "Others rate you higher" : "Reviewers rate them higher"}</h4><ul>${up.map(x => `<li>${esc(x.a.title)} <small>${d.role === "owner" ? "you" : "self"} ${x.a.self}, others ${x.a.avg.toFixed(1)}</small></li>`).join("") || "<li><small>None</small></li>"}</ul></div><div><h4>${d.role === "owner" ? "Others rate you lower" : "Reviewers rate them lower"}</h4><ul>${down.map(x => `<li>${esc(x.a.title)} <small>${d.role === "owner" ? "you" : "self"} ${x.a.self}, others ${x.a.avg.toFixed(1)}</small></li>`).join("") || "<li><small>None</small></li>"}</ul></div>`;
   }
   return `<div class="fb-high"><div><h4>Highest rated</h4><ul>${list(sorted.slice(0, 3))}</ul></div><div><h4>Lowest rated</h4><ul>${list(sorted.slice(-3).reverse())}</ul></div>${gaps}</div>`;
 }
@@ -4488,24 +4488,75 @@ function fbSummaryBlock(d) {
   if (!s) return `<p class="hint">Hive can read every reply and pick out the strengths, the development themes and the questions worth discussing.</p><div class="actions"><button type="button" class="btn primary" data-fb-sum>✨ Summarise with Hive</button></div>`;
   return `<div class="fb-sum"><p class="fb-headline">${esc(s.headline)}</p>${s.stale ? `<p class="hint">New replies have arrived since this summary was written. Use “Update the summary” to include them.</p>` : ""}<div class="fb-sum-cols"><div>${ul("Strengths", s.strengths)}</div><div>${ul("Development", s.development)}</div></div>${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}</div>${fbBox("fbs", "✨ Update the summary", "e.g. Focus more on leadership, keep it shorter, be more direct about the development areas")}`;
 }
+function fbHasSelf(d) { return d.report.groups.some(g => g.areas.some(a => a.self)); }
+function fbDiffs(d) {
+  const owner = d.role === "owner", first = String(d.ownerName || "They").split(" ")[0], out = [];
+  for (const g of d.report.groups) for (const a of g.areas) {
+    const tags = []; let sev = 0;
+    const vals = a.scores.map(s => s.score);
+    if (vals.length >= 2) {
+      const hi = Math.max(...vals), lo = Math.min(...vals);
+      if (hi - lo >= 2) {
+        const nm = arr => arr.map(s => String(s.who).split(" ")[0] + " (" + s.rel + ")").join(", ");
+        tags.push({ kind: "split", text: "Reviewers disagree: " + nm(a.scores.filter(s => s.score === lo)) + " gave " + lo + ", " + nm(a.scores.filter(s => s.score === hi)) + " gave " + hi });
+        sev = Math.max(sev, hi - lo);
+      }
+    }
+    if (a.self && a.avg !== null) {
+      const dl = a.self - a.avg;
+      if (Math.abs(dl) >= 1) {
+        const who = owner ? "You" : first, selfWord = owner ? "yourself" : "themself";
+        tags.push({ kind: dl > 0 ? "high" : "low", text: who + " rated " + selfWord + " " + a.self + "; reviewers average " + a.avg.toFixed(1) + (dl > 0 ? " (self-rating is higher)" : " (self-rating is lower)") });
+        sev = Math.max(sev, Math.abs(dl));
+      }
+    }
+    if (tags.length) out.push({ g, a, tags, sev });
+  }
+  return out.sort((x, y) => y.sev - x.sev);
+}
+function fbDiffPanel(d) {
+  const diffs = fbDiffs(d), hasSelf = fbHasSelf(d), manager = d.role === "manager";
+  const note = manager && !d.selfShared ? `<p class="hint">${esc(String(d.ownerName).split(" ")[0])} has chosen not to share their self-assessment scores with you, so only disagreements between the replies are shown.</p>` : manager && !hasSelf ? `<p class="hint">${esc(String(d.ownerName).split(" ")[0])} has not scored themself yet, so there is no self-assessment to compare with.</p>` : "";
+  if (!diffs.length) return `<section class="fb-diff ok"><h3>Where views differ</h3><p>No big disagreements${hasSelf ? " between the replies, or between the replies and the self-assessment" : " between the replies"}.</p>${note}</section>`;
+  const sub = { split: "Reviewers split", high: "Self-rating higher", low: "Self-rating lower" };
+  return `<section class="fb-diff"><h3>⚠ Where views differ <small>${diffs.length} area${diffs.length === 1 ? "" : "s"} worth discussing</small></h3>${note}<ul>${diffs.slice(0, 10).map(x => `<li><b>${esc(x.a.title)}</b> <small>${esc(x.g.title)}</small>${x.tags.map(t => `<span class="fb-tag ${t.kind}">${sub[t.kind]}</span> <span class="fb-why">${esc(t.text)}</span>`).join("<br>")}</li>`).join("")}</ul>${diffs.length > 10 ? `<p class="hint">And ${diffs.length - 10} more. Switch to Side by side to see every area.</p>` : ""}</section>`;
+}
+function fbMatrix(g, d) {
+  const owner = d.role === "owner", hasSelf = fbHasSelf(d), revs = d.report.reviewers || [];
+  const head = `<tr><th>Competency</th>${hasSelf ? `<th class="c">${owner ? "You" : "Self"}</th>` : ""}${revs.map(rv => `<th class="c fb-rv" title="${esc(rv.who)} · ${esc(rv.rel)}">${esc(String(rv.who).split(" ")[0])}<small>${esc(rv.rel)}</small></th>`).join("")}<th class="c">Avg</th><th>Flag</th></tr>`;
+  const rows = g.areas.map(a => {
+    const cells = revs.map(rv => {
+      const sc = a.scores.find(x => x.who === rv.who && x.rel === rv.rel);
+      if (sc) return `<td class="c ${a.self && Math.abs(sc.score - a.self) >= 2 ? "fb-cell-diff" : ""}">${fbChip(sc.score)}</td>`;
+      return `<td class="c">${(a.unsure || []).some(u => u.who === rv.who && u.rel === rv.rel) ? `<span class="fb-mini fb-mini-unsure" title="Not sure how to review this">?</span>` : "<span class='fb-pt none'>·</span>"}</td>`;
+    }).join("");
+    const flags = fbDiffs({ ...d, report: { ...d.report, groups: [{ ...g, areas: [a] }] } })[0];
+    const flag = flags ? flags.tags.map(t => `<span class="fb-tag ${t.kind}" title="${esc(t.text)}">${t.kind === "split" ? "Split" : t.kind === "high" ? "Self high" : "Self low"}</span>`).join(" ") : "";
+    return `<tr><td>${esc(a.title)}</td>${hasSelf ? `<td class="c">${fbChip(a.self)}</td>` : ""}${cells}<td class="c">${fbChip(a.avg)}</td><td>${flag}</td></tr>`;
+  }).join("");
+  return `<div class="tmatrix-wrap"><table class="team-table fb-matrix"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
+}
 function fbReport(d) {
   const r = d.report;
   if (!r.responders) return `<section class="detail"><h3>Combined report</h3><p class="hint">Once someone replies, their scores and comments are built into a report here. ${d.role === "owner" ? "Your own self-assessment scores sit alongside theirs." : ""}</p></section>`;
-  const owner = d.role === "owner";
+  const owner = d.role === "owner", hasSelf = fbHasSelf(d);
   const groups = r.groups.map(g => {
-    const rows = g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td class="c">${fbChip(a.self)}</td>` : ""}<td class="c">${fbChip(a.avg)}</td><td>${a.scores.map(s => `<span class="fb-mini" title="${esc(s.who)} · ${esc(s.rel)}">${s.score}</span>`).join("")}${(a.unsure || []).map(u => `<span class="fb-mini fb-mini-unsure" title="${esc(u.who)} · ${esc(u.rel)}: not sure how to review this">?</span>`).join("")}</td></tr>`).join("");
+    const rows = g.areas.map(a => `<tr><td>${esc(a.title)}</td>${hasSelf ? `<td class="c">${fbChip(a.self)}</td>` : ""}<td class="c">${fbChip(a.avg)}</td><td>${a.scores.map(s => `<span class="fb-mini" title="${esc(s.who)} · ${esc(s.rel)}">${s.score}</span>`).join("")}${(a.unsure || []).map(u => `<span class="fb-mini fb-mini-unsure" title="${esc(u.who)} · ${esc(u.rel)}: not sure how to review this">?</span>`).join("")}</td></tr>`).join("");
+    const simple = `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Competency</th>${hasSelf ? `<th class="c">${owner ? "You" : "Self"}</th>` : ""}<th class="c">Others</th><th>Each reply</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     const quotes = (title, arr) => arr.length ? `<h4>${title}</h4><ul class="fb-quotes">${arr.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul>` : "";
-    return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Competency</th>${owner ? `<th class="c">You</th>` : ""}<th class="c">Others</th><th>Each reply</th></tr></thead><tbody>${rows}</tbody></table></div>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
+    return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div>${fbCompare ? fbMatrix(g, d) : simple}${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
-  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${owner ? " “You” is your own self-assessment." : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-print>Print / save as PDF</button></div></div>${fbSummaryBlock(d)}${fbHighlights(d)}${groups}${overall}</section>`;
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button><button type="button" class="btn" data-fb-print>Print / save as PDF</button></div></div>${fbSummaryBlock(d)}${fbDiffPanel(d)}${fbHighlights(d)}${groups}${overall}</section>`;
 }
+var fbCompare = true;
+document.addEventListener("click", event => { if (event.target.closest?.("[data-fb-compare]")) { fbCompare = !fbCompare; render(); } });
 function fbPrint() {
-  const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary;
+  const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary, hasSelf = fbHasSelf(d);
   const ul = (t, a) => a?.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
   const quotes = (t, a) => a.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : "";
-  const groups = r.groups.map(g => `<section class="fb-psec"><h2>${esc(g.title)}${g.avg !== null ? ` <small>average ${g.avg.toFixed(1)}</small>` : ""}</h2><table class="pr-table fb-ptable"><thead><tr><th>Competency</th>${owner ? "<th>You</th>" : ""}<th>Others</th><th>Each reply</th></tr></thead><tbody>${g.areas.map(a => `<tr><td>${esc(a.title)}</td>${owner ? `<td>${a.self || "·"}</td>` : ""}<td>${a.avg !== null ? a.avg.toFixed(1) : "·"}</td><td>${a.scores.map(x => x.score).join(", ")}${(a.unsure || []).length ? `${a.scores.length ? "; " : ""}not sure: ${a.unsure.map(u => esc(u.rel)).join(", ")}` : ""}</td></tr>`).join("")}</tbody></table>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`).join("");
-  const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · 360 feedback report</div><h1>${esc(owner ? d.boardRole : d.ownerName + " · " + d.boardRole)}</h1><p>${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p></div>${s ? `<p><b>${esc(s.headline)}</b></p>${ul("Strengths", s.strengths)}${ul("Development", s.development)}${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}` : ""}${groups}${r.overall.length ? `<h2>Overall summaries</h2><ul>${r.overall.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : ""}</section>`;
+  const groups = r.groups.map(g => `<section class="fb-psec"><h2>${esc(g.title)}${g.avg !== null ? ` <small>average ${g.avg.toFixed(1)}</small>` : ""}</h2><table class="pr-table fb-ptable"><thead><tr><th>Competency</th>${hasSelf ? `<th>${owner ? "You" : "Self"}</th>` : ""}<th>Others</th><th>Each reply</th></tr></thead><tbody>${g.areas.map(a => `<tr><td>${esc(a.title)}</td>${hasSelf ? `<td>${a.self || "·"}</td>` : ""}<td>${a.avg !== null ? a.avg.toFixed(1) : "·"}</td><td>${a.scores.map(x => x.score).join(", ")}${(a.unsure || []).length ? `${a.scores.length ? "; " : ""}not sure: ${a.unsure.map(u => esc(u.rel)).join(", ")}` : ""}</td></tr>`).join("")}</tbody></table>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`).join("");
+  const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · 360 feedback report</div><h1>${esc(owner ? d.boardRole : d.ownerName + " · " + d.boardRole)}</h1><p>${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p></div>${s ? `<p><b>${esc(s.headline)}</b></p>${ul("Strengths", s.strengths)}${ul("Development", s.development)}${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}` : ""}${(() => { const df = fbDiffs(d); return df.length ? `<h3>Where views differ</h3><ul>${df.slice(0, 12).map(x => `<li><b>${esc(x.a.title)}</b>: ${esc(x.tags.map(t => t.text).join("; "))}</li>`).join("")}</ul>` : ""; })()}${groups}${r.overall.length ? `<h2>Overall summaries</h2><ul>${r.overall.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : ""}</section>`;
   document.getElementById("printRoot")?.remove();
   const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
   const oldTitle = document.title; document.title = "Feedback report - " + (d.boardRole || "Hive");
