@@ -4081,11 +4081,31 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const items = [], list = [];
     for (const r of sc.reqs) {
       const mine = r.requesterSubject === subject, done = r.status === "submitted";
-      const visible = done && fbVisible(sc.role, r.response.share);
+      const visible = done && (fbVisible(sc.role, r.response.share) || r.response.subject === subject);
       if (sc.role === "manager" && !mine && !visible) continue;
       list.push({ id: r.id, heads: (r.structure || []).map((g) => g.title), invitee: r.invitee, status: r.status, requestedBy: r.requestedBy, requesterName: r.requesterName, createdAt: r.createdAt, submittedAt: r.response?.submittedAt || "", mine, hidden: done && !visible, remindedAt: r.remindedAt || "" });
       if (visible) items.push({ who: r.response.name, rel: r.invitee.relationship, scores: r.response.scores, unsure: r.response.unsure || [], sections: r.response.sections, overall: r.response.overall });
     }
+    // The manager's own review from the team review cycle counts as one more view alongside the replies.
+    let mgrReview = null, selfSnap = null;
+    try {
+      const tid = sc.team?.id, memEmail = sc.role === "manager" ? emailLower(sc.member?.email) : emailLower(sc.ownerEmail);
+      if (tid && memEmail) {
+        const revs = [...(await this.ctx.storage.list({ prefix: `treview:${tid}:${memEmail}:` })).values()].filter((x) => sc.role === "manager" || x.status === "returned").sort((x, y) => String(y.submittedAt).localeCompare(String(x.submittedAt)));
+        for (const rec of revs) {
+          const m = await this.ctx.storage.get(`treviewm:${tid}:${rec.id}`);
+          const scores = {};
+          for (const [id, v] of Object.entries(m?.mgr || {})) if (/^[1-5]$/.test(String(v?.score || ""))) scores[id] = Number(v.score);
+          if (!Object.keys(scores).length) continue;
+          const mgrName = sc.role === "manager" ? this.#fullName(await this.getProfile(subject), "Your manager") : this.#fullName(await this.getProfile(sc.team.managerSubject), sc.team.managerUsername || "Manager");
+          items.push({ who: mgrName, rel: "Manager review", scores, unsure: [], sections: {}, overall: String(m?.summary || "") });
+          mgrReview = { label: rec.label, status: rec.status };
+          selfSnap = {};
+          for (const [id, v] of Object.entries(rec.items || {})) if (/^[1-5]$/.test(String(v?.score || ""))) selfSnap[id] = Number(v.score);
+          break;
+        }
+      }
+    } catch (error) { console.error("Manager review lookup failed", String(error?.message || "").slice(0, 120)); }
     const fullStructure = sc.board ? fbStructure(sc.board) : (sc.reqs[0]?.structure || []);
     const asked = new Set(sc.reqs.flatMap((r) => (r.structure || []).map((g) => g.id)));
     const narrowed = fullStructure.filter((g) => asked.has(g.id));
@@ -4096,10 +4116,11 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       for (const g of sc.board.groups || []) for (const a of g.activities || []) if (/^[1-5]$/.test(String(a.notes?.score || ""))) self[a.id] = Number(a.notes.score);
       for (const a of sc.board.loose || []) if (/^[1-5]$/.test(String(a.notes?.score || ""))) self[a.id] = Number(a.notes.score);
     }
+    if (selfSnap && Object.keys(selfSnap).length) self = { ...(self || {}), ...selfSnap };
     const report = fbCompile(structure, items, self);
     const sum = await this.ctx.storage.get(`fbsum:${subject}:${sc.key}`);
     return {
-      role: sc.role, selfShared: sc.role === "manager" ? sc.member?.share !== false : true, key: sc.key, boardRole: sc.board?.role || "", ownerName: sc.ownerName,
+      role: sc.role, selfShared: sc.role === "manager" ? (sc.member?.share !== false || !!selfSnap) : true, managerReview: mgrReview, key: sc.key, boardRole: sc.board?.role || "", ownerName: sc.ownerName,
       team: sc.team ? { id: sc.team.id, name: sc.team.name, managerName: sc.team.managerName || sc.team.managerUsername || "your manager" } : null,
       ready: !!sc.board && (sc.role !== "manager" || (sc.member.subject && sc.member.status === "joined")),
       mailReady: !!(this.env.EMAIL && String(this.env.EMAIL_FROM || "").includes("@")),
