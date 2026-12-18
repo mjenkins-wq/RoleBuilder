@@ -5454,7 +5454,7 @@ async function loadWatching() { try { wtList = (await api("/api/watching")).peop
 async function wtOpenPerson(tid, member) {
   const p = (wtList || []).find(x => x.teamId === tid && x.member === member);
   if (!p) { wtOpen = null; return; }
-  wtOpen = p; wtTab = "feedback"; wtRev = null; wtRevKey = ""; fbPanelKey = ""; fbPanelData = null; cfmKey = ""; cfmRec = null;
+  wtOpen = p; wtTab = "feedback"; wtMgrKey = ""; wtRev = null; wtRevKey = ""; fbPanelKey = ""; fbPanelData = null; cfmKey = ""; cfmRec = null;
 }
 function wtPeople() {
   if (!wtList) { if (!wtLoading) { wtLoading = true; loadWatching().finally(() => { wtLoading = false; if (view === "watching") render(); }); } return `<div class="empty">Loading…</div>`; }
@@ -5465,7 +5465,7 @@ function watchingView() {
   if (!wtOpen) return wtPeople();
   fbEnsure(`w:${wtOpen.teamId}:${wtOpen.member}`, `/api/feedback/panel?teamId=${encodeURIComponent(wtOpen.teamId)}&member=${encodeURIComponent(wtOpen.member)}&watch=1`);
   const tab = (k, l) => `<button class="tab ${wtTab === k ? "active" : ""}" type="button" data-wt-tab="${k}">${l}</button>`;
-  return `<section><button class="back" type="button" data-wt-back>← People you watch</button><nav class="tabs" aria-label="Watching">${tab("feedback", "Feedback")}${tab("report", "Your report")}${tab("cf", "Cloudflare review")}</nav>${wtTab === "report" ? wtReportView() : wtTab === "cf" ? (fbPanelData && !fbPanelData.error ? cfmSection(fbPanelData) : fbPanelView()) : fbPanelView()}</section>`;
+  return `<section><button class="back" type="button" data-wt-back>← People you watch</button><nav class="tabs" aria-label="Watching">${tab("feedback", "Feedback")}${tab("report", "Your report")}${tab("cf", "Cloudflare review")}</nav>${wtTab === "report" ? wtReportView() : wtTab === "cf" ? (fbPanelData && !fbPanelData.error ? wtMgrCfSection() + cfmSection(fbPanelData) : fbPanelView()) : fbPanelView()}</section>`;
 }
 function wtReportView() {
   const key = wtOpen.teamId + "|" + wtOpen.member;
@@ -5592,6 +5592,25 @@ function fbOvStrip(list) {
   const replies = ok.reduce((n, o) => n + o.replied, 0), waiting = ok.reduce((n, o) => n + o.waiting, 0), none = ok.filter(o => !o.asked).length, splits = ok.filter(o => o.splits).length;
   const stat = (n, l) => `<div class="fbo-stat"><b>${n}</b><span>${l}</span></div>`;
   return `<div class="fbo-strip">${stat(replies, "replies received")}${stat(waiting, "waiting on replies")}${stat(none, none === 1 ? "person with no requests" : "people with no requests")}${stat(splits, splits === 1 ? "person with differing views" : "people with differing views")}</div>`;
+}
+var wtMgrCf = null, wtMgrKey = "", wtMgrLoading = false;
+function wtMgrCfSection() {
+  const key = wtOpen.teamId + "|" + wtOpen.member;
+  if (wtMgrKey !== key) {
+    if (!wtMgrLoading) {
+      wtMgrLoading = true;
+      api(`/api/feedback/cf/manager?teamId=${encodeURIComponent(wtOpen.teamId)}&member=${encodeURIComponent(wtOpen.member)}&watch=1`).then(r => { wtMgrCf = r; }).catch(() => { wtMgrCf = null; }).finally(() => { wtMgrKey = key; wtMgrLoading = false; if (view === "watching") render(); });
+    }
+    return `<div class="empty">Loading…</div>`;
+  }
+  const first = esc(String(wtOpen.name).split(" ")[0]);
+  const rec = wtMgrCf?.record;
+  const who = esc(wtMgrCf?.managerName || wtOpen.managerName || "the manager");
+  if (!rec) return `<section class="detail cf-intro"><h2>${who}'s Cloudflare review response</h2><p class="hint">${who} hasn't drafted a Cloudflare review response for ${first} yet. When they do, it will appear here for you to read.</p></section>`;
+  const rep = rec.report;
+  const cap = rep.capabilities.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(CF_RATING_LABEL[c.rating] || c.rating)}</td><td>${esc(c.note)}</td></tr>`).join("");
+  const qs = CF_QUESTIONS.map(([key, label, question]) => `<section class="detail cf-q"><span class="eyebrow">${esc(label)}</span><p class="cf-question">${esc(question)}</p>${String(rep[key]?.answer || "").split(/\n+/).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join("")}</section>`).join("");
+  return `<section class="detail cf-intro"><h2>${who}'s Cloudflare review response for ${first}</h2><p class="hint">Read-only. Last ${rec.editedAt ? "edited" : "drafted"} ${esc(timeAgo(rec.editedAt || rec.generatedAt))}. ${rec.track === "M" ? "Manager track" : "Professional track"}, ${rec.level === "VP" ? "VP" : "Level " + esc(rec.level)}.</p></section><section class="detail"><h3>How the role maps to the level</h3><p>${esc(rep.levelMap)}</p></section><section class="detail"><h3>Cloudflare Capabilities snapshot</h3><div class="table-wrap"><table class="cf-table"><thead><tr><th>Capability</th><th>Rating</th><th>Note</th></tr></thead><tbody>${cap}</tbody></table></div></section>${qs}<h2 class="cf-own-head">Your own response</h2>`;
 }
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 if (new URLSearchParams(location.search).has("renewed")) {

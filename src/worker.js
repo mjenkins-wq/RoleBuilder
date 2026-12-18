@@ -801,6 +801,7 @@ export default {
           if (url.pathname === "/api/feedback/panel") return json(await store.fbPanel(subject, { boardId: url.searchParams.get("boardId"), teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: url.searchParams.get("watch") }));
           if (url.pathname === "/api/feedback/give") return json(await store.fbGive(subject, url.searchParams.get("id")));
           if (url.pathname === "/api/feedback/todo") return json({ todo: await store.fbTodo(subject, email) });
+          if (url.pathname === "/api/feedback/cf/manager") { if (!(await store.features(email, admin)).cfReport) return json({ error: "The Cloudflare review isn't enabled for your account." }, 403); return json(await store.cfmOfManager(subject, { teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: true })); }
           if (url.pathname === "/api/feedback/cf") { if (!(await store.features(email, admin)).cfReport) return json({ error: "The Cloudflare review isn't enabled for your account." }, 403); return json({ record: await store.cfmGet(subject, { teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: url.searchParams.get("watch") }) }); }
         }
         if (request.method === "POST") {
@@ -4221,6 +4222,15 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const sc = await this.#fbScope(subject, p);
     if (sc.role !== "manager") throw new TypeError("This is for managers.");
     return (await this.ctx.storage.get(`cfmgr:${subject}:${sc.key}`)) || null;
+  }
+
+  // A watcher can read the manager's own Cloudflare review response for the person they watch.
+  async cfmOfManager(subject, p) {
+    const sc = await this.#fbScope(subject, p);
+    if (!sc.watcher) throw new TypeError("This is for watchers.");
+    const record = await this.ctx.storage.get(`cfmgr:${sc.team.managerSubject}:m:${sc.team.id}:${emailLower(sc.ownerEmail)}`);
+    const managerName = this.#fullName(await this.getProfile(sc.team.managerSubject), sc.team.managerUsername || "The manager");
+    return { record: record || null, managerName };
   }
 
   async cfmSave(subject, p) {
