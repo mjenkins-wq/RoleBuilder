@@ -986,3 +986,12 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .tp-add form.detail{border:0;box-shadow:none;padding:0;background:transparent}
 .tp-page .tabs{margin:10px 0 16px}
 .fbo-name small{display:block}
+
+.tp-sums{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:12px 0 4px}
+.tp-sum{background:#fff;border:1px solid var(--line);border-left:5px solid #c9b8a8;border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;gap:1px}
+.tp-sum span{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.tp-sum b{font-size:19px;line-height:1.25}
+.tp-sum small{color:var(--muted)}
+.tp-ok{border-left-color:#4f8f3a;background:#f6fbf3}.tp-ok b{color:#2e7d32}
+.tp-wait{border-left-color:#e6a23c;background:#fffaf0}.tp-wait b{color:#b25b00}
+.tp-none b{color:#77665d}

@@ -797,7 +797,7 @@ export default {
       }
       if (url.pathname.startsWith("/api/feedback")) {
         if (request.method === "GET") {
-          if (url.pathname === "/api/feedback/team" && request.method === "GET") return json(await store.fbTeamOverview(subject, { teamId: url.searchParams.get("teamId") }));
+          if (url.pathname === "/api/feedback/team" && request.method === "GET") return json(await store.fbTeamOverview(subject, { teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member") || "" }));
           if (url.pathname === "/api/feedback/panel") return json(await store.fbPanel(subject, { boardId: url.searchParams.get("boardId"), teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: url.searchParams.get("watch"), mentor: url.searchParams.get("mentor"), owner: url.searchParams.get("owner") }));
           if (url.pathname === "/api/feedback/give") return json(await store.fbGive(subject, url.searchParams.get("id")));
           if (url.pathname === "/api/feedback/todo") return json({ todo: await store.fbTodo(subject, email) });
@@ -3130,7 +3130,7 @@ export class RoleFrameworkStore extends DurableObject {
     for (const [key, rec] of await storage.list({ prefix: "user:" })) {
       const email = emailLower(rec.email);
       const profile = await storage.get(`profile:${key.slice(5)}`);
-      rows.set(email, { email, username: profile?.username || "", team: !!lic.get(email)?.team, recruit: !!lic.get(email)?.recruit, strategy: !!lic.get(email)?.strategy });
+      rows.set(email, { email, name: [profile?.firstNames, profile?.surname].filter(Boolean).join(" "), username: profile?.username || "", team: !!lic.get(email)?.team, recruit: !!lic.get(email)?.recruit, strategy: !!lic.get(email)?.strategy });
     }
     for (const [email, value] of lic) if (!rows.has(email)) rows.set(email, { email, username: "", team: !!value.team, recruit: !!value.recruit, strategy: !!value.strategy, notSignedIn: true });
     return [...rows.values()].sort((a, b) => (b.team + b.recruit + b.strategy) - (a.team + a.recruit + a.strategy) || a.email.localeCompare(b.email));
@@ -3223,7 +3223,7 @@ export class RoleFrameworkStore extends DurableObject {
         const found = await storage.get(`tscore:${id}:${m.email}`);
         if (found && found.templateId === m.templateId) sc = found;
       }
-      members.push({ email: m.email, name: m.name || "", status: m.status, username: profile?.username || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), emailedAt: m.emailedAt || null, scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
+      members.push({ email: m.email, name: [profile?.firstNames, profile?.surname].filter(Boolean).join(" ") || m.name || "", status: m.status, username: profile?.username || "", avatarAt: profile?.avatarAt || null, templateId: m.templateId || "", share: m.share !== false, accepted: (m.accepted || []).includes(m.templateId), emailedAt: m.emailedAt || null, scored: sc ? Object.keys(sc.scores).length : 0, scoredAt: sc?.updatedAt || null });
       if (sc) scores[m.email] = sc.scores;
     }
     members.sort((a, b) => a.email.localeCompare(b.email));
@@ -3382,16 +3382,19 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     for (const [key, rec] of await this.ctx.storage.list({ prefix: `treview:${id}:${email}:` })) await this.ctx.storage.delete([key, `treviewm:${id}:${rec.id}`]);
   }
 
+  async #managerName(team) {
+    return this.#fullName(await this.getProfile(team.managerSubject), team.managerUsername || "your manager");
+  }
   async teamContext(subject, email, state) {
     const storage = this.ctx.storage, assignments = [], myTeams = [];
     for (const [key] of await storage.list({ prefix: `tinvite:${email}:` })) {
       const tid = key.split(":")[2], team = await storage.get(`team:${tid}`), mk = `tmember:${tid}:${email}`, m = await storage.get(mk);
       if (!team || !m) { await storage.delete(key); continue; }
       if (m.subject !== subject || m.status !== "joined") { m.subject = subject; m.status = "joined"; m.joinedAt = m.joinedAt || new Date().toISOString(); await storage.put(mk, m); }
-      myTeams.push({ teamId: tid, teamName: team.name, manager: team.managerUsername || "your manager", share: m.share !== false, templateId: m.templateId || "" });
+      myTeams.push({ teamId: tid, teamName: team.name, manager: await this.#managerName(team), share: m.share !== false, templateId: m.templateId || "" });
       if (m.templateId && !(m.accepted || []).includes(m.templateId)) {
         const tb = await storage.get(`tboard:${tid}:${m.templateId}`);
-        if (tb) assignments.push({ teamId: tid, teamName: team.name, manager: team.managerUsername || "your manager", role: tb.role, groups: tb.groups.map(g => ({ title: g.title, areas: g.activities.map(a => a.title) })), skills: (tb.skills?.items || []).map(s => s.title) });
+        if (tb) assignments.push({ teamId: tid, teamName: team.name, manager: await this.#managerName(team), role: tb.role, groups: tb.groups.map(g => ({ title: g.title, areas: g.activities.map(a => a.title) })), skills: (tb.skills?.items || []).map(s => s.title) });
       }
     }
     return { assignments, myTeams };
@@ -3802,7 +3805,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
         const m = rec.status === "returned" ? await storage.get(`treviewm:${tid}:${rec.id}`) : null;
         const { memberSubject, ...rest } = rec;
         const ws = rec.status === "returned" ? [...(await storage.list({ prefix: `treviewwatch:${tid}:${rec.id}:` })).values()].filter((w) => w.status === "returned" && w.member === email) : [];
-        out.push({ ...rest, teamName: team.name, manager: team.managerUsername || "your manager", mgr: m?.mgr || {}, mgrSummary: m?.summary || "", watchers: ws.map((w) => ({ name: w.name, mgr: w.mgr || {}, summary: w.summary || "" })) });
+        out.push({ ...rest, teamName: team.name, manager: await this.#managerName(team), mgr: m?.mgr || {}, mgrSummary: m?.summary || "", watchers: ws.map((w) => ({ name: w.name, mgr: w.mgr || {}, summary: w.summary || "" })) });
       }
     }
     return out.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
@@ -4465,7 +4468,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
   async fbTeamOverview(subject, p) {
     const storage = this.ctx.storage, tid = fbId(p?.teamId);
     await this.#ownedTeam(subject, tid);
-    const members = [...(await storage.list({ prefix: `tmember:${tid}:` })).values()].filter((m) => m.subject && m.status === "joined").slice(0, 40);
+    const members = [...(await storage.list({ prefix: `tmember:${tid}:` })).values()].filter((m) => m.subject && m.status === "joined" && (!p?.member || m.email === emailLower(p.member))).slice(0, 40);
     const round = (n) => Math.round(n * 10) / 10, avg = (a) => (a.length ? round(a.reduce((x, y) => x + y, 0) / a.length) : null);
     const people = [];
     for (const m of members) {

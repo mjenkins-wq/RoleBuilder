@@ -1891,7 +1891,7 @@ function teamAddPeople(t) {
     const total = tpl ? tplTotal(tpl) : 0;
     const status = m.status === "joined" ? (m.accepted ? `<span class="pill ok">Started</span>` : `<span class="pill">Signed in</span>`) : `<span class="pill wait">Invited</span>`;
     const progress = !tpl ? "—" : !m.accepted ? "Not started" : !m.share ? "Not sharing scores" : `${m.scored} of ${total} scored`;
-    return `<tr><td>${m.username ? personLine(m.username, m.avatarAt) : ""}<div>${esc(m.name || m.email)}</div>${m.name ? `<small>${esc(m.email)}</small>` : ""}</td><td>${status}${m.emailedAt ? `<br><small>Emailed ${esc(new Date(m.emailedAt).toLocaleDateString())}</small>` : ""}</td><td><select class="text" data-assign-member="${esc(m.email)}" aria-label="Board for ${esc(m.email)}">${tplOptions(t, m.templateId, "— No board yet —")}</select></td><td>${esc(progress)}</td><td>${features.email && !m.accepted ? `<button type="button" class="linklike" data-send-one="${esc(m.email)}">${m.emailedAt ? "Resend" : "Email"} invite</button> · ` : ""}<button type="button" class="linklike" data-member-remove="${esc(m.email)}">Remove</button></td></tr>`;
+    return `<tr><td>${m.username ? avatarMarkup(m.username, m.avatarAt, "sm") + " " : ""}<div>${esc(m.name || m.email)}</div>${m.name ? `<small>${esc(m.email)}</small>` : ""}</td><td>${status}${m.emailedAt ? `<br><small>Emailed ${esc(new Date(m.emailedAt).toLocaleDateString())}</small>` : ""}</td><td><select class="text" data-assign-member="${esc(m.email)}" aria-label="Board for ${esc(m.email)}">${tplOptions(t, m.templateId, "— No board yet —")}</select></td><td>${esc(progress)}</td><td>${features.email && !m.accepted ? `<button type="button" class="linklike" data-send-one="${esc(m.email)}">${m.emailedAt ? "Resend" : "Email"} invite</button> · ` : ""}<button type="button" class="linklike" data-member-remove="${esc(m.email)}">Remove</button></td></tr>`;
   }).join("");
   const invite = lastInvite && lastInvite.teamId === t.team.id ? (() => {
     const mail = inviteMail(lastInvite.added, lastInvite.tpl, t.team.name);
@@ -1937,7 +1937,7 @@ function teamCompare(t) {
   const s = teamStats(t, teamTpl || t.templates[0].id);
   const picker = `<div class="inline-form"><label class="label" for="teamViewTpl">Compare people on</label><select class="text" id="teamViewTpl">${tplOptions(t, s.tpl.id)}</select></div>`;
   if (!s.people.length) return `${picker}<div class="empty">No shared scores yet for this board. ${s.assignedCount ? `${plural(s.assignedCount, "person").replace("persons", "people")} assigned. Scores appear as people rate themselves, if they choose to share.` : "Assign people to it on the People tab."}</div>`;
-  const short = m => m.username || (m.name || m.email).split(/[ @]/)[0];
+  const short = m => m.name || m.username || m.email.split("@")[0];
   const cell = v => v ? `<td class="tcell lv${v}">${v}</td>` : `<td class="tcell none">·</td>`;
   const head = `<tr><th>Focus area</th>${s.people.map(m => `<th class="tperson" title="${esc(m.name || m.email)}">${esc(short(m))}</th>`).join("")}<th>Avg</th><th>Range</th></tr>`;
   const body = s.sections.map(sec => `<tr class="tsection"><td colspan="${s.people.length + 1}">${esc(sec.title)}</td><td class="tavg">${sec.avg ? sec.avg.toFixed(1) : "–"}</td></tr>` + sec.rows.map(r => `<tr><td>${esc(r.title)}</td>${r.vals.map(cell).join("")}<td class="tavg">${r.n ? r.avg.toFixed(1) : "–"}</td><td class="trange">${r.n ? (r.min === r.max ? r.min : r.min + "–" + r.max) : "–"}</td></tr>`).join("")).join("");
@@ -1964,8 +1964,8 @@ function assignedBanner(b) {
 function adminLicencesPanel() {
   const rows = adminData.licences;
   if (!rows) return `<div class="empty">Loading licences…</div>`;
-  const body = rows.map(r => `<tr><td>${esc(r.username || "—")}</td><td>${esc(r.email)}${r.notSignedIn ? " <small>(not signed in yet)</small>" : ""}</td><td><label><input type="checkbox" data-lic="team" data-lic-email="${esc(r.email)}" ${r.team ? "checked" : ""}> My Team</label></td><td><label><input type="checkbox" data-lic="recruit" data-lic-email="${esc(r.email)}" ${r.recruit ? "checked" : ""}> Recruit</label></td><td><label><input type="checkbox" data-lic="strategy" data-lic-email="${esc(r.email)}" ${r.strategy ? "checked" : ""}> Strategy</label></td></tr>`).join("");
-  return `<section><p class="hint">My Team, Recruit and Strategy are licensed extras. Administrators always have all of them. Tick the boxes to provision people; changes apply immediately.</p><label class="check notify-box"><input type="checkbox" id="licNotify" ${adminNotify ? "checked" : ""}> Email people when I give them new access</label><form class="detail inline-form" id="licGrantForm"><label class="label" for="licEmail">Grant by email</label><input class="text" id="licEmail" name="email" type="email" required placeholder="name@company.com"><label><input type="checkbox" name="team" checked> My Team</label><label><input type="checkbox" name="recruit"> Recruit</label><label><input type="checkbox" name="strategy"> Strategy</label><button class="btn primary" type="submit">Grant</button></form><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Email</th><th>My Team</th><th>Recruit</th><th>Strategy</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+  const body = rows.map(r => `<tr><td>${esc(r.name || r.username || "—")}</td><td>${esc(r.email)}${r.notSignedIn ? " <small>(not signed in yet)</small>" : ""}</td><td><label><input type="checkbox" data-lic="team" data-lic-email="${esc(r.email)}" ${r.team ? "checked" : ""}> My Team</label></td><td><label><input type="checkbox" data-lic="recruit" data-lic-email="${esc(r.email)}" ${r.recruit ? "checked" : ""}> Recruit</label></td><td><label><input type="checkbox" data-lic="strategy" data-lic-email="${esc(r.email)}" ${r.strategy ? "checked" : ""}> Strategy</label></td></tr>`).join("");
+  return `<section><p class="hint">My Team, Recruit and Strategy are licensed extras. Administrators always have all of them. Tick the boxes to provision people; changes apply immediately.</p><label class="check notify-box"><input type="checkbox" id="licNotify" ${adminNotify ? "checked" : ""}> Email people when I give them new access</label><form class="detail inline-form" id="licGrantForm"><label class="label" for="licEmail">Grant by email</label><input class="text" id="licEmail" name="email" type="email" required placeholder="name@company.com"><label><input type="checkbox" name="team" checked> My Team</label><label><input type="checkbox" name="recruit"> Recruit</label><label><input type="checkbox" name="strategy"> Strategy</label><button class="btn primary" type="submit">Grant</button></form><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Name</th><th>Email</th><th>My Team</th><th>Recruit</th><th>Strategy</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
 }
 document.addEventListener("click", async event => {
   const t = event.target;
@@ -2771,7 +2771,7 @@ function companyView() {
   if (!company?.canEdit) return `<section><div class="empty">Only company administrators can open this page.</div></section>`;
   if (!companyData) return `<div class="empty">Loading your company…</div>`;
   const c = companyData.company, members = companyData.members;
-  const rows = members.map(m => `<tr><td>${avatarMarkup(m.username, m.avatarAt, "sm")} <b>${esc(m.username || "—")}</b></td><td>${esc(m.name)}</td><td>${esc(m.email)}${m.admin ? " <small>(administrator)</small>" : ""}</td></tr>`).join("");
+  const rows = members.map(m => `<tr><td>${avatarMarkup(m.username, m.avatarAt, "sm")} <b>${esc(m.name || m.username || "—")}</b></td><td>${esc(m.email)}${m.admin ? " <small>(administrator)</small>" : ""}</td></tr>`).join("");
   return `<section><div class="section-head"><div><div class="eyebrow">Company</div><h2>${esc(c.name)}</h2><p class="hint">Your company's own Hive. People who sign in with ${c.domains.map(d => "@" + esc(d)).join(", ")} belong to it automatically and still take part in the global Hive community.</p></div></div><div class="detail"><h3>What's included</h3><p class="hint">My Team: <b>${c.features.team ? "included" : "not included"}</b> · Recruit: <b>${c.features.recruit ? "included" : "not included"}</b> · Strategy: <b>${c.features.strategy ? "included" : "not included"}</b>. Ask your Hive administrator to change this.</p></div>${c.canEdit ? corpEditor(c) : ""}${companyEditor(c)}<div class="detail"><h3>People (${members.length})</h3><p class="hint">Administrators: ${c.admins.length ? c.admins.map(esc).join(", ") : "none set"}.</p>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Username</th><th>Name</th><th>Email</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="hint">No one from your company has created a profile yet.</p>`}</div></section>`;
 }
 function adminCompaniesPanel() {
@@ -5774,11 +5774,40 @@ function teamPeoplePanel(t) {
   const strip = t.members.length ? `<div class="fbo-strip">${stat(t.members.length, t.members.length === 1 ? "person" : "people")}${stat(awaiting, "awaiting your review")}${stat(waiting, "feedback replies still waiting")}${stat(notStarted, "yet to start")}</div>` : "";
   const rows = t.members.map(m => {
     const tpl = t.templates.find(x => x.id === m.templateId);
-    return `<tr><td class="fbo-name">${m.username ? personLine(m.username, m.avatarAt) : ""}<b>${esc(m.name || m.username || m.email)}</b>${m.name || m.username ? `<small>${esc(m.email)}</small>` : ""}<div>${tpStatusPill(m)}</div></td><td>${tpl ? esc(tpl.role) : `<span class="hint">No role map yet</span>`}<br><small>${esc(tpProgress(t, m))}</small></td><td>${tpReviewCell(m)}</td><td>${tpFeedbackCell(m, byEmail[m.email], loaded)}</td><td><button type="button" class="btn small primary" data-tp-open="${esc(m.email)}">Open</button></td></tr>`;
+    return `<tr><td class="fbo-name">${m.username ? avatarMarkup(m.username, m.avatarAt, "sm") + " " : ""}<b>${esc(m.name || m.username || m.email)}</b>${m.name || m.username ? `<small>${esc(m.email)}</small>` : ""}<div>${tpStatusPill(m)}</div></td><td>${tpl ? esc(tpl.role) : `<span class="hint">No role map yet</span>`}<br><small>${esc(tpProgress(t, m))}</small></td><td>${tpReviewCell(m)}</td><td>${tpFeedbackCell(m, byEmail[m.email], loaded)}</td><td><button type="button" class="btn small primary" data-tp-open="${esc(m.email)}">Open</button></td></tr>`;
   }).join("");
   const table = rows ? `<div class="table-wrap"><table class="team-table fbo-table"><thead><tr><th>Person</th><th>Role map</th><th>Review</th><th>Feedback</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one yet. Add colleagues below.</div>`;
   const bulk = features.email && notStarted ? `<button type="button" class="btn" data-send-all>Email everyone who hasn’t started</button>` : "";
   return `${strip}<div class="section-head"><h3 class="group-heading">Your team (${t.members.length})</h3>${bulk}</div>${table}${add.invite}<details class="detail tp-add" ${t.members.length && !add.invite ? "" : "open"}><summary>＋ Add people</summary>${add.form}</details>`;
+}
+var tpSum = {}, tpSumKey = "", tpSumBusy = false;
+function tpSumLoad(t, m) {
+  const key = t.team.id + "|" + m.email;
+  if (tpSumKey === key || tpSumBusy) return;
+  tpSumBusy = true; tpSumKey = key;
+  api("/api/feedback/team?teamId=" + encodeURIComponent(t.team.id) + "&member=" + encodeURIComponent(m.email)).then(r => { tpSum[key] = (r.people || [])[0] || { error: true }; }).catch(() => { tpSum[key] = { error: true }; }).finally(() => { tpSumBusy = false; render(); });
+}
+function tpTile(cls, label, big, sub) { return '<div class="tp-sum tp-' + cls + '"><span>' + label + '</span><b>' + big + '</b><small>' + sub + '</small></div>'; }
+function tpSummary(t, m, tpl) {
+  if (!m.accepted) return "";
+  tpSumLoad(t, m);
+  const total = tpl ? tplTotal(tpl) : 0, { recs, pending } = tpReviews(m);
+  const latest = [...recs].sort((x, y) => String(y.submittedAt).localeCompare(String(x.submittedAt)))[0];
+  let self;
+  if (!m.share) self = recs.length ? tpTile("ok", "Self-assessment", "Submitted", esc(latest.label) + " sent for review") : tpTile("none", "Self-assessment", "Not shared", "Scores aren’t shared with you");
+  else if (total && m.scored >= total) self = tpTile("ok", "Self-assessment", "Complete", "All " + total + " focus areas scored" + (recs.length ? " · submitted for review" : ""));
+  else self = tpTile(m.scored ? "wait" : "none", "Self-assessment", m.scored ? "In progress" : "Not started", m.scored + " of " + total + " focus areas scored" + (recs.length ? " · submitted for review" : ""));
+  const o = tpSum[t.team.id + "|" + m.email];
+  let fb;
+  if (!o) fb = tpTile("none", "Feedback", "…", "Loading");
+  else if (o.error) fb = tpTile("none", "Feedback", "–", "Couldn’t load just now");
+  else if (!o.asked) fb = tpTile("none", "Feedback", "None requested", "Ask colleagues on the Feedback tab");
+  else fb = tpTile(o.waiting ? "wait" : "ok", "Feedback", o.asked + " requested", o.replied + " submitted" + (o.waiting ? " · " + o.waiting + " waiting" : ""));
+  let mg;
+  if (!latest) mg = tpTile("none", "Manager review", "Not started", "No self-assessment submitted yet");
+  else if (pending) mg = tpTile("wait", "Manager review", "Awaiting you", esc(pending.label) + " submitted " + esc(rvDate(pending.submittedAt)));
+  else mg = tpTile("ok", "Manager review", "Completed", esc(latest.label) + " returned " + esc(rvDate(latest.returnedAt)));
+  return '<div class="tp-sums">' + self + fb + mg + '</div>';
 }
 function teamPersonPage(t) {
   const m = t.members.find(x => x.email === teamPerson);
@@ -5795,7 +5824,7 @@ function teamPersonPage(t) {
     const d = fbPanelData;
     body = !d ? `<div class="empty">Loading…</div>` : d.error ? `<div class="empty">${esc(d.error)}</div>` : teamPTab === "cf" ? cfmSection(d) : fbPanelView();
   } else body = tpOverview(t, m, tpl);
-  return `<section class="tp-page"><button class="back" type="button" data-tp-back>← Everyone</button><div class="section-head"><div><div class="eyebrow">${esc(tpl ? tpl.role : "Team member")}</div><h2>${esc(name)}</h2><p class="hint">${esc(m.email)}</p></div><div>${tpStatusPill(m)}</div></div>${tabs}${body}</section>`;
+  return `<section class="tp-page"><button class="back" type="button" data-tp-back>← Everyone</button><div class="section-head"><div><div class="eyebrow">${esc(tpl ? tpl.role : "Team member")}</div><h2>${esc(name)}</h2><p class="hint">${esc(m.email)}</p></div><div>${tpStatusPill(m)}</div></div>${tpSummary(t, m, tpl)}${tabs}${body}</section>`;
 }
 function tpOverview(t, m, tpl) {
   const name = m.name || m.username || m.email, first = String(name).split(" ")[0];
@@ -5821,9 +5850,9 @@ function tpReviewTab(t, m) {
 document.addEventListener("click", event => {
   const t = event.target;
   const o = t.closest?.("[data-tp-open]");
-  if (o) { teamPerson = o.dataset.tpOpen; teamPTab = o.dataset.tpTab || "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
+  if (o) { tpSumKey = ""; teamPerson = o.dataset.tpOpen; teamPTab = o.dataset.tpTab || "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
   const tb = t.closest?.("[data-tp-tab]");
-  if (tb) { teamPTab = tb.dataset.tpTab; reviewOpen = null; progressMember = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
+  if (tb) { tpSumKey = ""; teamPTab = tb.dataset.tpTab; reviewOpen = null; progressMember = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-tp-back]")) { teamPerson = ""; teamPTab = "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; fbOvTid = ""; render(); return; }
 });
 
