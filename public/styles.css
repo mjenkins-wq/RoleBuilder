@@ -1011,3 +1011,11 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
   .prw-chip small{color:#77665d}
   .prw-ini{width:18px;height:18px;border-radius:50%;display:inline-block;text-align:center;line-height:18px;color:#fff;font-style:normal;font-weight:800;font-size:10px}
 }
+
+.rv-secfb{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:10px 0 18px}
+.rv-secfb-c{border-radius:12px;padding:10px 14px}
+.rv-secfb-c.good{background:#eef7ea;border:1px solid #cfe6c6}
+.rv-secfb-c.grow{background:#fff3e6;border:1px solid #f6d8b8}
+.rv-secfb-c .label{margin:0 0 6px;display:block;font-weight:700}
+.rv-secfb-c textarea{width:100%;box-sizing:border-box;resize:vertical;background:#fff}
+.rv-secfb-c p{margin:4px 0 0;white-space:pre-wrap}

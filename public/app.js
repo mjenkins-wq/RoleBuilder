@@ -3099,6 +3099,16 @@ function teamReviewsPanel(t) {
   }).join("");
   return `<section><p class="hint">When someone submits their self-assessment, you'll get an email. Add your own score and a comment on each competency, then return it to them. Each review is kept, so you can both see how things change.</p>${people.length ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Status</th><th>Reviews</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one has started their team assessment yet.</div>`}</section>`;
 }
+function rvSecBox(sec, store, first, pre) {
+  const sb = (store || {})[sec.id] || {};
+  const box = (field, cls, label, ph) => '<div class="rv-secfb-c ' + cls + '"><label class="label">' + label + '</label><textarea class="text" rows="3" maxlength="700" data-' + pre + '-sec="' + esc(sec.id) + '" data-' + pre + '-field="' + field + '" placeholder="' + ph + '">' + esc(sb[field] || "") + '</textarea></div>';
+  return '<div class="rv-secfb">' + box("well", "good", "What " + esc(first) + " does well in " + esc(sec.title), "Strengths you see in this area (optional)") + box("improve", "grow", "What " + esc(first) + " could improve in " + esc(sec.title), "Where they could develop in this area (optional)") + '</div>';
+}
+function rvSecView(sec, store) {
+  const sb = (store || {})[sec.id];
+  if (!sb || (!sb.well && !sb.improve)) return "";
+  return '<div class="rv-secfb">' + (sb.well ? '<div class="rv-secfb-c good"><b>What they do well</b><p>' + esc(sb.well) + '</p></div>' : "") + (sb.improve ? '<div class="rv-secfb-c grow"><b>What could improve</b><p>' + esc(sb.improve) + '</p></div>' : "") + '</div>';
+}
 function reviewEditor(t) {
   const rec = reviewOpen, name = memberDisplayName(t, rec.memberEmail);
   const earlier = teamReviews.filter(r => r.memberEmail === rec.memberEmail && r.status === "returned" && r.id !== rec.id && String(r.submittedAt) < String(rec.submittedAt)).pop();
@@ -3107,13 +3117,13 @@ function reviewEditor(t) {
     const notes = [["Outcomes and successes", it.done], ["Where they are today", it.today], ["Gap left to fill", it.gap]].filter(n => n[1]).map(n => `<p class="rv-note"><b>${n[0]}</b> ${esc(n[1])}</p>`).join("");
     const hist = earlier ? `<small class="rv-last">Last time: self ${rvS(earlier, a.id) || "–"}${rvM(earlier, a.id) ? `, you ${rvM(earlier, a.id)}` : ""}</small>` : "";
     return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span>${hist}</div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips" data-rv-chips="${esc(a.id)}">${rvChips(a.id, mg.score || "")}</div><textarea class="text" rows="2" maxlength="700" data-rv-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
-  }).join("")).join("");
+  }).join("") + rvSecBox(sec, rec.mgrSections, String(name).split(" ")[0], "rv")).join("");
   const scored = Object.values(rec.mgr).filter(v => v.score).length, total = Object.keys(rec.items).length;
   return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}<p class="hint">${rec.status === "returned" ? `This review has already been returned. Change any score or comment: your changes save automatically and ${esc(name)} sees them straight away. Use “Save and notify” if you also want to email them that it has been updated.` : `Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">${rec.status === "returned" ? "Save and notify " + esc(name) : "Return to " + esc(name)}</button><button type="button" class="btn" data-rv-save>${rec.status === "returned" ? "Save changes" : "Save draft"}</button><span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
 }
 async function rvPersist(returnIt) {
   if (!reviewOpen || !teamOpen) return null;
-  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "" };
+  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "", sections: reviewOpen.mgrSections || {} };
   return api(returnIt ? "/api/team/review/return" : "/api/team/review/save", { method: "POST", body: JSON.stringify(body) });
 }
 function rvQueueSave() {
@@ -3130,8 +3140,8 @@ function reviewReadOnly(rec) {
   const sections = rvSections(rec).map(sec => `<h3 class="rv-sec">${esc(sec.title)}</h3>` + sec.areas.map(a => {
     const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
     return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">You ${rvPill(it.score)}</span><span class="rv-self">${esc(rec.manager)} ${rvPill(mg.score)}</span></div>${mg.comment ? `<p class="rv-comment">${esc(mg.comment)}</p>` : ""}</div>`;
-  }).join("")).join("");
-  return `<section class="detail"><button class="back" type="button" data-rv-back>← Back</button><div class="eyebrow">${esc(rec.label)} · returned ${esc(rvDate(rec.returnedAt))}</div><h3>Feedback from ${esc(rec.manager)}</h3>${rec.mgrSummary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(rec.mgrSummary)}</p></div>` : ""}${sections}${(rec.watchers || []).map(w => `<h3 class="rv-sec">Feedback from ${esc(w.name)} <small>(watcher)</small></h3>${w.summary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(w.summary)}</p></div>` : ""}` + rvSections(rec).map(sec => sec.areas.filter(a => w.mgr?.[a.id]?.score || w.mgr?.[a.id]?.comment).map(a => `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">${esc(w.name)} ${rvPill(w.mgr[a.id].score)}</span></div>${w.mgr[a.id].comment ? `<p class="rv-comment">${esc(w.mgr[a.id].comment)}</p>` : ""}</div>`).join("")).join("")).join("")}</section>`;
+  }).join("") + rvSecView(sec, rec.mgrSections)).join("");
+  return `<section class="detail"><button class="back" type="button" data-rv-back>← Back</button><div class="eyebrow">${esc(rec.label)} · returned ${esc(rvDate(rec.returnedAt))}</div><h3>Feedback from ${esc(rec.manager)}</h3>${rec.mgrSummary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(rec.mgrSummary)}</p></div>` : ""}${sections}${(rec.watchers || []).map(w => `<h3 class="rv-sec">Feedback from ${esc(w.name)} <small>(watcher)</small></h3>${w.summary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(w.summary)}</p></div>` : ""}` + rvSections(rec).map(sec => sec.areas.filter(a => w.mgr?.[a.id]?.score || w.mgr?.[a.id]?.comment).map(a => `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">${esc(w.name)} ${rvPill(w.mgr[a.id].score)}</span></div>${w.mgr[a.id].comment ? `<p class="rv-comment">${esc(w.mgr[a.id].comment)}</p>` : ""}</div>`).join("") + rvSecView(sec, w.sections)).join("")).join("")}</section>`;
 }
 function memberReviewsPanel(mt) {
   const mine = (reviewsMine || []).filter(r => r.teamId === mt.teamId);
@@ -3195,6 +3205,7 @@ document.addEventListener("input", event => {
   const el = event.target;
   if (!reviewOpen) return;
   if (el.dataset?.rvComment) { const cur = reviewOpen.mgr[el.dataset.rvComment] || (reviewOpen.mgr[el.dataset.rvComment] = { score: "", comment: "" }); cur.comment = el.value; rvQueueSave(); }
+  else if (el.dataset?.rvSec) { if (!reviewOpen.mgrSections) reviewOpen.mgrSections = {}; const cur = reviewOpen.mgrSections[el.dataset.rvSec] || (reviewOpen.mgrSections[el.dataset.rvSec] = { well: "", improve: "" }); cur[el.dataset.rvField === "improve" ? "improve" : "well"] = el.value; rvQueueSave(); }
   else if (el.dataset && "rvSummary" in el.dataset) { reviewOpen.mgrSummary = el.value; rvQueueSave(); }
 });
 document.addEventListener("submit", async event => {
@@ -5566,13 +5577,13 @@ function wtReportView() {
     const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
     const notes = [["Outcomes and successes", it.done], ["Where they are today", it.today], ["Gap left to fill", it.gap]].filter(n => n[1]).map(n => `<p class="rv-note"><b>${n[0]}</b> ${esc(n[1])}</p>`).join("");
     return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span></div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips">${rvChips(a.id, mg.score || "").split("data-rv-score").join("data-wr-score")}</div><textarea class="text" rows="2" maxlength="700" data-wr-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
-  }).join("")).join("");
+  }).join("") + rvSecBox(sec, rec.mgrSections, first, "wr")).join("");
   const scored = Object.values(rec.mgr).filter(v => v.score).length, total = Object.keys(rec.items).length;
   return `<section class="rv-editor"><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>Your report on ${esc(wtOpen.name)}</h2><p>${esc(rec.role)}</p></div></div><p class="hint">Their self-assessment is shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and stay private to you until you share them. ${returned ? "You have shared this report. Changes are visible straight away; use “Save and notify” to email them too." : `Sharing sends your report to ${first} and to the team manager, and emails them.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-wr-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-wr-return>${returned ? "Save and notify" : "Share my report"}</button><button type="button" class="btn" data-wr-save>${returned ? "Save changes" : "Save draft"}</button><span class="hint" data-wr-status>${scored} of ${total} scored by you</span></div></section>`;
 }
 async function wrPersist(returnIt) {
   if (!wtRev || !wtOpen) return null;
-  return api("/api/watching/review", { method: "POST", body: JSON.stringify({ teamId: wtOpen.teamId, member: wtOpen.member, id: wtRev.id, mgr: wtRev.mgr, summary: wtRev.mgrSummary || "", returnIt: !!returnIt }) });
+  return api("/api/watching/review", { method: "POST", body: JSON.stringify({ teamId: wtOpen.teamId, member: wtOpen.member, id: wtRev.id, mgr: wtRev.mgr, summary: wtRev.mgrSummary || "", sections: wtRev.mgrSections || {}, returnIt: !!returnIt }) });
 }
 function wrQueueSave() {
   clearTimeout(wtSaveTimer);
@@ -5633,6 +5644,7 @@ document.addEventListener("input", event => {
   const el = event.target;
   if (!wtRev) return;
   if (el.dataset?.wrComment) { const cur = wtRev.mgr[el.dataset.wrComment] || (wtRev.mgr[el.dataset.wrComment] = { score: "", comment: "" }); cur.comment = el.value; wrQueueSave(); }
+  else if (el.dataset?.wrSec) { if (!wtRev.mgrSections) wtRev.mgrSections = {}; const cur = wtRev.mgrSections[el.dataset.wrSec] || (wtRev.mgrSections[el.dataset.wrSec] = { well: "", improve: "" }); cur[el.dataset.wrField === "improve" ? "improve" : "well"] = el.value; wrQueueSave(); }
   else if (el.dataset && "wrSummary" in el.dataset) { wtRev.mgrSummary = el.value; wrQueueSave(); }
 });
 document.addEventListener("submit", async event => {

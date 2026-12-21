@@ -1987,6 +1987,16 @@ function fbStructure(b) {
   if ((b.loose || []).length) groups.push({ id: "loose", title: "Other focus areas", areas: b.loose.slice(0, 20).map(area) });
   return groups;
 }
+function rvSecClean(structure, input) {
+  const out = {};
+  for (const g of structure || []) {
+    const v = input && typeof input === "object" ? input[g.id] : null;
+    const well = String(v?.well || "").trim().slice(0, 700), improve = String(v?.improve || "").trim().slice(0, 700);
+    if ((well && inappropriate(well)) || (improve && inappropriate(improve))) throw new TypeError("One of your section comments contains wording that isn't appropriate.");
+    if (well || improve) out[g.id] = { well, improve };
+  }
+  return out;
+}
 const fbVisible = (role, share) => (role === "owner" ? share === "person" || share === "both" : share === "manager" || share === "both");
 function fbCompile(structure, items, self) {
   const round = (n) => Math.round(n * 10) / 10;
@@ -3805,7 +3815,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
         const m = rec.status === "returned" ? await storage.get(`treviewm:${tid}:${rec.id}`) : null;
         const { memberSubject, ...rest } = rec;
         const ws = rec.status === "returned" ? [...(await storage.list({ prefix: `treviewwatch:${tid}:${rec.id}:` })).values()].filter((w) => w.status === "returned" && w.member === email) : [];
-        out.push({ ...rest, teamName: team.name, manager: await this.#managerName(team), mgr: m?.mgr || {}, mgrSummary: m?.summary || "", watchers: ws.map((w) => ({ name: w.name, mgr: w.mgr || {}, summary: w.summary || "" })) });
+        out.push({ ...rest, teamName: team.name, manager: await this.#managerName(team), mgr: m?.mgr || {}, mgrSummary: m?.summary || "", mgrSections: m?.sections || {}, watchers: ws.map((w) => ({ name: w.name, mgr: w.mgr || {}, summary: w.summary || "", sections: w.sections || {} })) });
       }
     }
     return out.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
@@ -3830,7 +3840,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!found) throw new TypeError("That review isn't available.");
     const m = await this.ctx.storage.get(`treviewm:${tid}:${found.rec.id}`);
     const { memberSubject, ...rest } = found.rec;
-    return { ...rest, mgr: m?.mgr || {}, mgrSummary: m?.summary || "" };
+    return { ...rest, mgr: m?.mgr || {}, mgrSummary: m?.summary || "", mgrSections: m?.sections || {} };
   }
 
   async reviewSubmit(subject, email, tid, label, note, origin) {
@@ -3893,7 +3903,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     }
     const summary = String(input?.summary || "").trim().slice(0, 1500);
     if (summary && inappropriate(summary)) throw new TypeError("Your overall comment contains wording that isn't appropriate.");
-    await this.ctx.storage.put(`treviewm:${tid}:${found.rec.id}`, { mgr, summary, updatedAt: new Date().toISOString() });
+    const sections = rvSecClean(found.rec.structure, input?.sections);
+    await this.ctx.storage.put(`treviewm:${tid}:${found.rec.id}`, { mgr, summary, sections, updatedAt: new Date().toISOString() });
     let mail = { sent: true };
     if (returnIt) {
       if (!Object.values(mgr).some(v => v.score)) throw new TypeError("Add at least one score before returning the review.");
@@ -4207,7 +4218,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
           if (!Object.keys(scores).length) continue;
           const mgrSubj = sc.role === "manager" && !sc.watcher ? subject : sc.team.managerSubject;
           const mgrName = this.#fullName(await this.getProfile(mgrSubj), sc.team?.managerUsername || "Manager");
-          items.push({ who: mgrName, rel: "Manager review", scores, unsure: [], sections: {}, overall: String(m?.summary || "") });
+          items.push({ who: mgrName, rel: "Manager review", scores, unsure: [], sections: m?.sections || {}, overall: String(m?.summary || "") });
           mgrReview = { label: rec.label, status: rec.status };
           selfSnap = snap(rec); chosen = rec;
           break;
@@ -4221,7 +4232,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
             const scores = {};
             for (const [id, v] of Object.entries(wr.mgr || {})) if (/^[1-5]$/.test(String(v?.score || ""))) scores[id] = Number(v.score);
             if (!Object.keys(scores).length) continue;
-            items.push({ who: wr.name || wr.email, rel: "Watcher review", scores, unsure: [], sections: {}, overall: String(wr.summary || "") });
+            items.push({ who: wr.name || wr.email, rel: "Watcher review", scores, unsure: [], sections: wr.sections || {}, overall: String(wr.summary || "") });
             if (!selfSnap) selfSnap = snap(target);
           }
         }
@@ -4423,7 +4434,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!rec) return { review: null };
     const mine = await this.ctx.storage.get(`treviewwatch:${sc.team.id}:${rec.id}:${email}`);
     const { memberSubject, ...rest } = rec;
-    return { review: { ...rest, mgr: mine?.mgr || {}, mgrSummary: mine?.summary || "", mstatus: mine?.status || "draft" } };
+    return { review: { ...rest, mgr: mine?.mgr || {}, mgrSummary: mine?.summary || "", mgrSections: mine?.sections || {}, mstatus: mine?.status || "draft" } };
   }
 
   async watchReviewSave(subject, email, p, origin) {
@@ -4442,7 +4453,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (summary && inappropriate(summary)) throw new TypeError("Your overall comment contains wording that isn't appropriate.");
     const key = `treviewwatch:${tid}:${found.rec.id}:${email}`, prev = await this.ctx.storage.get(key), now = new Date().toISOString();
     const profile = await this.getProfile(subject), name = this.#fullName(profile, email);
-    const next = { email, member: sc.ownerEmail, name, mgr, summary, status: prev?.status || "draft", returnedAt: prev?.returnedAt || "", updatedAt: now };
+    const next = { email, member: sc.ownerEmail, name, mgr, summary, sections: rvSecClean(found.rec.structure, p?.sections), status: prev?.status || "draft", returnedAt: prev?.returnedAt || "", updatedAt: now };
     let mail = { sent: false, reason: "" };
     if (p?.returnIt) {
       if (!Object.values(mgr).some((v) => v.score)) throw new TypeError("Add at least one score before sharing your report.");
