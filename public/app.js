@@ -4402,13 +4402,19 @@ function feedbackView(b) {
   fbEnsure("o:" + b.id, "/api/feedback/panel?boardId=" + encodeURIComponent(b.id));
   return fbPanelView();
 }
-function fbPanelView() {
+function fbPanelView(opt) {
   const d = fbPanelData;
   if (!d) return `<div class="empty">Loading feedback…</div>`;
   if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
   if (d.mentor) return mentorIntro(d) + fbReport(d);
   if (d.watcher) return `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d);
+  if (opt?.split) return fbIntro(d) + watchersNote(d) + watchersSection(d) + mentorsSection(d) + fbRequestForm(d) + fbRequestList(d) + fbHighlightsSection(d);
   return fbIntro(d) + watchersNote(d) + watchersSection(d) + mentorsSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
+}
+function fbHighlightsSection(d) {
+  const first = String(d.ownerName || "them").split(" ")[0];
+  if (!d.report.responders) return '<section class="detail fb-report"><h3>Highlights from reviewers</h3><p class="hint">Once someone replies, Hive pulls out the strengths, development themes and the highest and lowest rated areas here.</p></section>';
+  return '<section class="detail fb-report"><div class="section-head"><div><h2>Highlights from reviewers</h2><p>A quick read of what the ' + plural(d.report.responders, "reply", "replies") + ' say about ' + esc(first) + '.</p></div><div class="actions"><button type="button" class="btn primary" data-tp-tab="report">Open the combined report</button><button type="button" class="btn" data-tp-tab="review">Go to My Review</button></div></div>' + fbWho(d, "fbw-") + fbSummaryBlock(d) + fbHighlights(d) + "</section>";
 }
 function fbIntro(d) {
   const owner = d.role === "owner";
@@ -4600,7 +4606,7 @@ function fbReport(d) {
     return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div>${fbCompare ? fbMatrix(g, d) : simple}${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
-  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button>${fbIsMgr(d) ? "" : `<button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copysum>Copy summary</button>`}<button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbWho(d, "fbw-")}${fbMgrNote(d)}${fbIsMgr(d) ? "" : fbSummaryBlock(d)}${fbHighlights(d)}${groups}${fbDiffPanel(d)}${overall}</section>`;
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button>${fbIsMgr(d) ? "" : `<button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copysum>Copy summary</button>`}<button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbWho(d, "fbw-")}${fbIsMgr(d) ? "" : fbSummaryBlock(d) + fbHighlights(d)}${groups}${fbDiffPanel(d)}${overall}</section>`;
 }
 var fbCompare = true;
 document.addEventListener("click", event => { if (event.target.closest?.("[data-fb-compare]")) { fbCompare = !fbCompare; render(); } });
@@ -5759,7 +5765,7 @@ document.addEventListener("submit", async event => {
 
 // ---- My Team: one People list, and a page for each person (Overview, Review, Feedback, Cloudflare review) ----
 var teamPerson = "", teamPTab = "overview";
-const TP_TABS = [["overview", "Overview"], ["review", "Review"], ["feedback", "Feedback"], ["cf", "Cloudflare review"]];
+const TP_TABS = [["overview", "Overview"], ["review", "My Review"], ["feedback", "Feedback"], ["report", "Combined report"], ["cf", "Cloudflare review"]];
 function tpReviews(m) {
   const recs = teamReviews.filter(r => r.memberEmail === m.email);
   return { recs, pending: recs.find(r => r.status === "submitted"), last: [...recs].reverse().find(r => r.status === "returned") };
@@ -5843,11 +5849,11 @@ function teamPersonPage(t) {
   const tabs = `<nav class="tabs" aria-label="${esc(name)}">${tabsList.map(([k, l]) => `<button type="button" class="tab ${teamPTab === k ? "active" : ""}" data-tp-tab="${k}">${l}</button>`).join("")}</nav>`;
   let body;
   if (teamPTab === "review" && m.accepted) body = tpReviewTab(t, m);
-  else if ((teamPTab === "feedback" || teamPTab === "cf") && m.accepted) {
+  else if ((teamPTab === "feedback" || teamPTab === "report" || teamPTab === "cf") && m.accepted) {
     fbMember = m.email;
     fbEnsure(`m:${t.team.id}:${m.email}`, `/api/feedback/panel?teamId=${encodeURIComponent(t.team.id)}&member=${encodeURIComponent(m.email)}`);
     const d = fbPanelData;
-    body = !d ? `<div class="empty">Loading…</div>` : d.error ? `<div class="empty">${esc(d.error)}</div>` : teamPTab === "cf" ? cfmSection(d) : fbPanelView();
+    body = !d ? `<div class="empty">Loading…</div>` : d.error ? `<div class="empty">${esc(d.error)}</div>` : teamPTab === "cf" ? cfmSection(d) : teamPTab === "report" ? fbReport(d) : fbPanelView({ split: true });
   } else body = tpOverview(t, m, tpl);
   return `<section class="tp-page"><button class="back" type="button" data-tp-back>← Everyone</button><div class="section-head"><div><div class="eyebrow">${esc(tpl ? tpl.role : "Team member")}</div><h2>${esc(name)}</h2><p class="hint">${esc(m.email)}</p></div><div>${tpStatusPill(m)}</div></div>${tpSummary(t, m, tpl)}${tabs}${body}</section>`;
 }
@@ -5951,7 +5957,7 @@ document.addEventListener("click", async event => {
   }
 });
 var fbIsMgr = d => d.role === "manager" && !!d.team && !d.watcher;
-function fbMgrNote(d) { return fbIsMgr(d) ? '<div class="detail rv-coll"><div><b>Next step</b><p class="hint">When you have read the feedback, go to the Review tab to score the review, adjust it, and draft the final report for them.</p></div><button type="button" class="btn small primary" data-tp-tab="review">Go to Review</button></div>' : ""; }
+function fbMgrNote(d) { return fbIsMgr(d) ? '<div class="detail rv-coll"><div><b>Next step</b><p class="hint">When you have read the feedback, go to My Review to score the review, adjust it, and draft the final report for them.</p></div><button type="button" class="btn small primary" data-tp-tab="review">Go to Review</button></div>' : ""; }
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 if (new URLSearchParams(location.search).has("renewed")) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Hive</div><h1>You are signed in again</h1><p>You can close this tab and go back to the Hive tab you were using. It carries on by itself.</p><p><a class="btn primary" href="/hive">Open Hive here instead</a></p></section>`;
