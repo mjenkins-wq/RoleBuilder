@@ -798,7 +798,7 @@ export default {
       if (url.pathname.startsWith("/api/feedback")) {
         if (request.method === "GET") {
           if (url.pathname === "/api/feedback/team" && request.method === "GET") return json(await store.fbTeamOverview(subject, { teamId: url.searchParams.get("teamId") }));
-          if (url.pathname === "/api/feedback/panel") return json(await store.fbPanel(subject, { boardId: url.searchParams.get("boardId"), teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: url.searchParams.get("watch") }));
+          if (url.pathname === "/api/feedback/panel") return json(await store.fbPanel(subject, { boardId: url.searchParams.get("boardId"), teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: url.searchParams.get("watch"), mentor: url.searchParams.get("mentor"), owner: url.searchParams.get("owner") }));
           if (url.pathname === "/api/feedback/give") return json(await store.fbGive(subject, url.searchParams.get("id")));
           if (url.pathname === "/api/feedback/todo") return json({ todo: await store.fbTodo(subject, email) });
           if (url.pathname === "/api/feedback/cf/manager") { if (!(await store.features(email, admin)).cfReport) return json({ error: "The Cloudflare review isn't enabled for your account." }, 403); return json(await store.cfmOfManager(subject, { teamId: url.searchParams.get("teamId"), member: url.searchParams.get("member"), watch: true })); }
@@ -815,6 +815,8 @@ export default {
           if (url.pathname === "/api/feedback/remind") return json(await store.fbRemind(subject, String(p?.id || ""), url.origin));
           if (url.pathname === "/api/feedback/watcher/add") return json(await store.watcherAdd(subject, email, { teamId: p?.teamId, member: p?.member, email: p?.email, name: p?.name, invite: !!p?.invite }, url.origin));
           if (url.pathname === "/api/feedback/watcher/remove") return json(await store.watcherRemove(subject, { teamId: p?.teamId, member: p?.member, email: p?.email }));
+          if (url.pathname === "/api/feedback/mentor/add") return json(await store.mentorAdd(subject, email, { boardId: p?.boardId, email: p?.email, name: p?.name, invite: !!p?.invite }, url.origin));
+          if (url.pathname === "/api/feedback/mentor/remove") return json(await store.mentorRemove(subject, { boardId: p?.boardId, email: p?.email }));
           if (url.pathname === "/api/feedback/cf/generate" || url.pathname === "/api/feedback/cf/save") {
             if (!(await store.features(email, admin)).cfReport) return json({ error: "The Cloudflare review isn't enabled for your account." }, 403);
             const sp = { teamId: p?.teamId, member: p?.member, watch: p?.watch };
@@ -822,7 +824,7 @@ export default {
             if (!env.AI) return json({ error: "AI isn't available." }, 503);
             return json({ record: await store.cfmGenerate(subject, email, { ...sp, track: p?.track, level: p?.level, feedback: p?.feedback }) });
           }
-          if (url.pathname === "/api/feedback/summarise") { if (!env.AI) return json({ error: "AI isn't available." }, 503); return json(await store.fbSummarise(subject, { boardId: p?.boardId, teamId: p?.teamId, member: p?.member, watch: p?.watch }, p?.feedback)); }
+          if (url.pathname === "/api/feedback/summarise") { if (!env.AI) return json({ error: "AI isn't available." }, 503); return json(await store.fbSummarise(subject, { boardId: p?.boardId, teamId: p?.teamId, member: p?.member, watch: p?.watch, mentor: p?.mentor, owner: p?.owner }, p?.feedback)); }
         }
         return json({ error: "Not found." }, 404);
       }
@@ -1474,7 +1476,7 @@ const CFM_SYSTEM = "You are an experienced HR business partner at Cloudflare, he
   CF_SYSTEM.slice(CF_SYSTEM.indexOf("The four questions are:")).replace(/employee's/g, "individual's").replace(/the employee/g, "the individual").replace(/Do not mention Hive or the scoring process in q4; that is added separately\./, "Do not mention Hive in q4; that is added separately.") +
   "\n\nOverride for gaps: instead of prompts for the employee, give up to 6 short prompts for the manager: where the self-assessment, the colleagues and the manager's own view disagree, and what evidence or examples the manager should add before submitting.";
 
-const INVITE_WHY = { feedback: "has asked for your feedback on a colleague, using Hive.", watch: "has asked you to watch a colleague's feedback and review on Hive.", strategy: "has shared a strategy with you on Hive.", recruit: "has added you to a hiring team on Hive." };
+const INVITE_WHY = { feedback: "has asked for your feedback on a colleague, using Hive.", watch: "has asked you to watch a colleague's feedback and review on Hive.", strategy: "has shared a strategy with you on Hive.", mentor: "has asked you to be a mentor on Hive.", recruit: "has added you to a hiring team on Hive." };
 function cfHiveSummary() {
   return "I prepared this self-assessment using Hive, a tool that let me dive deep into my role and look closely at my strengths and development areas, backed by evidence for each.";
 }
@@ -4128,6 +4130,15 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
 
   async #fbScope(subject, p) {
     const storage = this.ctx.storage;
+    if (p?.mentor && p?.owner) {
+      const owner = String(p.owner).slice(0, 120), boardId = fbId(p.boardId), viewer = await this.#emailOf(subject);
+      if (!viewer || !(await storage.get(`mentor:${owner}:${boardId}:${viewer}`))) throw new TypeError("You aren't a mentor on this role map.");
+      const orec = await storage.get(`user:${owner}`);
+      const board = (orec?.state?.boards || []).find((x) => x.id === boardId);
+      if (!board || board.assignedTeam) throw new TypeError("That role map isn't available.");
+      const profile = await this.getProfile(owner);
+      return { role: "manager", mentor: true, board, team: null, member: { subject: owner, status: "joined", email: orec.email }, ownerName: this.#fullName(profile, orec.email), reqs: await this.#fbReqs(`fbown:${owner}:${boardId}:`), key: `mt:${owner}:${boardId}`, ownerSubject: owner, ownerEmail: orec.email };
+    }
     if (p?.teamId && p?.watch) {
       const tid = fbId(p.teamId), memberEmail = emailLower(p.member), viewer = await this.#emailOf(subject);
       if (!viewer || !(await storage.get(`twatch:${tid}:${memberEmail}:${viewer}`))) throw new TypeError("You aren't watching this person.");
@@ -4225,10 +4236,11 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     }
     if (selfSnap && Object.keys(selfSnap).length) self = { ...(self || {}), ...selfSnap };
     const report = fbCompile(structure, items, self);
+    const mentors = sc.role === "owner" && !sc.team && sc.board ? await this.#mentorsOf(sc.ownerSubject, sc.board.id, true) : [];
     const watchers = sc.team ? await this.#watchersOf(sc.team.id, emailLower(sc.ownerEmail), sc.role === "manager" && !sc.watcher) : [];
     const sum = await this.ctx.storage.get(`fbsum:${subject}:${sc.key}`);
     return {
-      role: sc.role, watcher: !!sc.watcher, watchers, selfShared: sc.role === "manager" ? (sc.member?.share !== false || !!selfSnap) : true, managerReview: mgrReview, key: sc.key, boardRole: sc.board?.role || "", ownerName: sc.ownerName,
+      role: sc.role, watcher: !!sc.watcher, watchers, mentor: !!sc.mentor, mentors, selfShared: sc.role === "manager" ? (sc.member?.share !== false || !!selfSnap) : true, managerReview: mgrReview, key: sc.key, boardRole: sc.board?.role || "", ownerName: sc.ownerName,
       team: sc.team ? { id: sc.team.id, name: sc.team.name, managerName: sc.team.managerName || sc.team.managerUsername || "your manager" } : null,
       ready: !!sc.board && (sc.role !== "manager" || (sc.member.subject && sc.member.status === "joined")),
       mailReady: !!(this.env.EMAIL && String(this.env.EMAIL_FROM || "").includes("@")),
@@ -4239,7 +4251,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
   // ---- A manager's Cloudflare review response, built from the combined feedback ----
   async cfmGet(subject, p) {
     const sc = await this.#fbScope(subject, p);
-    if (sc.role !== "manager") throw new TypeError("This is for managers.");
+    if (sc.role !== "manager" || sc.mentor) throw new TypeError("This is for managers.");
     return (await this.ctx.storage.get(`cfmgr:${subject}:${sc.key}`)) || null;
   }
 
@@ -4254,7 +4266,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
 
   async cfmSave(subject, p) {
     const sc = await this.#fbScope(subject, p);
-    if (sc.role !== "manager") throw new TypeError("This is for managers.");
+    if (sc.role !== "manager" || sc.mentor) throw new TypeError("This is for managers.");
     const key = `cfmgr:${subject}:${sc.key}`;
     const prev = await this.ctx.storage.get(key);
     if (!prev) throw new TypeError("Draft a response first.");
@@ -4265,7 +4277,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
 
   async cfmGenerate(subject, email, p) {
     const sc = await this.#fbScope(subject, p);
-    if (sc.role !== "manager") throw new TypeError("This is for managers.");
+    if (sc.role !== "manager" || sc.mentor) throw new TypeError("This is for managers.");
     if (!sc.board) throw new TypeError("They need to start their team board first.");
     const panel = await this.fbPanel(subject, p);
     if (panel.report.responders < 1) throw new TypeError("Wait for at least one reply, or score their team review, first.");
@@ -4398,7 +4410,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       }
       out.push({ teamId: tid, teamName: team.name, member: memberEmail, name: this.#fullName(m.subject ? await this.getProfile(m.subject) : null, m.name || memberEmail), role, managerName: this.#fullName(await this.getProfile(team.managerSubject), team.managerUsername || "the manager") });
     }
-    return { people: out.slice(0, 50) };
+    return { people: out.slice(0, 50), mentoring: await this.mentoring(subject, email) };
   }
 
   async watchReviewGet(subject, email, p) {
@@ -4488,11 +4500,70 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     return { people };
   }
 
+  // ---- Mentors: read-only access to a person's feedback on one of their own role maps ----
+  async #mentorsOf(ownerSubject, boardId, showEmail) {
+    const out = [];
+    for (const r of (await this.ctx.storage.list({ prefix: `mentor:${ownerSubject}:${boardId}:` })).values()) {
+      const prof = await this.#profileByEmail(r.email);
+      out.push({ name: this.#fullName(prof, r.name || String(r.email).split("@")[0]), joined: !!prof, ...(showEmail ? { email: r.email } : {}) });
+    }
+    return out;
+  }
+
+  async mentorAdd(subject, email, p, origin) {
+    const storage = this.ctx.storage, boardId = fbId(p?.boardId), rec = await storage.get(`user:${subject}`);
+    const board = (rec?.state?.boards || []).find((x) => x.id === boardId);
+    if (!board) throw new TypeError("That role map isn't available.");
+    if (board.assignedTeam) throw new TypeError("Mentors are for your own role maps. For a team role map, your manager can add watchers.");
+    const to = emailLower(p?.email), name = cleanLine(p?.name, 60);
+    if (!EMAIL_RE.test(to)) throw new TypeError("Enter a valid email address.");
+    if (to === email) throw new TypeError("You can't be your own mentor.");
+    if (name && inappropriate(name)) throw new TypeError("Please keep the name appropriate.");
+    const existing = [...(await storage.list({ prefix: `mentor:${subject}:${boardId}:` })).values()];
+    if (existing.some((r) => r.email === to)) throw new TypeError("They are already a mentor on this role map.");
+    if (existing.length >= 3) throw new TypeError("You can add up to 3 mentors to a role map.");
+    const profile = await this.getProfile(subject), ownerName = this.#fullName(profile, email);
+    await storage.put(`mentor:${subject}:${boardId}:${to}`, { email: to, name, addedAt: new Date().toISOString() });
+    await storage.put(`mentorix:${to}:${subject}:${boardId}`, 1);
+    const joined = await this.#joinedEmails();
+    let mail = { sent: false, reason: "You've reached the hourly email limit." };
+    if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
+      const body = `${ownerName} has asked you to be a mentor on their role map for ${board.role} in Hive. You can see their self-assessment scores and any feedback its givers chose to share with mentors. You can't change anything, and you can give your own feedback if they send you a request.`;
+      const extra = joined.has(to) ? "" : "You will need a free Hive profile first. It takes about a minute.";
+      const content = reviewMail({ greeting: this.#greet(await this.#profileByEmail(to)), paragraphs: [escHtml(body), ...(extra ? [escHtml(extra)] : [])], plain: [body, ...(extra ? [extra] : [])], cta: joined.has(to) ? "Open Hive" : "Create your Hive profile", url: `${origin}${joined.has(to) ? "/watching" : "/hive"}` });
+      mail = await this.#sendReviewMail(to, { email, name: ownerName }, `${ownerName} has asked you to be a mentor on Hive`, content);
+    }
+    let invited = 0;
+    if (p?.invite && !joined.has(to)) invited = (await this.#alsoInvite(subject, email, [to], origin, "mentor")).length;
+    return { emailed: mail.sent, emailNote: mail.sent ? "" : mail.reason, invited, mentors: await this.#mentorsOf(subject, boardId, true) };
+  }
+
+  async mentorRemove(subject, p) {
+    const boardId = fbId(p?.boardId), to = emailLower(p?.email);
+    const rec = await this.ctx.storage.get(`user:${subject}`);
+    if (!(rec?.state?.boards || []).some((x) => x.id === boardId)) throw new TypeError("That role map isn't available.");
+    await this.ctx.storage.delete([`mentor:${subject}:${boardId}:${to}`, `mentorix:${to}:${subject}:${boardId}`]);
+    return { mentors: await this.#mentorsOf(subject, boardId, true) };
+  }
+
+  async mentoring(subject, email) {
+    const storage = this.ctx.storage, out = [];
+    for (const [key] of await storage.list({ prefix: `mentorix:${email}:` })) {
+      const parts = key.split(":"), owner = parts[2], boardId = parts.slice(3).join(":");
+      if (!(await storage.get(`mentor:${owner}:${boardId}:${email}`))) continue;
+      const rec = await storage.get(`user:${owner}`);
+      const board = (rec?.state?.boards || []).find((x) => x.id === boardId);
+      if (!board || board.assignedTeam) continue;
+      out.push({ owner, boardId, name: this.#fullName(await this.getProfile(owner), rec.email), role: board.role });
+    }
+    return out.slice(0, 50);
+  }
+
   async fbRequest(subject, email, p, origin) {
     const storage = this.ctx.storage, profile = await this.getProfile(subject);
     if (!profile) throw new TypeError("Please complete your profile first.");
     const sc = await this.#fbScope(subject, p);
-    if (sc.watcher) throw new TypeError("Watchers can see feedback but not request it.");
+    if (sc.watcher || sc.mentor) throw new TypeError("You can see this feedback but not request it.");
     if (!sc.board) throw new TypeError("They need to start their team board before you can ask for feedback.");
     if (sc.role === "manager" && (!sc.member.subject || sc.member.status !== "joined")) throw new TypeError("They need to join Hive first.");
     const note = fbTxt(p?.note, 600);
@@ -4601,7 +4672,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const overall = fbTxt(input?.overall, 1500);
     if (inappropriate([overall, ...Object.values(sections).flatMap((s) => [s.well, s.improve])].join(" \n "))) throw new TypeError("Some of the wording isn't appropriate. Please rephrase it.");
     const fallback = r.requestedBy === "manager" ? "manager" : "person";
-    const share = r.teamId ? (FB_SHARES.includes(input?.share) ? input.share : fallback) : "person";
+    const share = r.teamId ? (FB_SHARES.includes(input?.share) ? input.share : fallback) : (input?.share === "both" ? "both" : "person");
     const first = !r.response;
     r.status = "submitted";
     r.response = { subject, email, name: this.#fullName(profile, email), username: profile.username, scores, unsure, sections, overall, share, submittedAt: new Date().toISOString() };
@@ -4673,7 +4744,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!(await this.consumeAllowance(`fbsum:${subject}`, 20))) throw new TypeError("You've reached the hourly limit for summaries. Please try again later.");
     const clip = (s) => String(s || "").slice(0, 500);
     const data = {
-      role: panel.boardRole, responders: panel.report.responders, reader: panel.role === "owner" ? "the person themself" : "their manager",
+      role: panel.boardRole, responders: panel.report.responders, reader: panel.mentor ? "their mentor" : panel.role === "owner" ? "the person themself" : "their manager",
       sections: panel.report.groups.map((g) => ({ section: g.title, average: g.avg, competencies: g.areas.map((a) => ({ name: a.title, others: a.avg, you: a.self, raters: a.n, spread: a.scores.length > 1 ? Math.max(...a.scores.map((x) => x.score)) - Math.min(...a.scores.map((x) => x.score)) : 0, notSure: (a.unsure || []).length })), doesWell: g.well.map((x) => `${x.rel}: ${clip(x.text)}`), couldImprove: g.improve.map((x) => `${x.rel}: ${clip(x.text)}`) })),
       overall: panel.report.overall.map((x) => `${x.rel}: ${clip(x.text)}`),
       ...(fb && panel.summary ? { previousSummary: { headline: panel.summary.headline, strengths: panel.summary.strengths, development: panel.summary.development } } : {})
@@ -4703,7 +4774,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       else if (r.status === "pending") waiting++;
     }
     return {
-      watching: (await this.watching(subject, email)).people.slice(0, 5),
+      watching: await (async () => { const w = await this.watching(subject, email); return [...w.people, ...w.mentoring.map((x) => ({ ...x, teamName: "Mentoring", role: x.role + " · mentoring" }))].slice(0, 5); })(),
       pathways: { count: pws.length, recent: pws.slice(0, 3).map((b) => ({ id: b.id, title: b.title, updatedAt: b.updatedAt })) },
       flight: { count: boards.length, recent: boards.slice(0, 3).map((b) => ({ id: b.id, title: b.title, category: b.category, updatedAt: b.updatedAt })) },
       strategy: strategy ? { unit: strategy.unit || "", updatedAt: strategy.updatedAt || "" } : null,

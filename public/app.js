@@ -282,7 +282,7 @@ function currentPath() {
   else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab;
   else if (view === "flight") path += fpPath();
   else if (view === "pathways") path += pwPath();
-  else if (view === "watching" && wtOpen) path += "/" + encodeURIComponent(wtOpen.teamId) + "/" + encodeURIComponent(wtOpen.member);
+  else if (view === "watching" && wtOpen) path += wtOpen.mentor ? "/mentor/" + encodeURIComponent(wtOpen.owner) + "/" + encodeURIComponent(wtOpen.boardId) : "/" + encodeURIComponent(wtOpen.teamId) + "/" + encodeURIComponent(wtOpen.member);
   else if (view === "strategy" && stOpenShared) path += "/shared/" + encodeURIComponent(stOpenShared.strategy.id);
   else if (view === "strategy" && stRec) path += "/" + stStep;
   else if (view === "groups" && groupOpen) path += "/" + encodeURIComponent(groupOpen.id) + (postOpen ? "/" + encodeURIComponent(postOpen.id) : "");
@@ -309,7 +309,7 @@ async function applyLocation() {
   view = VIEWS.includes(wanted) && (wanted !== "admin" || viewer?.isAdmin) ? wanted : "hive";
   { const iv = new URLSearchParams(location.search).get("invite"); if (iv) { inviteRef = iv; try { inviteInfo = await api("/api/invite/" + encodeURIComponent(iv)); } catch { inviteInfo = null; } } }
   if (view === "invite") { invData = null; invResults = null; }
-  if (view === "watching") { wtOpen = null; fbPanelKey = ""; await loadWatching(); if (parts[1] && parts[2]) await wtOpenPerson(parts[1], parts[2]); }
+  if (view === "watching") { wtOpen = null; fbPanelKey = ""; await loadWatching(); if (parts[1] === "mentor" && parts[2] && parts[3]) await wtOpenMentor(parts[2], parts[3]); else if (parts[1] && parts[2]) await wtOpenPerson(parts[1], parts[2]); }
   if (view === "give") await loadGive(parts[1]);
   if (view === "evaluation") { evKey = ""; evData = null; evArm = false; const sp = new URLSearchParams(location.search); if (sp.get("evError")) showToast(sp.get("evError")); else if (sp.get("connected")) showToast("Google connected. Choose how far back to look, then run your evaluation."); }
   if (view === "feedback" || view === "hive") { fbPanelKey = ""; hiveData = null; fbMember = ""; }
@@ -4357,7 +4357,7 @@ function hiveView() {
     cards.push(hiveCard("🧭", "Strategy", features.strategy ? (d.strategy ? "In progress · updated " + esc(timeAgo(d.strategy.updatedAt)) : "Not started") : "🔒 Not enabled", `<p class="hint">${features.strategy ? (d.strategy ? esc(d.strategy.unit || "Your team strategy") : "Build a one-page team strategy with Playing to Win.") : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.strategy ? "primary" : ""}" data-section="strategy">${d.strategy ? "Continue strategy" : "Open Strategy"}</button>`));
     cards.push(hiveCard("🎯", "Recruit", features.recruit ? plural(d.recruit, "interview plan") : "🔒 Not enabled", `<p class="hint">${features.recruit ? "Design the whole interview process from a role map." : "Ask your Hive administrator to switch this on for you."}</p>`, `<button type="button" class="btn ${features.recruit ? "primary" : ""}" data-section="recruit">Open Recruit</button>`));
   }
-  if (d.watching?.length) cards.push(hiveCard("👁", "People you watch", plural(d.watching.length, "person", "people"), d.watching.map(x => `<button type="button" class="hive-row" data-section="watching"><b>${esc(x.name)}</b><small>${esc(x.role || x.teamName)}</small></button>`).join(""), `<button type="button" class="btn primary" data-section="watching">Open</button>`));
+  if (d.watching?.length) cards.push(hiveCard("👁", "People you watch or mentor", plural(d.watching.length, "person", "people"), d.watching.map(x => `<button type="button" class="hive-row" data-section="watching"><b>${esc(x.name)}</b><small>${esc(x.role || x.teamName)}</small></button>`).join(""), `<button type="button" class="btn primary" data-section="watching">Open</button>`));
   return `${offerBanner()}${todo}<div class="hive-grid">${cards.join("")}</div><section class="detail hive-invite"><div><h2>Invite people to Hive</h2><p class="hint">Know someone who would benefit? Send them an invitation to create their own profile.</p></div><button type="button" class="btn primary" data-section="invite">Invite people</button></section>`;
 }
 
@@ -4373,7 +4373,7 @@ async function fbRefresh() {
 }
 function fbScopeBody() {
   const k = fbPanelKey.split(":");
-  return k[0] === "m" ? { teamId: k[1], member: k.slice(2).join(":") } : k[0] === "w" ? { teamId: k[1], member: k.slice(2).join(":"), watch: true } : { boardId: k[1] };
+  return k[0] === "mt" ? { boardId: k.slice(2).join(":"), owner: k[1], mentor: true } : k[0] === "m" ? { teamId: k[1], member: k.slice(2).join(":") } : k[0] === "w" ? { teamId: k[1], member: k.slice(2).join(":"), watch: true } : { boardId: k[1] };
 }
 const fbChip = (n, cls = "") => n ? `<span class="fb-pt fb-s${Math.min(5, Math.max(1, Math.round(n)))} on ${cls}" title="${esc(FB_SCALE[Math.round(n) - 1] || "")}">${Number.isInteger(n) ? n : n.toFixed(1)}</span>` : `<span class="fb-pt none">·</span>`;
 
@@ -4386,8 +4386,9 @@ function fbPanelView() {
   const d = fbPanelData;
   if (!d) return `<div class="empty">Loading feedback…</div>`;
   if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
+  if (d.mentor) return mentorIntro(d) + fbReport(d);
   if (d.watcher) return `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d);
-  return fbIntro(d) + watchersNote(d) + watchersSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
+  return fbIntro(d) + watchersNote(d) + watchersSection(d) + mentorsSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
 }
 function fbIntro(d) {
   const owner = d.role === "owner";
@@ -4637,7 +4638,7 @@ function giveView() {
     return `<section class="detail fb-group"><div class="fb-ghead"><h3>${esc(g.title)}</h3><button type="button" class="btn small fb-hunsure ${g.areas.every(x => d.unsure[x.id]) ? "on" : ""}" data-g-hunsure="${esc(g.id)}">${g.areas.every(x => d.unsure[x.id]) ? "✓ " : ""}Not sure how to review this area</button></div>${g.context ? `<p class="fb-guide"><b>${esc(rfirst)} asks you to consider:</b> ${esc(g.context)}</p>` : ""}${g.areas.map(a => `<div class="fb-row ${d.unsure[a.id] ? "unsure" : ""}" data-g-row="${esc(a.id)}"><span class="fb-area">${esc(a.title)}${a.context ? `<small class="fb-aguide">${esc(a.context)}</small>` : ""}</span><span class="fb-scale" role="group" aria-label="Score for ${esc(a.title)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="fb-pt fb-s${n} ${d.scores[a.id] === n ? "on" : ""}" data-g-score="${esc(a.id)}:${n}" aria-pressed="${d.scores[a.id] === n}" title="${FB_SCALE[n - 1]}">${n}</button>`).join("")}<button type="button" class="fb-unsure ${d.unsure[a.id] ? "on" : ""}" data-g-unsure="${esc(a.id)}" aria-pressed="${!!d.unsure[a.id]}" title="Choose this if you are not sure how to review them here">Not sure</button></span></div>`).join("")}<label class="label" for="gw-${esc(g.id)}">What does ${esc(first)} do well in this area?</label><textarea class="text" id="gw-${esc(g.id)}" data-g-well="${esc(g.id)}" rows="4" maxlength="800">${esc(s.well || "")}</textarea><label class="label" for="gi-${esc(g.id)}">What could ${esc(first)} improve?</label><textarea class="text" id="gi-${esc(g.id)}" data-g-improve="${esc(g.id)}" rows="4" maxlength="800">${esc(s.improve || "")}</textarea></section>`;
   }).join("");
   const mgr = r.team?.managerName || "the manager";
-  const shareBox = r.team ? `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["both", `${esc(first)} and ${esc(mgr)}`], ["manager", `Only ${esc(mgr)}`], ["person", `Only ${esc(first)}`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${d.share === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">${r.requestedBy === "manager" ? esc(mgr) + " asked for this feedback." : esc(first) + " asked for this feedback."} Your name and relationship are shown with it either way. Anyone watching the review for the manager sees what the manager sees.</p></section>` : `<p class="hint">Only ${esc(first)} will read this. Your name and relationship are shown with it.</p>`;
+  const shareBox = r.team ? `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["both", `${esc(first)} and ${esc(mgr)}`], ["manager", `Only ${esc(mgr)}`], ["person", `Only ${esc(first)}`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${d.share === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">${r.requestedBy === "manager" ? esc(mgr) + " asked for this feedback." : esc(first) + " asked for this feedback."} Your name and relationship are shown with it either way. Anyone watching the review for the manager sees what the manager sees.</p></section>` : `<section class="detail fb-share"><h3>Who can read your feedback?</h3>${[["person", `Only ${esc(first)}`], ["both", `${esc(first)} and any mentors they have chosen`]].map(([v, l]) => `<label class="check"><input type="radio" name="gshare" value="${v}" ${(d.share || "person") === v ? "checked" : ""}> ${l}</label>`).join("")}<p class="hint">Your name and relationship are shown with it either way.</p></section>`;
   return `<header class="top"><div><div class="eyebrow">Feedback for ${esc(r.ownerName)}</div><h1 class="title">${esc(r.role)}</h1><p class="sub">${esc(r.requesterName)} ${r.requestedBy === "manager" ? "is gathering feedback on " + esc(first) : "has asked how you see them in this role"}. Score each competency, add a few comments, then finish with an overall summary.</p></div></header>${r.note ? `<section class="detail"><p>“${esc(r.note)}”<br><small>${esc(r.requesterName)}</small></p></section>` : ""}${r.headerCount && r.structure.length < r.headerCount ? `<section class="detail"><p>${esc(r.requesterName)} has asked about ${r.structure.length} of ${r.headerCount} areas: <b>${r.structure.map(g => esc(g.title)).join("</b>, <b>")}</b>.</p></section>` : ""}<section class="detail fb-legend"><b>Score from 1 to 5:</b> ${FB_SCALE.map((l, i) => `<span><span class="fb-pt fb-s${i + 1} on">${i + 1}</span> ${l}</span>`).join("")}<p class="hint">Not sure how to judge an area, or haven't seen it? Choose “Not sure” so ${esc(first)} knows it wasn't just skipped. You can also leave it blank. You are giving feedback as their ${esc(r.relationship)}. Your answers are kept only when you press send.</p></section>${sections}<section class="detail fb-group"><h3>Overall summary</h3><label class="label" for="gOverall">Anything else you'd like ${esc(first)} to hear? A summary of how you see them in this role.</label><textarea class="text" id="gOverall" data-g-overall rows="7" maxlength="1500">${esc(d.overall)}</textarea></section>${shareBox}<div class="actions fb-send"><button type="button" class="btn primary big" data-g-submit>${giveData.response ? "Update my feedback" : "Send feedback"}</button><span class="hint" id="gMsg"></span></div>`;
 }
 
@@ -5450,8 +5451,8 @@ var personShareInvite = true;
 document.addEventListener("change", event => { if (event.target?.id === "psInvite") personShareInvite = event.target.checked; });
 // ---- Watching: read-only access to a colleague's feedback and review, plus your own report ----
 var wtList = null, wtOpen = null, wtTab = "feedback", wtRev = null, wtRevKey = "", wtLoading = false, wtRevLoading = false, wtSaveTimer = null;
-function wtHeader() { return `<header class="top"><div><div class="eyebrow">Watching</div><h1 class="title">People you watch</h1><p class="sub">You can see their feedback and review, and add your own report on them. You can't change anything else.</p></div></header>`; }
-async function loadWatching() { try { wtList = (await api("/api/watching")).people; } catch (error) { wtList = []; showToast(error.message); } }
+function wtHeader() { return `<header class="top"><div><div class="eyebrow">Watching</div><h1 class="title">People you watch or mentor</h1><p class="sub">You can see their feedback, and as a watcher add your own report on their review. You can't change anything else.</p></div></header>`; }
+async function loadWatching() { try { const r = await api("/api/watching"); wtList = r.people; wtMentoring = r.mentoring || []; } catch (error) { wtList = []; showToast(error.message); } }
 async function wtOpenPerson(tid, member) {
   const p = (wtList || []).find(x => x.teamId === tid && x.member === member);
   if (!p) { wtOpen = null; return; }
@@ -5459,11 +5460,14 @@ async function wtOpenPerson(tid, member) {
 }
 function wtPeople() {
   if (!wtList) { if (!wtLoading) { wtLoading = true; loadWatching().finally(() => { wtLoading = false; if (view === "watching") render(); }); } return `<div class="empty">Loading…</div>`; }
-  if (!wtList.length) return `<div class="empty">You aren't watching anyone yet. A manager can add you from a person's feedback page in My Team.</div>`;
-  return `<div class="group-grid">${wtList.map(p => `<article class="group-card"><h3>${esc(p.name)}</h3><p class="hint">${esc(p.role || "Team assessment")} · team ${esc(p.teamName)}<br>Manager: ${esc(p.managerName)}</p><div class="actions"><button type="button" class="btn primary" data-wt-open="${esc(p.teamId)}|${esc(p.member)}">Open</button></div></article>`).join("")}</div>`;
+  if (!wtList.length && !wtMentoring.length) return `<div class="empty">You aren't watching or mentoring anyone yet. A manager can add you as a watcher from a person's feedback page in My Team, and anyone can add you as a mentor on their own role map.</div>`;
+  const watch = wtList.length ? `<h3 class="wt-h">Watching</h3><div class="group-grid">${wtList.map(p => `<article class="group-card"><h3>${esc(p.name)}</h3><p class="hint">${esc(p.role || "Team assessment")} · team ${esc(p.teamName)}<br>Manager: ${esc(p.managerName)}</p><div class="actions"><button type="button" class="btn primary" data-wt-open="${esc(p.teamId)}|${esc(p.member)}">Open</button></div></article>`).join("")}</div>` : "";
+  const ment = wtMentoring.length ? `<h3 class="wt-h">Mentoring</h3><div class="group-grid">${wtMentoring.map(p => `<article class="group-card"><h3>${esc(p.name)}</h3><p class="hint">${esc(p.role)}<br>Their own role map</p><div class="actions"><button type="button" class="btn primary" data-wt-mentor="${esc(p.owner)}|${esc(p.boardId)}">Open</button></div></article>`).join("")}</div>` : "";
+  return watch + ment;
 }
 function watchingView() {
   if (!wtOpen) return wtPeople();
+  if (wtOpen.mentor) return mentorView();
   fbEnsure(`w:${wtOpen.teamId}:${wtOpen.member}`, `/api/feedback/panel?teamId=${encodeURIComponent(wtOpen.teamId)}&member=${encodeURIComponent(wtOpen.member)}&watch=1`);
   const tab = (k, l) => `<button class="tab ${wtTab === k ? "active" : ""}" type="button" data-wt-tab="${k}">${l}</button>`;
   return `<section><button class="back" type="button" data-wt-back>← People you watch</button><nav class="tabs" aria-label="Watching">${tab("feedback", "Feedback")}${tab("report", "Your report")}${tab("cf", "Cloudflare review")}</nav>${wtTab === "report" ? wtReportView() : wtTab === "cf" ? (fbPanelData && !fbPanelData.error ? wtMgrCfSection() + cfmSection(fbPanelData) : fbPanelView()) : fbPanelView()}</section>`;
@@ -5613,6 +5617,49 @@ function wtMgrCfSection() {
   const qs = CF_QUESTIONS.map(([key, label, question]) => `<section class="detail cf-q"><span class="eyebrow">${esc(label)}</span><p class="cf-question">${esc(question)}</p>${String(rep[key]?.answer || "").split(/\n+/).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join("")}</section>`).join("");
   return `<section class="detail cf-intro"><h2>${who}'s Cloudflare review response for ${first}</h2><p class="hint">Read-only. Last ${rec.editedAt ? "edited" : "drafted"} ${esc(timeAgo(rec.editedAt || rec.generatedAt))}. ${rec.track === "M" ? "Manager track" : "Professional track"}, ${rec.level === "VP" ? "VP" : "Level " + esc(rec.level)}.</p></section><section class="detail"><h3>How the role maps to the level</h3><p>${esc(rep.levelMap)}</p></section><section class="detail"><h3>Cloudflare Capabilities snapshot</h3><div class="table-wrap"><table class="cf-table"><thead><tr><th>Capability</th><th>Rating</th><th>Note</th></tr></thead><tbody>${cap}</tbody></table></div></section>${qs}<h2 class="cf-own-head">Your own response</h2>`;
 }
+// ---- Mentors: people you mentor, and the mentors on your own role maps ----
+var wtMentoring = [];
+async function wtOpenMentor(owner, boardId) {
+  const p = (wtMentoring || []).find(x => x.owner === owner && x.boardId === boardId);
+  if (!p) { wtOpen = null; return; }
+  wtOpen = { mentor: true, owner, boardId, name: p.name, role: p.role };
+  wtTab = "feedback"; fbPanelKey = ""; fbPanelData = null;
+}
+function mentorView() {
+  fbEnsure(`mt:${wtOpen.owner}:${wtOpen.boardId}`, `/api/feedback/panel?boardId=${encodeURIComponent(wtOpen.boardId)}&owner=${encodeURIComponent(wtOpen.owner)}&mentor=1`);
+  return `<section><button class="back" type="button" data-wt-back>← People you watch or mentor</button>${fbPanelView()}</section>`;
+}
+function mentorsSection(d) {
+  if (d.role !== "owner" || d.team) return "";
+  const rows = (d.mentors || []).map(w => `<li><b>${esc(w.name)}</b> <small>${esc(w.email)}${w.joined ? "" : " · not on Hive yet"}</small> <button type="button" class="btn small danger" data-mt-remove="${esc(w.email)}">Remove</button></li>`).join("");
+  return `<section class="detail fb-watch"><h3>Mentors</h3><p class="hint">Add a mentor, coach or trusted colleague to see your self-assessment scores and your feedback on this role map. They can't change anything. People who give you feedback choose whether to share it with just you, or with you and your mentors.</p>${rows ? `<ul class="fb-watchers">${rows}</ul>` : ""}<form id="mtAddForm" class="inline-form"><input class="text" type="email" name="email" placeholder="mentor@example.com" required maxlength="120" aria-label="Mentor's email"><input class="text" name="name" placeholder="Name (optional)" maxlength="60" aria-label="Mentor's name"><label class="check"><input type="checkbox" name="invite" checked> Also invite them to Hive if they aren't on it yet</label><button class="btn primary" type="submit">Add mentor</button></form></section>`;
+}
+function mentorIntro(d) {
+  const first = esc(String(d.ownerName || "them").split(" ")[0]);
+  return `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are a mentor on this role map. You can see ${first}'s self-assessment scores and the feedback its givers chose to share with mentors, and you can build your own summary. You can't change anything. To give ${first} your own feedback, ask them to send you a request.</p></section>`;
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const mo = t.closest?.("[data-wt-mentor]");
+  if (mo) { const [owner, boardId] = mo.dataset.wtMentor.split("|"); await wtOpenMentor(owner, boardId); syncUrl(); render(); window.scrollTo({ top: 0 }); return; }
+  const rm = t.closest?.("[data-mt-remove]");
+  if (rm && fbPanelData) {
+    if (!rm.dataset.armed) { rm.dataset.armed = "1"; rm.textContent = "Click again to remove"; return; }
+    try { await api("/api/feedback/mentor/remove", { method: "POST", body: JSON.stringify({ boardId: fbScopeBody().boardId, email: rm.dataset.mtRemove }) }); showToast("Mentor removed."); await fbRefresh(); } catch (error) { showToast(error.message); }
+  }
+});
+document.addEventListener("submit", async event => {
+  if (event.target.id !== "mtAddForm") return;
+  event.preventDefault();
+  const f = new FormData(event.target), button = event.target.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    const r = await api("/api/feedback/mentor/add", { method: "POST", body: JSON.stringify({ boardId: fbScopeBody().boardId, email: f.get("email"), name: f.get("name") || "", invite: f.has("invite") }) });
+    showToast(`Mentor added${r.emailed ? " and emailed" : ""}${r.invited ? ". Hive invitation sent too" : ""}.`);
+    await fbRefresh();
+  } catch (error) { showToast(error.message); button.disabled = false; }
+});
+
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 if (new URLSearchParams(location.search).has("renewed")) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Hive</div><h1>You are signed in again</h1><p>You can close this tab and go back to the Hive tab you were using. It carries on by itself.</p><p><a class="btn primary" href="/hive">Open Hive here instead</a></p></section>`;
