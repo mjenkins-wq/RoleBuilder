@@ -4532,12 +4532,21 @@ function fbDiffs(d, anon) {
   }
   return out.sort((x, y) => y.sev - x.sev);
 }
+var FB_DIFF_LABEL = { split: "Reviewers split", high: "Self-rating higher", low: "Self-rating lower" };
+function fbdTrack(x, hasSelf, cls, pre) {
+  const a = x.a, seen = {};
+  const dots = a.scores.map(s => { const k = seen[s.score] = (seen[s.score] || 0) + 1; return `<span class="${pre}dot ${pre}c${fbpBand(s.score)} ${pre}x${fbpPos(s.score)} ${pre}o${Math.min(k - 1, 3)}" title="${esc(s.who)} · ${esc(s.rel)}: ${s.score}"></span>`; }).join("");
+  return `<div class="${pre}track">${a.avg !== null ? `<span class="${pre}bar ${pre}c${fbpBand(a.avg)} ${pre}w${fbpW(a.avg)}"></span>` : ""}${dots}${hasSelf && a.self ? `<span class="${pre}self ${pre}x${fbpPos(a.self)}" title="Self-assessment: ${a.self}"></span>` : ""}</div><div class="${pre}scale"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>`;
+}
 function fbDiffPanel(d) {
   const diffs = fbDiffs(d), hasSelf = fbHasSelf(d), manager = d.role === "manager";
   const note = manager && !d.selfShared ? `<p class="hint">${esc(String(d.ownerName).split(" ")[0])} has chosen not to share their self-assessment scores with you, so only disagreements between the replies are shown.</p>` : manager && !hasSelf ? `<p class="hint">${esc(String(d.ownerName).split(" ")[0])} has not scored themself yet, so there is no self-assessment to compare with.</p>` : "";
   if (!diffs.length) return `<section class="fb-diff ok"><h3>Where views differ</h3><p>No big disagreements${hasSelf ? " between the replies, or between the replies and the self-assessment" : " between the replies"}.</p>${note}</section>`;
-  const sub = { split: "Reviewers split", high: "Self-rating higher", low: "Self-rating lower" };
-  return `<section class="fb-diff"><h3>⚠ Where views differ <small>${diffs.length} area${diffs.length === 1 ? "" : "s"} worth discussing</small></h3>${note}<ul>${diffs.slice(0, 10).map(x => `<li><b>${esc(x.a.title)}</b> <small>${esc(x.g.title)}</small>${x.tags.map(t => `<span class="fb-tag ${t.kind}">${sub[t.kind]}</span> <span class="fb-why">${esc(t.text)}</span>`).join("<br>")}</li>`).join("")}</ul>${diffs.length > 10 ? `<p class="hint">And ${diffs.length - 10} more. Switch to Side by side to see every area.</p>` : ""}</section>`;
+  const cards = diffs.slice(0, 10).map(x => {
+    const kind = x.tags[0].kind, sev = Math.round(x.sev * 10) / 10;
+    return `<article class="dfc dfc-${kind}"><div class="dfc-top"><div><b>${esc(x.a.title)}</b><small>${esc(x.g.title)}</small></div><span class="dfc-gap" title="Size of the difference">${sev}<small>pt${sev === 1 ? "" : "s"}</small></span></div><div class="dfc-tags">${x.tags.map(t => `<span class="fb-tag ${t.kind}">${FB_DIFF_LABEL[t.kind]}</span>`).join(" ")}</div>${fbdTrack(x, hasSelf, "", "dfc-")}<ul class="dfc-why">${x.tags.map(t => `<li>${esc(t.text)}</li>`).join("")}</ul></article>`;
+  }).join("");
+  return `<section class="fb-diff fb-diff-v"><div class="dfc-head"><h3><span class="dfc-ico">⚠</span> Where views differ</h3><span class="dfc-count">${diffs.length} area${diffs.length === 1 ? "" : "s"} worth discussing</span></div>${note}<div class="dfc-legend"><span><i class="dfc-kdot"></i> Each reply</span>${hasSelf ? '<span><i class="dfc-kself"></i> Self-assessment</span>' : ""}<span><i class="dfc-kbar"></i> Average from others</span></div><div class="dfc-grid">${cards}</div>${diffs.length > 10 ? `<p class="hint">And ${diffs.length - 10} more. Switch to Side by side to see every area.</p>` : ""}</section>`;
 }
 function fbMatrix(g, d) {
   const owner = d.role === "owner", hasSelf = fbHasSelf(d), revs = d.report.reviewers || [];
@@ -5432,6 +5441,11 @@ function fbpCompare(m) {
   const rows = m.headers.map((h, i) => `<div class="prv-crow prv-g${i % 6}"><div class="prv-name">${esc(h.title)}</div><div class="prv-hbars">${m.hasSelf ? bar("Self", h.self, "prv-bself") : ""}${bar("Others", h.others, "prv-bcol")}${m.hasMgr ? bar("Manager", h.manager, "prv-bmgr") : ""}</div><div>${gap(h)}</div></div>`).join("");
   return `<section class="prv-cmp"><div class="prv-sec-head"><h2>${m.hasSelf ? "Self-assessment compared with others" : "How others see each header"}</h2><span class="prv-sub">Average score per header, 1 to 5</span></div>${rows}</section>`;
 }
+function fbpDiff(diffs, hasSelf) {
+  if (!diffs.length) return "";
+  const cards = diffs.map(x => `<div class="prv-dcard prv-d-${x.tags[0].kind}"><div class="prv-dtop"><b>${esc(x.a.title)}</b><span class="prv-dgap">${Math.round(x.sev * 10) / 10} pt${Math.round(x.sev * 10) / 10 === 1 ? "" : "s"}</span></div><small>${esc(x.g.title)}</small><div class="prv-dtags">${x.tags.map(t => `<span class="prv-tag prv-tag-${t.kind}">${FB_DIFF_LABEL[t.kind]}</span>`).join(" ")}</div>${fbdTrack(x, hasSelf, "", "prv-")}<ul>${x.tags.map(t => `<li>${esc(t.text)}</li>`).join("")}</ul></div>`).join("");
+  return `<section class="prv-diff"><div class="prv-sec-head"><h2>Where views differ</h2><span class="prv-sub">${diffs.length} area${diffs.length === 1 ? "" : "s"} worth discussing</span></div><div class="prv-dgrid">${cards}</div></section>`;
+}
 function fbPrint() {
   const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary, hasSelf = fbHasSelf(d);
   const areas = r.groups.flatMap(g => g.areas);
@@ -5449,7 +5463,7 @@ function fbPrint() {
     gs.length > 1 ? [fbpFmt(gs[gs.length - 1].avg), "lowest: " + gs[gs.length - 1].title, "prv-t" + fbpBand(gs[gs.length - 1].avg)] : null
   ]);
   const summary = s ? `<div class="prv-headline">${esc(s.headline)}</div><div class="prv-boxes">${fbpBox("Strengths", s.strengths, "good")}${fbpBox("Development", s.development, "grow")}${fbpBox("Perception gaps", s.gaps, "gap")}${fbpBox("Questions for the review conversation", s.questions, "ask")}</div>` : "";
-  const differ = diffs.length ? `<div class="prv-box warn"><h3>Where views differ</h3><ul>${diffs.slice(0, 12).map(x => `<li><b>${esc(x.a.title)}</b>: ${esc(x.tags.map(t => t.text).join("; "))}</li>`).join("")}</ul></div>` : "";
+  const differ = fbpDiff(diffs.slice(0, 12), hasSelf);
   const quotes = (title, arr, cls) => arr.length ? `<div class="prv-q ${cls}"><h4>${title}</h4><ul>${arr.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul></div>` : "";
   const groups = r.groups.map((g, gi) => {
     const rows = g.areas.map(a => `<div class="prv-row"><div class="prv-name">${esc(a.title)}</div>${fbpTrack(a, hasSelf)}<div class="prv-nums">${a.avg !== null ? `<b class="prv-t${fbpBand(a.avg)}">${fbpFmt(a.avg)}</b>` : "<b>·</b>"}<span>${a.scores.map(x => x.score).join(" · ")}${(a.unsure || []).length ? `${a.scores.length ? " · " : ""}${a.unsure.length} not sure` : ""}${hasSelf && a.self ? ` | ${owner ? "you" : "self"} ${a.self}` : ""}</span></div></div>`).join("");
@@ -5468,7 +5482,7 @@ function fbSharePrint() {
   const all = k => { const v = m.headers.map(h => h[k]).filter(x => x !== null && x !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null; };
   const oc = all("others"), sc = all("self"), mg = all("manager");
   const tiles = fbpTiles([[m.replies, m.replies === 1 ? "view" : "views"], oc !== null ? [fbpFmt(oc), "colleagues' average", "prv-t" + fbpBand(oc)] : null, m.hasSelf && sc !== null ? [fbpFmt(sc), "self-score", "prv-t" + fbpBand(sc)] : null, m.hasMgr && mg !== null ? [fbpFmt(mg), "manager's score", "prv-t" + fbpBand(mg)] : null]);
-  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · Feedback summary", m.name + (m.role ? " · " + m.role : ""), `${plural(m.replies, "view", "views")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`, "Individual comments and reviewer names are not included in this summary.")}${tiles}${m.headline ? `<div class="prv-headline">${esc(m.headline)}</div>` : ""}${fbpRole(d)}${fbpCompare(m)}<div class="prv-boxes">${fbpBox("Strengths", m.strengths, "good")}${fbpBox("Development", m.development, "grow")}${fbpBox("Where views differ", m.differ, "gap")}${fbpBox("Questions for the review conversation", m.questions, "ask")}</div></section>`;
+  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · Feedback summary", m.name + (m.role ? " · " + m.role : ""), `${plural(m.replies, "view", "views")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`, "Individual comments and reviewer names are not included in this summary.")}${tiles}${m.headline ? `<div class="prv-headline">${esc(m.headline)}</div>` : ""}${fbpRole(d)}${fbpCompare(m)}${fbpDiff(fbDiffs(d, true).slice(0, 8), m.hasSelf)}<div class="prv-boxes">${fbpBox("Strengths", m.strengths, "good")}${fbpBox("Development", m.development, "grow")}${fbpBox("Questions for the review conversation", m.questions, "ask")}</div></section>`;
   fbPrintHtml(html, `Feedback summary - ${m.name || d.boardRole || "Hive"}`);
 }
 
