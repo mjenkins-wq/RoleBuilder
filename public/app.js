@@ -5473,7 +5473,7 @@ function fbPrint() {
     return `<section class="prv-sec prv-g${gi % 6}"><div class="prv-sec-head"><h2>${esc(g.title)}</h2>${g.avg !== null ? `<span class="prv-avg prv-c${fbpBand(g.avg)}">Average ${fbpFmt(g.avg)}</span>` : ""}</div>${rows}${q ? `<div class="prv-qs">${q}</div>` : ""}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="prv-sec prv-g0"><div class="prv-sec-head"><h2>Overall summaries</h2></div>${r.overall.map(x => `<blockquote>${esc(x.text)}<em>${esc(x.who)} · ${esc(x.rel)}</em></blockquote>`).join("")}</section>` : "";
-  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · 360 feedback report", owner ? d.boardRole : d.ownerName + " · " + d.boardRole, `${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`)}${tiles}${fbpRole(d)}${fbpCompare(fbShareModel(d))}${summary}${differ}<h2 class="prv-detail">The detail</h2>${fbpLegend(hasSelf, owner)}${groups}${overall}</section>`;
+  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · 360 feedback report", owner ? d.boardRole : d.ownerName + " · " + d.boardRole, `${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`)}${tiles}${fbpRole(d)}${fbpCompare(fbShareModel(d))}${summary}<h2 class="prv-detail">The detail</h2>${fbpLegend(hasSelf, owner)}${groups}${differ}${overall}</section>`;
   fbPrintHtml(html, "Feedback report - " + (d.boardRole || "Hive"));
 }
 function fbSharePrint() {
