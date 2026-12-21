@@ -5416,6 +5416,22 @@ function fbpTrack(a, hasSelf) {
   const dots = a.scores.map(s => { const k = seen[s.score] = (seen[s.score] || 0) + 1; return `<span class="prv-dot prv-c${fbpBand(s.score)} prv-x${fbpPos(s.score)} prv-o${Math.min(k - 1, 3)}"></span>`; }).join("");
   return `<div class="prv-track">${a.avg !== null ? `<span class="prv-bar prv-c${fbpBand(a.avg)} prv-w${fbpW(a.avg)}"></span>` : ""}${dots}${hasSelf && a.self ? `<span class="prv-self prv-x${fbpPos(a.self)}"></span>` : ""}</div>`;
 }
+function fbpRole(d) {
+  const hs = (d.headers && d.headers.length) ? d.headers : d.report.groups.map(g => ({ id: g.id, title: g.title, areas: g.areas.map(x => ({ id: x.id, title: x.title })) }));
+  const n = hs.reduce((t, h) => t + h.areas.length, 0);
+  const cards = hs.map((h, i) => `<div class="prv-card prv-g${i % 6}"><h3>${esc(h.title)}</h3><ul>${h.areas.map(x => `<li>${esc(x.title)}</li>`).join("")}</ul></div>`).join("");
+  return `<section class="prv-role"><div class="prv-sec-head"><h2>The role at a glance</h2><span class="prv-sub">${plural(hs.length, "header", "headers")} · ${plural(n, "focus area", "focus areas")}</span></div><div class="prv-cards">${cards}</div></section>`;
+}
+function fbpCompare(m) {
+  const bar = (label, v, cls) => v === null || v === undefined ? "" : `<div class="prv-hb"><span>${label}</span><div class="prv-hbt"><i class="${cls} prv-w${fbpW(v)}"></i></div><b>${fbpFmt(v)}</b></div>`;
+  const gap = h => {
+    if (!m.hasSelf || h.self === null || h.others === null) return "";
+    const x = Math.round((h.self - h.others) * 10) / 10;
+    return Math.abs(x) < 0.5 ? '<span class="prv-gp ok">In line</span>' : x > 0 ? `<span class="prv-gp hi">Self higher by ${fbpFmt(x)}</span>` : `<span class="prv-gp lo">Others higher by ${fbpFmt(-x)}</span>`;
+  };
+  const rows = m.headers.map((h, i) => `<div class="prv-crow prv-g${i % 6}"><div class="prv-name">${esc(h.title)}</div><div class="prv-hbars">${m.hasSelf ? bar("Self", h.self, "prv-bself") : ""}${bar("Others", h.others, "prv-bcol")}${m.hasMgr ? bar("Manager", h.manager, "prv-bmgr") : ""}</div><div>${gap(h)}</div></div>`).join("");
+  return `<section class="prv-cmp"><div class="prv-sec-head"><h2>${m.hasSelf ? "Self-assessment compared with others" : "How others see each header"}</h2><span class="prv-sub">Average score per header, 1 to 5</span></div>${rows}</section>`;
+}
 function fbPrint() {
   const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary, hasSelf = fbHasSelf(d);
   const areas = r.groups.flatMap(g => g.areas);
@@ -5441,7 +5457,7 @@ function fbPrint() {
     return `<section class="prv-sec prv-g${gi % 6}"><div class="prv-sec-head"><h2>${esc(g.title)}</h2>${g.avg !== null ? `<span class="prv-avg prv-c${fbpBand(g.avg)}">Average ${fbpFmt(g.avg)}</span>` : ""}</div>${rows}${q ? `<div class="prv-qs">${q}</div>` : ""}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="prv-sec prv-g0"><div class="prv-sec-head"><h2>Overall summaries</h2></div>${r.overall.map(x => `<blockquote>${esc(x.text)}<em>${esc(x.who)} · ${esc(x.rel)}</em></blockquote>`).join("")}</section>` : "";
-  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · 360 feedback report", owner ? d.boardRole : d.ownerName + " · " + d.boardRole, `${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`)}${tiles}${summary}${differ}${fbpLegend(hasSelf, owner)}${groups}${overall}</section>`;
+  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · 360 feedback report", owner ? d.boardRole : d.ownerName + " · " + d.boardRole, `${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`)}${tiles}${fbpRole(d)}${fbpCompare(fbShareModel(d))}${summary}${differ}<h2 class="prv-detail">The detail</h2>${fbpLegend(hasSelf, owner)}${groups}${overall}</section>`;
   fbPrintHtml(html, "Feedback report - " + (d.boardRole || "Hive"));
 }
 function fbSharePrint() {
@@ -5452,7 +5468,7 @@ function fbSharePrint() {
   const all = k => { const v = m.headers.map(h => h[k]).filter(x => x !== null && x !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null; };
   const oc = all("others"), sc = all("self"), mg = all("manager");
   const tiles = fbpTiles([[m.replies, m.replies === 1 ? "view" : "views"], oc !== null ? [fbpFmt(oc), "colleagues' average", "prv-t" + fbpBand(oc)] : null, m.hasSelf && sc !== null ? [fbpFmt(sc), "self-score", "prv-t" + fbpBand(sc)] : null, m.hasMgr && mg !== null ? [fbpFmt(mg), "manager's score", "prv-t" + fbpBand(mg)] : null]);
-  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · Feedback summary", m.name + (m.role ? " · " + m.role : ""), `${plural(m.replies, "view", "views")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`, "Individual comments and reviewer names are not included in this summary.")}${tiles}${m.headline ? `<div class="prv-headline">${esc(m.headline)}</div>` : ""}<section class="prv-sec prv-g0"><div class="prv-sec-head"><h2>Scores by header</h2></div>${rows}</section><div class="prv-boxes">${fbpBox("Strengths", m.strengths, "good")}${fbpBox("Development", m.development, "grow")}${fbpBox("Where views differ", m.differ, "gap")}${fbpBox("Questions for the review conversation", m.questions, "ask")}</div></section>`;
+  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · Feedback summary", m.name + (m.role ? " · " + m.role : ""), `${plural(m.replies, "view", "views")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`, "Individual comments and reviewer names are not included in this summary.")}${tiles}${m.headline ? `<div class="prv-headline">${esc(m.headline)}</div>` : ""}${fbpRole(d)}${fbpCompare(m)}<div class="prv-boxes">${fbpBox("Strengths", m.strengths, "good")}${fbpBox("Development", m.development, "grow")}${fbpBox("Where views differ", m.differ, "gap")}${fbpBox("Questions for the review conversation", m.questions, "ask")}</div></section>`;
   fbPrintHtml(html, `Feedback summary - ${m.name || d.boardRole || "Hive"}`);
 }
 
