@@ -100,7 +100,7 @@ function showToast(message) {
 }
 function scoreClass(score) { return Number(score) >= 1 && Number(score) <= 5 ? `lv${Number(score)}` : ""; }
 function tabs() {
-  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["periodic", "Skills table"], ["assessment", "Self-assessment"], ["review", "Review"], ["feedback", "Feedback"]];
+  const items = [["framework", "Framework map"], ["table", "Table view"], ["skills", "Top 10 skills"], ["periodic", "Skills table"], ["assessment", "Self-assessment"], ["feedback", "Feedback"], ["review", "Review"]];
   if (features?.corporate) items.push(["evaluation", "Hive Evaluation"]);
   if (features?.cfReport) items.push(["cloudflare", "Cloudflare review"]);
   return `<nav class="tabs" aria-label="Workspace views">${items.map(([key, label]) => `<button class="tab ${view === key ? "active" : ""}" data-view="${key}">${label}</button>`).join("")}</nav>`;
@@ -1840,7 +1840,7 @@ async function adminSetAccess(body) {
 
 // ---- My Team: managers build teams, assign boards and compare self-assessments ----
 var features = {}, assignments = [], myTeams = [], teamsData = null, teamOpen = null, teamTab = "people", teamTpl = "", lastInvite = null;
-const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["reviews", "Reviews"], ["feedback", "Feedback"], ["cf", "Cloudflare review"]];
+const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["feedback", "Feedback"], ["reviews", "Reviews"], ["cf", "Cloudflare review"]];
 async function loadTeams() {
   if (myTeams.length) await loadReviewsMine();
   if (!features.team) return;
