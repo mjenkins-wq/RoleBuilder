@@ -2871,7 +2871,7 @@ var CF_QUESTIONS = [
   ["q3", "3. Development", "Where do they have opportunities to develop? Please provide specific examples and use the Cloudflare Capabilities as your reference."],
   ["q4", "4. Anything else", "Open-ended: Anything else you would like to share?"]
 ];
-var cfRec = null, cfBoardId = null, cfLoading = false, cfBusy = false, cfTrack = "P", cfLevel = "3";
+var cfRec = null, cfBoardId = null, cfLoading = false, cfBusy = false, cfTrack = "P", cfLevel = "3", cfUseFb = true;
 function cfCapClass(name) { const i = CF_NAMES.indexOf(name); return i < 0 ? "" : `cap${i + 1}`; }
 function cfCapChip(name) { return name ? `<span class="cap-chip ${cfCapClass(name)}">${esc(name)}</span>` : ""; }
 async function cfLoad(boardId) {
@@ -2901,7 +2901,7 @@ function cfResults(r, m) {
       : key === "q3" && q.areas?.length ? `<h4>Development areas</h4><ul class="cf-items">${q.areas.map(s => `<li>${cfCapChip(s.capability)} <b>${esc(s.headline)}</b>${s.nextLevel ? `<br><small><b>Next level:</b> ${esc(s.nextLevel)}</small>` : ""}${s.action ? `<br><small><b>Action:</b> ${esc(s.action)}</small>` : ""}</li>`).join("")}</ul>` : "";
     return `<section class="detail cf-q"><div class="cf-qhead"><div><span class="eyebrow">${esc(label)}</span><p class="cf-question">${esc(question)}</p></div><button class="btn small" type="button" ${A}copy="${key}">Copy answer</button></div><textarea class="text cf-answer" rows="9" maxlength="2500" ${A}answer="${key}" aria-label="${esc(label)} draft answer">${esc(q.answer)}</textarea><p class="hint"><span ${A}count="${key}">${q.answer.split(/\s+/).filter(Boolean).length}</span> words. Edit freely; changes save automatically. Replace anything in [square brackets] with your real detail.</p>${extra}</section>`;
   };
-  return `${r.by ? `<p class="hint">Drafted by: ${esc(r.by === "workers-ai" ? "backup model (Llama), so quality may be lower" : "Claude")}.${r.q4Note ? ` ${esc(r.q4Note)}` : ""}</p>` : ""}<section class="detail"><h3>${m ? "How their role maps to the level" : "How your role maps to the level"}</h3><p>${esc(rep.levelMap)}</p></section>
+  return `${!m && r.feedbackReplies ? `<p class="hint">Includes feedback from ${plural(r.feedbackReplies, "colleague", "colleagues")}.</p>` : ""}${r.by ? `<p class="hint">Drafted by: ${esc(r.by === "workers-ai" ? "backup model (Llama), so quality may be lower" : "Claude")}.${r.q4Note ? ` ${esc(r.q4Note)}` : ""}</p>` : ""}<section class="detail"><h3>${m ? "How their role maps to the level" : "How your role maps to the level"}</h3><p>${esc(rep.levelMap)}</p></section>
   <section class="detail"><h3>Cloudflare Capabilities snapshot</h3><div class="table-wrap"><table class="cf-table"><thead><tr><th>Capability</th><th>${m ? "Evidence" : "Your evidence"}</th><th>${m ? "How it compares with their level" : "How it compares with your level"}</th></tr></thead><tbody>${cap}</tbody></table></div></section>
   ${CF_QUESTIONS.map(answerCard).join("")}
   ${rep.gaps?.length ? `<section class="detail"><h3>${m ? "Before you submit: check these" : "Before you submit: strengthen your evidence"}</h3><ul>${rep.gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul></section>` : ""}
@@ -2916,7 +2916,7 @@ function cloudflareView(b) {
   const levels = ["1", "2", "3", "4", "5", "6", "VP"].map(l => `<option value="${l}" ${cfLevel === l ? "selected" : ""}>${l === "VP" ? "VP" : "Level " + l}</option>`).join("");
   const note = rd.scored < Math.min(5, rd.total) || rd.outcomes < 2 ? `<p class="hint cf-warn">You've scored ${rd.scored} of ${rd.total} areas and noted outcomes for ${rd.outcomes}. The drafts are only as good as the evidence you give them, so fill in the Self-assessment first.</p>` : `<p class="hint">Scored ${rd.scored} of ${rd.total} areas; outcomes noted for ${rd.outcomes}.</p>`;
   return `<section class="detail cf-intro"><h2>Cloudflare self-assessment summary</h2><p>Hive reads your self-assessment for <b>${esc(b.role)}</b>, maps it to the Cloudflare Capabilities for your track and level, and drafts answers to the four questions in the Cloudflare questionnaire, using only what you've written. Review and edit every draft before you paste it in.</p>${note}
-  <div class="cf-controls"><div class="rfield"><label class="label" for="cfTrack">Your track</label><select class="select" id="cfTrack"><option value="P" ${cfTrack === "P" ? "selected" : ""}>Professional (individual contributor)</option><option value="M" ${cfTrack === "M" ? "selected" : ""}>Manager</option></select></div><div class="rfield"><label class="label" for="cfLevel">Your level</label><select class="select" id="cfLevel">${levels}</select></div><button class="btn primary" type="button" data-cf-generate ${cfBusy ? "disabled" : ""}>${cfBusy ? "Writing your drafts…" : cfRec ? "Regenerate drafts" : "Draft my answers"}</button></div>${cfBusy ? `<p class="hint">This can take up to a minute.</p>` : ""}</section>
+  <div class="cf-controls"><div class="rfield"><label class="label" for="cfTrack">Your track</label><select class="select" id="cfTrack"><option value="P" ${cfTrack === "P" ? "selected" : ""}>Professional (individual contributor)</option><option value="M" ${cfTrack === "M" ? "selected" : ""}>Manager</option></select></div><div class="rfield"><label class="label" for="cfLevel">Your level</label><select class="select" id="cfLevel">${levels}</select></div><label class="check"><input type="checkbox" id="cfUseFb" ${cfUseFb ? "checked" : ""}> Include the feedback I’ve received from colleagues</label><button class="btn primary" type="button" data-cf-generate ${cfBusy ? "disabled" : ""}>${cfBusy ? "Writing your drafts…" : cfRec ? "Regenerate drafts" : "Draft my answers"}</button></div>${cfBusy ? `<p class="hint">This can take up to a minute.</p>` : ""}</section>
   ${cfRec ? cfResults(cfRec) : (cfLoading ? `<div class="empty">Loading…</div>` : "")}`;
 }
 async function cfSaveEdits() {
@@ -4277,7 +4277,7 @@ async function cfRegenerate(feedback) {
   const b = board(); if (!b) return false;
   cfBusy = true; render();
   let ok = false;
-  try { cfRec = (await api("/api/cf-report/generate", { method: "POST", body: JSON.stringify({ boardId: b.id, track: cfTrack, level: cfLevel, feedback }) })).record; cfBoardId = b.id; showToast("Drafts updated. Review and edit them."); ok = true; }
+  try { cfRec = (await api("/api/cf-report/generate", { method: "POST", body: JSON.stringify({ boardId: b.id, track: cfTrack, level: cfLevel, feedback, useFeedback: cfUseFb }) })).record; cfBoardId = b.id; showToast("Drafts updated. Review and edit them."); ok = true; }
   catch (error) { showToast(error.message); }
   cfBusy = false; render();
   return ok;
@@ -4392,7 +4392,7 @@ function fbPanelView() {
 function fbIntro(d) {
   const owner = d.role === "owner";
   const team = d.team ? (owner ? `<p class="hint">This is a team board. When you or ${esc(d.team.managerName)} ask for feedback, the person giving it chooses whether you, ${esc(d.team.managerName)} or both can read it.</p>` : `<p class="hint">${esc(d.ownerName)} can see that you have asked. Anything shared with you is the giver's choice, and some people will share only with ${esc(d.ownerName.split(" ")[0])}.</p>`) : "";
-  return `<section class="detail fb-intro"><h2>${owner ? "Feedback on " + esc(d.boardRole) : "Feedback on " + esc(d.ownerName) + (d.boardRole ? " · " + esc(d.boardRole) : "")}</h2><p>${owner ? "Ask people who see you work how you are doing in this role. They score each competency from 1 to 5, say what you do well and could improve in each section, and add an overall summary. When the replies are in, Hive builds them into one report for a proper review." : "Ask colleagues, stakeholders and others for feedback on this role. When the replies are in, build them into one report for your review conversation."}</p>${team}</section>`;
+  return `<section class="detail fb-intro"><h2>${owner ? "Feedback on " + esc(d.boardRole) : "Feedback on " + esc(d.ownerName) + (d.boardRole ? " · " + esc(d.boardRole) : "")}</h2><p>${owner ? "Ask people who see you work how you are doing in this role. They score each competency from 1 to 5, say what you do well and could improve in each section, and add an overall summary. When the replies are in, Hive builds them into one report for a proper review." : "Ask colleagues, stakeholders and others for feedback on this role. When the replies are in, build them into one report for your review conversation."}</p>${team}${owner && features.cfReport ? `<p class="hint">Once replies are in, your Cloudflare self-assessment can draw on them. Tick “Include the feedback I’ve received” on the Cloudflare review tab.</p>` : ""}</section>`;
 }
 var fbPeople = null, fbMsg = "", fbHeads = [], fbAll = [], fbCtx = {}, fbOpenDet = new Set();
 function fbOpenForm(d) {
@@ -5434,7 +5434,8 @@ document.addEventListener("click", async event => {
 });
 document.addEventListener("change", event => {
   const el = event.target;
-  if (el.id === "cfmTrack") cfmTrack = el.value === "M" ? "M" : "P";
+  if (el.id === "cfUseFb") cfUseFb = el.checked;
+  else if (el.id === "cfmTrack") cfmTrack = el.value === "M" ? "M" : "P";
   else if (el.id === "cfmLevel") cfmLevel = el.value;
   else if (el.dataset?.cfmAnswer && cfmRec) { cfmRec.report[el.dataset.cfmAnswer].answer = el.value; cfmSaveEdits(); }
 });
