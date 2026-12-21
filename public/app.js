@@ -4554,72 +4554,21 @@ function fbMatrix(g, d) {
   }).join("");
   return `<div class="tmatrix-wrap"><table class="team-table fb-matrix"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
 }
-// ---- Visual feedback report: score tiles, dot-plot rows, themed sections ----
-var fbMode = "visual";
-function fbPos(v) { return Math.max(0, Math.min(100, Math.round((Number(v) - 0.5) * 20))); }
-function fbBand(v) { return Math.min(5, Math.max(1, Math.round(Number(v) || 1))); }
-function fbVisual(g, d) {
-  const owner = d.role === "owner", hasSelf = fbHasSelf(d);
-  const rows = g.areas.map(a => {
-    const f = fbDiffs({ ...d, report: { ...d.report, groups: [{ ...g, areas: [a] }] } })[0];
-    const tags = f ? f.tags.map(t => `<span class="fb-tag ${t.kind}" title="${esc(t.text)}">${t.kind === "split" ? "Split" : t.kind === "high" ? "Self high" : "Self low"}</span>`).join(" ") : "";
-    const seen = {};
-    const dots = a.scores.map(s => { const k = seen[s.score] = (seen[s.score] || 0) + 1; return `<span class="fbv-dot fbv-c${fbBand(s.score)} fbv-p${fbPos(s.score)} fbv-o${Math.min(k - 1, 3)}" title="${esc(s.who)} · ${esc(s.rel)}: ${s.score}"></span>`; }).join("");
-    const self = hasSelf && a.self ? `<span class="fbv-self fbv-p${fbPos(a.self)}" title="${owner ? "You" : "Self"}: ${a.self}"></span>` : "";
-    const bar = a.avg !== null ? `<span class="fbv-bar fbv-c${fbBand(a.avg)} fbv-w${fbPos(a.avg)}"></span>` : "";
-    const unsure = (a.unsure || []).length ? `<small class="fbv-unsure" title="${esc(a.unsure.map(u => u.rel).join(", "))}: not sure how to review this">${a.unsure.length} not sure</small>` : "";
-    const nums = `${a.avg !== null ? `<b class="fbv-num fbv-t${fbBand(a.avg)}">${Number.isInteger(a.avg) ? a.avg : a.avg.toFixed(1)}</b><small>others · ${a.n}</small>` : `<small>No scores</small>`}${hasSelf && a.self ? `<small class="fbv-selfnum">${owner ? "You" : "Self"} ${a.self}</small>` : ""}${unsure}`;
-    return `<div class="fbv-row"><div class="fbv-name">${esc(a.title)}${tags ? `<div class="fbv-tags">${tags}</div>` : ""}</div><div class="fbv-track">${bar}${dots}${self}</div><div class="fbv-nums">${nums}</div></div>`;
-  }).join("");
-  return `<div class="fbv-rows">${rows}</div>`;
-}
-function fbTiles(d) {
-  const r = d.report, owner = d.role === "owner", hasSelf = fbHasSelf(d);
-  const areas = r.groups.flatMap(g => g.areas);
-  const mean = arr => arr.length ? Math.round(arr.reduce((x, y) => x + y, 0) / arr.length * 10) / 10 : null;
-  const others = mean(areas.filter(a => a.avg !== null).map(a => a.avg));
-  const selfs = mean(areas.filter(a => a.self).map(a => a.self));
-  const diffs = fbDiffs(d).length;
-  const gs = r.groups.filter(g => g.avg !== null).sort((x, y) => y.avg - x.avg);
-  const tile = (big, label, cls, sub) => `<div class="fbv-tile"><b class="fbv-bigtxt ${cls || ""}">${big}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ""}</div>`;
-  const clip = t => esc(String(t).length > 28 ? String(t).slice(0, 27) + "…" : t);
-  return `<div class="fbv-tiles">${tile(r.responders, r.responders === 1 ? "view" : "views")}${others !== null ? tile(others, "average from others", "fbv-t" + fbBand(others)) : ""}${hasSelf && selfs !== null ? tile(selfs, owner ? "your self-score" : "their self-score", "fbv-t" + fbBand(selfs)) : ""}${tile(diffs, diffs === 1 ? "area worth discussing" : "areas worth discussing", diffs ? "fbv-warn" : "")}${gs.length > 1 ? tile(clip(gs[0].title), "strongest section", "fbv-sm fbv-t" + fbBand(gs[0].avg), gs[0].avg.toFixed(1)) : ""}${gs.length > 1 ? tile(clip(gs[gs.length - 1].title), "section to develop", "fbv-sm fbv-t" + fbBand(gs[gs.length - 1].avg), gs[gs.length - 1].avg.toFixed(1)) : ""}</div>`;
-}
 function fbReport(d) {
   const r = d.report;
   if (!r.responders) return `<section class="detail"><h3>Combined report</h3><p class="hint">Once someone replies, their scores and comments are built into a report here. ${d.role === "owner" ? "Your own self-assessment scores sit alongside theirs." : ""}</p></section>`;
   const owner = d.role === "owner", hasSelf = fbHasSelf(d);
-  const groups = r.groups.map((g, gi) => {
+  const groups = r.groups.map(g => {
     const rows = g.areas.map(a => `<tr><td>${esc(a.title)}</td>${hasSelf ? `<td class="c">${fbChip(a.self)}</td>` : ""}<td class="c">${fbChip(a.avg)}</td><td>${a.scores.map(s => `<span class="fb-mini" title="${esc(s.who)} · ${esc(s.rel)}">${s.score}</span>`).join("")}${(a.unsure || []).map(u => `<span class="fb-mini fb-mini-unsure" title="${esc(u.who)} · ${esc(u.rel)}: not sure how to review this">?</span>`).join("")}</td></tr>`).join("");
     const simple = `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Competency</th>${hasSelf ? `<th class="c">${owner ? "You" : "Self"}</th>` : ""}<th class="c">Others</th><th>Each reply</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-    const body = fbMode === "matrix" ? fbMatrix(g, d) : fbMode === "table" ? simple : fbVisual(g, d);
-    const qcol = (title, arr, cls) => arr.length ? `<div class="fbv-qcol ${cls}"><h4>${title}</h4><ul class="fb-quotes">${arr.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></div>` : "";
-    const q = qcol("What they do well", g.well, "good") + qcol("What could improve", g.improve, "grow");
-    return `<section class="fb-sec fbv-sec fbv-g${gi % 6}"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span class="fbv-avg">Average ${fbChip(g.avg)}</span>` : ""}</div>${body}${q ? `<div class="fbv-quotes">${q}</div>` : ""}</section>`;
+    const quotes = (title, arr) => arr.length ? `<h4>${title}</h4><ul class="fb-quotes">${arr.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul>` : "";
+    return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div>${fbCompare ? fbMatrix(g, d) : simple}${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
   }).join("");
-  const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><div class="fbv-overall">${r.overall.map(x => `<blockquote>${esc(x.text)}<small>${esc(x.who)} · ${esc(x.rel)}</small></blockquote>`).join("")}</div></section>` : "";
-  const legend = fbMode === "visual" ? `<div class="fbv-legend"><span><i class="fbv-key fbv-keybar"></i> Average from others</span><span><i class="fbv-key fbv-keydot"></i> Each reply</span>${hasSelf ? `<span><i class="fbv-key fbv-keyself"></i> ${owner ? "You" : "Self-assessment"}</span>` : ""}<span class="fbv-scale">1 Developing · 5 Expert</span></div>` : "";
-  const seg = (k, l) => `<button type="button" class="${fbMode === k ? "on" : ""}" data-fb-mode="${k}">${l}</button>`;
-  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><div class="fbv-seg" role="group" aria-label="Report layout">${seg("visual", "Visual")}${seg("matrix", "Side by side")}${seg("table", "Table")}</div><button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copysum>Copy summary</button><button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbTiles(d)}${fbSummaryBlock(d)}${fbDiffPanel(d)}${fbHighlights(d)}${legend}${groups}${overall}</section>`;
+  const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button><button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copysum>Copy summary</button><button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbSummaryBlock(d)}${fbDiffPanel(d)}${fbHighlights(d)}${groups}${overall}</section>`;
 }
-document.addEventListener("click", event => { const b = event.target.closest?.("[data-fb-mode]"); if (b) { fbMode = b.dataset.fbMode; render(); } });
-
 var fbCompare = true;
 document.addEventListener("click", event => { if (event.target.closest?.("[data-fb-compare]")) { fbCompare = !fbCompare; render(); } });
-function fbPrint() {
-  const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary, hasSelf = fbHasSelf(d);
-  const ul = (t, a) => a?.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
-  const quotes = (t, a) => a.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : "";
-  const groups = r.groups.map(g => `<section class="fb-psec"><h2>${esc(g.title)}${g.avg !== null ? ` <small>average ${g.avg.toFixed(1)}</small>` : ""}</h2><table class="pr-table fb-ptable"><thead><tr><th>Competency</th>${hasSelf ? `<th>${owner ? "You" : "Self"}</th>` : ""}<th>Others</th><th>Each reply</th></tr></thead><tbody>${g.areas.map(a => `<tr><td>${esc(a.title)}</td>${hasSelf ? `<td>${a.self || "·"}</td>` : ""}<td>${a.avg !== null ? a.avg.toFixed(1) : "·"}</td><td>${a.scores.map(x => x.score).join(", ")}${(a.unsure || []).length ? `${a.scores.length ? "; " : ""}not sure: ${a.unsure.map(u => esc(u.rel)).join(", ")}` : ""}</td></tr>`).join("")}</tbody></table>${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`).join("");
-  const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · 360 feedback report</div><h1>${esc(owner ? d.boardRole : d.ownerName + " · " + d.boardRole)}</h1><p>${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p></div>${s ? `<p><b>${esc(s.headline)}</b></p>${ul("Strengths", s.strengths)}${ul("Development", s.development)}${ul("Perception gaps", s.gaps)}${ul("Questions for the review conversation", s.questions)}` : ""}${(() => { const df = fbDiffs(d); return df.length ? `<h3>Where views differ</h3><ul>${df.slice(0, 12).map(x => `<li><b>${esc(x.a.title)}</b>: ${esc(x.tags.map(t => t.text).join("; "))}</li>`).join("")}</ul>` : ""; })()}${groups}${r.overall.length ? `<h2>Overall summaries</h2><ul>${r.overall.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul>` : ""}</section>`;
-  document.getElementById("printRoot")?.remove();
-  const el = document.createElement("div"); el.id = "printRoot"; el.innerHTML = html; document.body.append(el);
-  const oldTitle = document.title; document.title = "Feedback report - " + (d.boardRole || "Hive");
-  document.body.classList.add("printing");
-  const done = () => { document.body.classList.remove("printing"); el.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
-  window.addEventListener("afterprint", done);
-  setTimeout(() => window.print(), 300);
-}
 async function fbSummarise(feedback = "") {
   try {
     const r = await api("/api/feedback/summarise", { method: "POST", body: JSON.stringify({ ...fbScopeBody(), feedback }) });
@@ -5444,15 +5393,69 @@ function fbShareText(m) {
   const list = (t, a) => a.length ? `\n${t}\n${a.map(x => "- " + x).join("\n")}\n` : "";
   return `Feedback summary: ${m.name}${m.role ? " (" + m.role + ")" : ""}\n${m.replies} view${m.replies === 1 ? "" : "s"}, scored 1 (developing) to 5 (expert). Individual comments and reviewer names are not included.\n${m.headline ? "\n" + m.headline + "\n" : ""}\nBy header${m.hasSelf ? " (self / colleagues" : " (colleagues"}${m.hasMgr ? " / manager)" : ")"}\n${m.headers.map(h => `- ${h.title}: ${[m.hasSelf ? f(h.self) : null, f(h.others), m.hasMgr ? f(h.manager) : null].filter(x => x !== null).join(" / ")}`).join("\n")}\n${list("Strengths", m.strengths)}${list("Development", m.development)}${list("Where views differ", m.differ)}${list("Questions for the review conversation", m.questions)}`;
 }
+// ---- Printed feedback reports (PDF): banner, score tiles, dot-plot rows, coloured boxes ----
+function fbpBand(v) { return Math.min(5, Math.max(1, Math.round(Number(v) || 1))); }
+function fbpPos(v) { return Math.max(0, Math.min(100, Math.round((Number(v) - 0.5) * 20))); }
+function fbpW(v) { return Math.max(0, Math.min(100, Math.round(Number(v) * 20))); }
+function fbpFmt(v) { return v === null || v === undefined ? "·" : Number.isInteger(v) ? String(v) : v.toFixed(1); }
+function fbpDate() { return new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }); }
+function fbpBanner(eyebrow, title, line, note) {
+  return `<div class="prv-banner"><div class="prv-eyebrow">${esc(eyebrow)}</div><h1>${esc(title)}</h1><p>${esc(line)}</p>${note ? `<p class="prv-note">${esc(note)}</p>` : ""}</div>`;
+}
+function fbpTiles(list) {
+  return `<div class="prv-tiles">${list.filter(Boolean).map(([big, label, cls]) => `<div class="prv-tile"><b class="${cls || ""}">${esc(String(big))}</b><span>${esc(label)}</span></div>`).join("")}</div>`;
+}
+function fbpBox(title, arr, cls) {
+  return arr && arr.length ? `<div class="prv-box ${cls}"><h3>${esc(title)}</h3><ul>${arr.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+}
+function fbpLegend(hasSelf, owner) {
+  return `<div class="prv-legend"><span><i class="prv-k prv-kbar"></i>Average from others</span><span><i class="prv-k prv-kdot"></i>Each reply</span>${hasSelf ? `<span><i class="prv-k prv-kself"></i>${owner ? "You" : "Self-assessment"}</span>` : ""}<span class="prv-kscale">1 Developing · 5 Expert</span></div>`;
+}
+function fbpTrack(a, hasSelf) {
+  const seen = {};
+  const dots = a.scores.map(s => { const k = seen[s.score] = (seen[s.score] || 0) + 1; return `<span class="prv-dot prv-c${fbpBand(s.score)} prv-x${fbpPos(s.score)} prv-o${Math.min(k - 1, 3)}"></span>`; }).join("");
+  return `<div class="prv-track">${a.avg !== null ? `<span class="prv-bar prv-c${fbpBand(a.avg)} prv-w${fbpW(a.avg)}"></span>` : ""}${dots}${hasSelf && a.self ? `<span class="prv-self prv-x${fbpPos(a.self)}"></span>` : ""}</div>`;
+}
+function fbPrint() {
+  const d = fbPanelData, r = d.report, owner = d.role === "owner", s = d.summary, hasSelf = fbHasSelf(d);
+  const areas = r.groups.flatMap(g => g.areas);
+  const mean = arr => arr.length ? Math.round(arr.reduce((x, y) => x + y, 0) / arr.length * 10) / 10 : null;
+  const others = mean(areas.filter(a => a.avg !== null).map(a => a.avg));
+  const selfs = mean(areas.filter(a => a.self).map(a => a.self));
+  const diffs = fbDiffs(d);
+  const gs = r.groups.filter(g => g.avg !== null).sort((x, y) => y.avg - x.avg);
+  const tiles = fbpTiles([
+    [r.responders, r.responders === 1 ? "view" : "views"],
+    others !== null ? [fbpFmt(others), "average from others", "prv-t" + fbpBand(others)] : null,
+    hasSelf && selfs !== null ? [fbpFmt(selfs), owner ? "your self-score" : "their self-score", "prv-t" + fbpBand(selfs)] : null,
+    [diffs.length, diffs.length === 1 ? "area to discuss" : "areas to discuss", diffs.length ? "prv-tw" : ""],
+    gs.length > 1 ? [fbpFmt(gs[0].avg), "highest: " + gs[0].title, "prv-t" + fbpBand(gs[0].avg)] : null,
+    gs.length > 1 ? [fbpFmt(gs[gs.length - 1].avg), "lowest: " + gs[gs.length - 1].title, "prv-t" + fbpBand(gs[gs.length - 1].avg)] : null
+  ]);
+  const summary = s ? `<div class="prv-headline">${esc(s.headline)}</div><div class="prv-boxes">${fbpBox("Strengths", s.strengths, "good")}${fbpBox("Development", s.development, "grow")}${fbpBox("Perception gaps", s.gaps, "gap")}${fbpBox("Questions for the review conversation", s.questions, "ask")}</div>` : "";
+  const differ = diffs.length ? `<div class="prv-box warn"><h3>Where views differ</h3><ul>${diffs.slice(0, 12).map(x => `<li><b>${esc(x.a.title)}</b>: ${esc(x.tags.map(t => t.text).join("; "))}</li>`).join("")}</ul></div>` : "";
+  const quotes = (title, arr, cls) => arr.length ? `<div class="prv-q ${cls}"><h4>${title}</h4><ul>${arr.map(x => `<li>${esc(x.text)} <em>${esc(x.who)} · ${esc(x.rel)}</em></li>`).join("")}</ul></div>` : "";
+  const groups = r.groups.map((g, gi) => {
+    const rows = g.areas.map(a => `<div class="prv-row"><div class="prv-name">${esc(a.title)}</div>${fbpTrack(a, hasSelf)}<div class="prv-nums">${a.avg !== null ? `<b class="prv-t${fbpBand(a.avg)}">${fbpFmt(a.avg)}</b>` : "<b>·</b>"}<span>${a.scores.map(x => x.score).join(" · ")}${(a.unsure || []).length ? `${a.scores.length ? " · " : ""}${a.unsure.length} not sure` : ""}${hasSelf && a.self ? ` | ${owner ? "you" : "self"} ${a.self}` : ""}</span></div></div>`).join("");
+    const q = quotes("What they do well", g.well, "good") + quotes("What could improve", g.improve, "grow");
+    return `<section class="prv-sec prv-g${gi % 6}"><div class="prv-sec-head"><h2>${esc(g.title)}</h2>${g.avg !== null ? `<span class="prv-avg prv-c${fbpBand(g.avg)}">Average ${fbpFmt(g.avg)}</span>` : ""}</div>${rows}${q ? `<div class="prv-qs">${q}</div>` : ""}</section>`;
+  }).join("");
+  const overall = r.overall.length ? `<section class="prv-sec prv-g0"><div class="prv-sec-head"><h2>Overall summaries</h2></div>${r.overall.map(x => `<blockquote>${esc(x.text)}<em>${esc(x.who)} · ${esc(x.rel)}</em></blockquote>`).join("")}</section>` : "";
+  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · 360 feedback report", owner ? d.boardRole : d.ownerName + " · " + d.boardRole, `${plural(r.responders, "reply", "replies")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`)}${tiles}${summary}${differ}${fbpLegend(hasSelf, owner)}${groups}${overall}</section>`;
+  fbPrintHtml(html, "Feedback report - " + (d.boardRole || "Hive"));
+}
 function fbSharePrint() {
   const d = fbPanelData; if (!d) return;
   const m = fbShareModel(d);
-  const f = n => n === null ? "·" : n.toFixed(1);
-  const ul = (t, a) => a.length ? `<h3>${t}</h3><ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
-  const table = `<table class="pr-table fb-ptable"><thead><tr><th>Header</th>${m.hasSelf ? "<th>Self</th>" : ""}<th>Colleagues</th>${m.hasMgr ? "<th>Manager</th>" : ""}</tr></thead><tbody>${m.headers.map(h => `<tr><td>${esc(h.title)}</td>${m.hasSelf ? `<td>${f(h.self)}</td>` : ""}<td>${f(h.others)}</td>${m.hasMgr ? `<td>${f(h.manager)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
-  const html = `<section class="pr-sec pr-first"><div class="pr-head"><div class="pr-eyebrow">Hive · Feedback summary</div><h1>${esc(m.name)}${m.role ? " · " + esc(m.role) : ""}</h1><p>${plural(m.replies, "view", "views")} · scores from 1 (developing) to 5 (expert) · ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }))}</p><p class="pr-note">Individual comments and reviewer names are not included in this summary.</p></div>${m.headline ? `<p><b>${esc(m.headline)}</b></p>` : ""}<h3>Scores by header</h3>${table}${ul("Strengths", m.strengths)}${ul("Development", m.development)}${ul("Where views differ", m.differ)}${ul("Questions for the review conversation", m.questions)}</section>`;
+  const bar = (label, v, cls) => v === null || v === undefined ? "" : `<div class="prv-hb"><span>${label}</span><div class="prv-hbt"><i class="${cls} prv-w${fbpW(v)}"></i></div><b>${fbpFmt(v)}</b></div>`;
+  const rows = m.headers.map(h => `<div class="prv-hrow"><div class="prv-name">${esc(h.title)}</div><div class="prv-hbars">${m.hasSelf ? bar("Self", h.self, "prv-bself") : ""}${bar("Colleagues", h.others, "prv-bcol")}${m.hasMgr ? bar("Manager", h.manager, "prv-bmgr") : ""}</div></div>`).join("");
+  const all = k => { const v = m.headers.map(h => h[k]).filter(x => x !== null && x !== undefined); return v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null; };
+  const oc = all("others"), sc = all("self"), mg = all("manager");
+  const tiles = fbpTiles([[m.replies, m.replies === 1 ? "view" : "views"], oc !== null ? [fbpFmt(oc), "colleagues' average", "prv-t" + fbpBand(oc)] : null, m.hasSelf && sc !== null ? [fbpFmt(sc), "self-score", "prv-t" + fbpBand(sc)] : null, m.hasMgr && mg !== null ? [fbpFmt(mg), "manager's score", "prv-t" + fbpBand(mg)] : null]);
+  const html = `<section class="pr-sec pr-first prv">${fbpBanner("Hive · Feedback summary", m.name + (m.role ? " · " + m.role : ""), `${plural(m.replies, "view", "views")} · scores from 1 (developing) to 5 (expert) · ${fbpDate()}`, "Individual comments and reviewer names are not included in this summary.")}${tiles}${m.headline ? `<div class="prv-headline">${esc(m.headline)}</div>` : ""}<section class="prv-sec prv-g0"><div class="prv-sec-head"><h2>Scores by header</h2></div>${rows}</section><div class="prv-boxes">${fbpBox("Strengths", m.strengths, "good")}${fbpBox("Development", m.development, "grow")}${fbpBox("Where views differ", m.differ, "gap")}${fbpBox("Questions for the review conversation", m.questions, "ask")}</div></section>`;
   fbPrintHtml(html, `Feedback summary - ${m.name || d.boardRole || "Hive"}`);
 }
+
 document.addEventListener("click", async event => {
   const t = event.target;
   if (t.closest?.("[data-cfm-generate]")) { await cfmGenerate(); return; }
