@@ -3129,7 +3129,7 @@ function rvMarkUnshared() {
 }
 async function rvPersist(returnIt) {
   if (!reviewOpen || !teamOpen) return null;
-  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "", sections: reviewOpen.mgrSections || {}, final: reviewOpen.final || null, notify: !!document.getElementById("rvNotify")?.checked };
+  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "", sections: reviewOpen.mgrSections || {}, final: reviewOpen.final ? { ...reviewOpen.final, scores: rvFinalScores(reviewOpen) } : null, notify: !!document.getElementById("rvNotify")?.checked };
   return api(returnIt ? "/api/team/review/return" : "/api/team/review/save", { method: "POST", body: JSON.stringify(body) });
 }
 function rvQueueSave() {
@@ -4414,7 +4414,7 @@ function fbPanelView(opt) {
 function fbHighlightsSection(d) {
   const first = String(d.ownerName || "them").split(" ")[0];
   if (!d.report.responders) return '<section class="detail fb-report"><h3>Highlights from reviewers</h3><p class="hint">Once someone replies, Hive pulls out the strengths, development themes and the highest and lowest rated areas here.</p></section>';
-  return '<section class="detail fb-report"><div class="section-head"><div><h2>Highlights from reviewers</h2><p>A quick read of what the ' + plural(d.report.responders, "reply", "replies") + ' say about ' + esc(first) + '.</p></div><div class="actions"><button type="button" class="btn primary" data-tp-tab="report">Open the combined report</button><button type="button" class="btn" data-tp-tab="review">Go to My Review</button></div></div>' + fbWho(d, "fbw-") + fbSummaryBlock(d) + fbHighlights(d) + "</section>";
+  return '<section class="detail fb-report"><div class="section-head"><div><h2>Highlights from reviewers</h2><p>A quick read of what the ' + plural(d.report.responders, "reply", "replies") + ' say about ' + esc(first) + '.</p></div><div class="actions"><button type="button" class="btn primary" data-tp-tab="report">Open the combined report</button><button type="button" class="btn" data-tp-tab="review">Go to My Review</button></div></div>' + fbWho(d, "fbw-") + fbAreaTable(d) + fbSummaryBlock(d) + fbHighlights(d) + "</section>" + fbIndividual(d);
 }
 function fbIntro(d) {
   const owner = d.role === "owner";
@@ -5915,45 +5915,97 @@ function rvCollBar(coll, name) {
   const text = !coll.d ? "Loading the feedback…" : coll.replies ? coll.replies + (coll.replies === 1 ? " colleague has" : " colleagues have") + " given feedback on " + esc(first) + ". Their average for each competency is shown beside the scores below." : "No colleague feedback has come in for " + esc(first) + " yet.";
   return '<div class="detail rv-coll"><div><b>Colleague feedback</b><p class="hint">' + text + '</p></div><button type="button" class="btn small" data-tp-tab="feedback">Open the feedback</button></div>';
 }
+var RV_FIN = [["overview", "Executive summary", "text", 5], ["roleOverview", "Role map overview", "text", 4], ["strengths", "Key strengths", "list", 5], ["development", "Key improvement areas", "list", 5], ["feedback", "What colleagues said", "list", 4], ["perception", "Where views differ", "list", 3], ["actions", "Next steps", "list", 4], ["closing", "Closing note", "text", 3]];
+function rvScoresTable(sc, selfLabel) {
+  if (!sc || !sc.length) return "";
+  return '<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Area of the role</th><th class="c">' + selfLabel + '</th><th class="c">Colleagues</th><th class="c">Manager</th></tr></thead><tbody>' + sc.map(r => '<tr><td>' + esc(r.title) + '</td><td class="c">' + fbChip(r.self) + '</td><td class="c">' + fbChip(r.others) + '</td><td class="c">' + fbChip(r.manager) + '</td></tr>').join("") + '</tbody></table></div>';
+}
+function rvFinalScores(rec) {
+  const coll = teamOpen ? rvColl(teamOpen, rec, true) : { map: {}, d: null };
+  const old = (rec.final && rec.final.scores) || [];
+  const r1 = x => x === null || x === undefined ? null : Math.round(x * 10) / 10;
+  return rvSections(rec).map(sec => {
+    const v = coll.d ? sec.areas.map(a => coll.map[a.id] && coll.map[a.id].avg).filter(x => x) : [];
+    const prev = old.find(o => o.title === sec.title) || {};
+    return { title: sec.title, self: r1(rvAvg(rec, sec, rvS)), others: coll.d ? (v.length ? r1(v.reduce((x, y) => x + y, 0) / v.length) : null) : (prev.others === undefined ? null : prev.others), manager: r1(rvAvg(rec, sec, rvM)) };
+  });
+}
 function rvFinalSection(rec, name) {
   const first = String(name).split(" ")[0], f = rec.final;
   const head = '<div class="detail rv-final"><div class="eyebrow">Final report</div><h3>Final report for ' + esc(name) + '</h3>';
-  if (!f) return head + '<p class="hint">Once you have scored the review, Hive drafts a final report from your scores and comments, ' + esc(first) + '’s self-assessment and the colleague feedback. You can edit every part of it. ' + esc(first) + ' only sees it when you share the review.</p><div class="actions"><button type="button" class="btn primary" data-rv-final="new">✨ Draft the final report with Hive</button></div></div>';
-  const lines = a => esc((a || []).join("\n"));
-  const area = (field, label, rows) => '<label class="label">' + label + '</label><textarea class="text" rows="' + rows + '" data-rv-fin="' + field + '">' + lines(f[field]) + '</textarea>';
-  return head + '<p class="hint">Drafted by Hive from your review. Edit anything: your changes save with your draft and are shared with ' + esc(first) + ' when you share the review. One point per line.</p><label class="label">Headline</label><textarea class="text" rows="2" data-rv-fin="headline">' + esc(f.headline) + '</textarea><label class="label">Overview</label><textarea class="text" rows="5" data-rv-fin="overview">' + esc(f.overview) + '</textarea>' + area("strengths", "Strengths", 5) + area("development", "Areas to develop", 5) + area("feedback", "What colleagues said", 4) + area("actions", "Next steps", 4) + '<div class="rv-fin-update"><label class="label">Ask Hive to change it</label><textarea class="text" rows="2" id="rvFinFb" maxlength="600" placeholder="e.g. Make it shorter, be more direct about delegation, add more on their stakeholder work"></textarea><div class="actions"><button type="button" class="btn" data-rv-final="update">✨ Update with Hive</button><button type="button" class="btn" data-rv-finpdf>Preview as PDF</button></div></div></div>';
+  if (!f) return head + '<p class="hint">The report has these parts: ' + RV_FIN.map(x => x[1]).join(", ").toLowerCase() + ', plus a table of scores by area. Once you have scored the review, Hive drafts every part from your scores and comments, ' + esc(first) + '’s self-assessment and the colleague feedback. You can then edit each part, or ask Hive to rewrite just that part. ' + esc(first) + ' only sees it when you share the review.</p><div class="actions"><button type="button" class="btn primary" data-rv-final="new">✨ Draft the final report with Hive</button></div></div>';
+  const parts = RV_FIN.map(x => {
+    const k = x[0], val = x[2] === "list" ? esc((f[k] || []).join("\n")) : esc(f[k] || "");
+    return '<div class="rv-fin-sec"><label class="label">' + x[1] + (x[2] === "list" ? ' <small>one point per line</small>' : '') + '</label>' + (k === "overview" ? '<textarea class="text" rows="2" data-rv-fin="headline" placeholder="Headline: one sentence">' + esc(f.headline || "") + '</textarea>' : '') + '<textarea class="text" rows="' + x[3] + '" data-rv-fin="' + k + '">' + val + '</textarea><div class="rv-fin-ask"><input class="text" data-rv-secfb="' + k + '" maxlength="300" placeholder="Tell Hive what to change in this part (optional)" aria-label="Instruction for ' + esc(x[1]) + '"><button type="button" class="btn small" data-rv-final="section" data-sec="' + k + '">✨ Rewrite</button></div></div>';
+  }).join("");
+  const scores = rvFinalScores(rec);
+  return head + '<p class="hint">Drafted by Hive from your review. Edit any part, or ask Hive to rewrite just that part. Changes save with your draft and are shared with ' + esc(first) + ' when you share the review.</p><h4>Scores by area</h4>' + rvScoresTable(scores, "Self") + parts + '<div class="rv-fin-update"><label class="label">Ask Hive to change the whole report</label><textarea class="text" rows="2" id="rvFinFb" maxlength="600" placeholder="e.g. Make it shorter, be more direct about delegation, add more on their stakeholder work"></textarea><div class="actions"><button type="button" class="btn" data-rv-final="update">✨ Redraft everything</button><button type="button" class="btn" data-rv-finpdf>Preview as PDF</button></div></div></div>';
 }
 function rvFinalView(rec) {
   const f = rec.final;
   if (!f) return "";
+  const p = (t, v) => v ? '<div class="rv-final-part"><h4>' + t + '</h4><p>' + esc(v) + '</p></div>' : "";
   const ul = (title, arr, cls) => arr && arr.length ? '<div class="rv-secfb-c ' + cls + '"><b>' + title + '</b><ul>' + arr.map(x => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' : "";
-  return '<div class="detail rv-final-ro"><div class="eyebrow">Final report</div><p class="fb-headline">' + esc(f.headline) + '</p>' + (f.overview ? '<p>' + esc(f.overview) + '</p>' : "") + '<div class="rv-secfb">' + ul("Strengths", f.strengths, "good") + ul("Areas to develop", f.development, "grow") + '</div><div class="rv-secfb">' + ul("What colleagues said", f.feedback, "ask") + ul("Next steps", f.actions, "gap") + '</div><div class="actions"><button type="button" class="btn" data-rv-finpdf>Download as PDF</button></div></div>';
+  return '<div class="detail rv-final-ro"><div class="eyebrow">Final report</div><p class="fb-headline">' + esc(f.headline) + '</p>' + p("Executive summary", f.overview) + p("Role map overview", f.roleOverview) + (f.scores && f.scores.length ? '<div class="rv-final-part"><h4>Scores by area</h4>' + rvScoresTable(f.scores, "You") + '</div>' : "") + '<div class="rv-secfb">' + ul("Key strengths", f.strengths, "good") + ul("Key improvement areas", f.development, "grow") + '</div><div class="rv-secfb">' + ul("What colleagues said", f.feedback, "ask") + ul("Where views differ", f.perception, "ask") + '</div><div class="rv-secfb">' + ul("Next steps", f.actions, "gap") + '</div>' + p("Closing note", f.closing) + '<div class="actions"><button type="button" class="btn" data-rv-finpdf>Download as PDF</button></div></div>';
 }
 function rvFinalPrint(rec, ro) {
   const f = rec.final;
   if (!f) { showToast("There is no final report yet."); return; }
-  const secs = rvSections(rec);
-  const coll = !ro && teamOpen ? rvColl(teamOpen, rec, true) : null;
-  const headers = secs.map(sec => {
-    const v = coll ? sec.areas.map(a => coll.map[a.id]?.avg).filter(x => x) : [];
-    return { title: sec.title, self: rvAvg(rec, sec, rvS), others: v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null, manager: rvAvg(rec, sec, rvM) };
-  });
+  const headers = ro ? (f.scores || []) : rvFinalScores(rec);
   const model = { headers, hasSelf: headers.some(h => h.self !== null), hasMgr: headers.some(h => h.manager !== null) };
   const who = ro ? rec.role : memberDisplayName(teamOpen, rec.memberEmail) + " · " + rec.role;
-  const html = '<section class="pr-sec pr-first prv">' + fbpBanner("Hive · Final review report", who, rec.label + " · " + fbpDate() + (ro ? " · from " + rec.manager : "")) + '<div class="prv-headline">' + esc(f.headline) + '</div>' + (f.overview ? '<p class="prv-overview">' + esc(f.overview) + '</p>' : "") + fbpCompare(model) + '<div class="prv-boxes">' + fbpBox("Strengths", f.strengths, "good") + fbpBox("Areas to develop", f.development, "grow") + fbpBox("What colleagues said", f.feedback, "ask") + fbpBox("Next steps", f.actions, "gap") + '</div></section>';
+  const para = (t, v) => v ? '<h3 class="prv-h">' + t + '</h3><p class="prv-overview">' + esc(v) + '</p>' : "";
+  const box = (t, arr, cls) => arr && arr.length ? fbpBox(t, arr, cls) : "";
+  const html = '<section class="pr-sec pr-first prv">' + fbpBanner("Hive · Final review report", who, rec.label + " · " + fbpDate() + (ro ? " · from " + rec.manager : "")) + '<div class="prv-headline">' + esc(f.headline) + '</div>' + para("Executive summary", f.overview) + para("Role map overview", f.roleOverview) + (headers.length ? fbpCompare(model) : "") + '<div class="prv-boxes">' + box("Key strengths", f.strengths, "good") + box("Key improvement areas", f.development, "grow") + box("What colleagues said", f.feedback, "ask") + box("Where views differ", f.perception, "ask") + box("Next steps", f.actions, "gap") + '</div>' + para("Closing note", f.closing) + '</section>';
   fbPrintHtml(html, "Final review report - " + rec.role);
+}
+function fbIndividual(d) {
+  const revs = (d.report.reviewers || []).filter(x => !/ review$/.test(x.rel));
+  if (!revs.length) return "";
+  const same = (x, rv) => x.who === rv.who && x.rel === rv.rel;
+  const cards = revs.map(rv => {
+    const all = [];
+    const secs = d.report.groups.map(g => {
+      const rows = g.areas.map(a => { const s = a.scores.find(x => same(x, rv)), un = (a.unsure || []).some(x => same(x, rv)); return s || un ? { a, s } : null; }).filter(Boolean);
+      rows.forEach(r => { if (r.s) all.push(r.s.score); });
+      const well = g.well.filter(x => same(x, rv)), imp = g.improve.filter(x => same(x, rv));
+      if (!rows.length && !well.length && !imp.length) return "";
+      return '<div class="fbi-sec"><h5>' + esc(g.title) + '</h5>' + (rows.length ? '<ul class="fbi-rows">' + rows.map(r => '<li><span>' + esc(r.a.title) + '</span>' + (r.s ? fbChip(r.s.score) : '<span class="fb-mini fb-mini-unsure" title="Not sure how to review this">?</span>') + (r.a.self ? '<small>self ' + esc(r.a.self) + '</small>' : '') + '</li>').join("") + '</ul>' : "") + (well.length ? '<p><b>Does well:</b> ' + well.map(x => esc(x.text)).join(" ") + '</p>' : "") + (imp.length ? '<p><b>Could improve:</b> ' + imp.map(x => esc(x.text)).join(" ") + '</p>' : "") + '</div>';
+    }).join("");
+    const overall = d.report.overall.filter(x => same(x, rv));
+    const av = all.length ? Math.round(all.reduce((x, y) => x + y, 0) / all.length * 10) / 10 : null;
+    return '<details class="fbi"><summary><b>' + esc(rv.who) + '</b> <small>' + esc(rv.rel) + '</small>' + (av !== null ? ' <span class="fbi-avg">Average ' + fbChip(av) + '</span>' : "") + '</summary>' + (overall.length ? '<div class="fbi-overall"><b>Overall:</b> ' + overall.map(x => esc(x.text)).join(" ") + '</div>' : "") + secs + '</details>';
+  }).join("");
+  return '<section class="detail fb-report"><h3>Individual feedback <small>' + revs.length + '</small></h3><p class="hint">Open a reviewer to see exactly what they scored and wrote.</p>' + cards + '</section>';
+}
+function fbAreaTable(d) {
+  const isMgr = x => / review$/.test(x.rel);
+  const avg = v => v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null;
+  const data = d.report.groups.map(g => {
+    const o = [], s = [], m = [];
+    g.areas.forEach(a => { a.scores.forEach(x => (isMgr(x) ? m : o).push(x.score)); if (a.self) s.push(Number(a.self)); });
+    return { g, o: avg(o), s: avg(s), m: avg(m), n: o.length };
+  }).filter(x => x.o !== null || x.s !== null || x.m !== null);
+  if (!data.length) return "";
+  const hasS = data.some(x => x.s !== null), hasM = data.some(x => x.m !== null);
+  const rows = data.map(x => {
+    const gap = x.o !== null && x.s !== null ? Math.round((x.o - x.s) * 10) / 10 : null;
+    const tag = gap === null ? "" : Math.abs(gap) < 0.5 ? '<span class="fb-tag">Aligned</span>' : gap > 0 ? '<span class="fb-tag low">Others higher by ' + gap.toFixed(1) + '</span>' : '<span class="fb-tag high">Others lower by ' + Math.abs(gap).toFixed(1) + '</span>';
+    return '<tr><td>' + esc(x.g.title) + '</td>' + (hasS ? '<td class="c">' + fbChip(x.s) + '</td>' : "") + '<td class="c">' + fbChip(x.o) + '</td>' + (hasM ? '<td class="c">' + fbChip(x.m) + '</td>' : "") + '<td>' + tag + '</td></tr>';
+  }).join("");
+  return '<div class="fb-areas"><h4>Consolidated score by area</h4><div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Area of the role</th>' + (hasS ? '<th class="c">Self</th>' : "") + '<th class="c">Colleagues</th>' + (hasM ? '<th class="c">Manager</th>' : "") + '<th>Compared with self</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
 }
 document.addEventListener("click", async event => {
   const t = event.target;
   const g = t.closest?.("[data-rv-final]");
   if (g && reviewOpen && teamOpen) {
-    const update = g.dataset.rvFinal === "update", fbText = update ? (document.getElementById("rvFinFb")?.value || "") : "";
+    const kind = g.dataset.rvFinal, sec = kind === "section" ? g.dataset.sec : "", fbText = kind === "update" ? (document.getElementById("rvFinFb")?.value || "") : sec ? (document.querySelector('[data-rv-secfb="' + sec + '"]')?.value || "") : "";
     const label = g.textContent;
     g.disabled = true; g.textContent = "Drafting…";
     clearTimeout(rvSaveTimer);
     try {
       await rvPersist(false);
-      const res = await api("/api/team/review/final", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, id: reviewOpen.id, feedback: fbText }) });
+      const res = await api("/api/team/review/final", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, id: reviewOpen.id, feedback: fbText, section: sec }) });
       reviewOpen.final = res.final; rvMarkUnshared(); showToast("Final report drafted."); render();
     } catch (error) { showToast(error.message); g.disabled = false; g.textContent = label; }
     return;
