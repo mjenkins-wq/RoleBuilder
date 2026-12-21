@@ -279,7 +279,7 @@ function currentPath() {
   else if (view === "review" && reviewMode === "topbottom") path += "/top-bottom";
   else if (view === "public" && publicOpen) path += "/" + encodeURIComponent(publicOpen.id);
   else if (view === "recruit" && rPlan && rSaved) path += "/" + encodeURIComponent(rPlan.id) + "/" + rStep;
-  else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab;
+  else if (view === "team" && teamOpen) path += "/" + encodeURIComponent(teamOpen.team.id) + "/" + teamTab + (teamTab === "people" && teamPerson ? "/" + encodeURIComponent(teamPerson) + "/" + teamPTab : "");
   else if (view === "flight") path += fpPath();
   else if (view === "pathways") path += pwPath();
   else if (view === "watching" && wtOpen) path += wtOpen.mentor ? "/mentor/" + encodeURIComponent(wtOpen.owner) + "/" + encodeURIComponent(wtOpen.boardId) : "/" + encodeURIComponent(wtOpen.teamId) + "/" + encodeURIComponent(wtOpen.member);
@@ -324,7 +324,7 @@ async function applyLocation() {
   if (view === "feed") await loadFeed();
   if (view === "skillstable") await loadSkillsCommunity();
   if (view === "recruit") { rPlan = null; rSaved = false; await loadRPlans(); if (features.recruit && parts[1]) await openRPlan(parts[1], parts[2]); }
-  if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) await openTeam(parts[1], parts[2]); }
+  if (view === "team") { teamOpen = null; await loadTeams(); if (features.team && parts[1]) teamPerson = ""; await openTeam(parts[1], parts[2], parts[3], parts[4]); }
   if (view === "pathways") { pwBoard = null; pwNew = false; await loadPathways(); if (parts[1]) await pwOpenBoard(parts[1]); }
   if (view === "flight") { fpTab = parts[1] === "library" ? "library" : "mine"; fpBoard = fpLibOpen = null; fpNew = false; await loadFlight(); if (fpTab === "library") { await loadFpLib(); if (parts[2]) await fpOpenLib(parts[2]); } else if (parts[1] === "b" && parts[2]) await fpOpenBoard(parts[2]); }
   if (view === "strategy") { await loadStrategy(); if (parts[1] === "shared" && parts[2]) await stOpenSharedFn(decodeURIComponent(parts[2])); else if (stRec && ST_STEPS_UI.some(x => x[0] === parts[1])) stStep = parts[1]; }
@@ -1840,17 +1840,19 @@ async function adminSetAccess(body) {
 
 // ---- My Team: managers build teams, assign boards and compare self-assessments ----
 var features = {}, assignments = [], myTeams = [], teamsData = null, teamOpen = null, teamTab = "people", teamTpl = "", lastInvite = null;
-const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"], ["feedback", "Feedback"], ["reviews", "Reviews"], ["cf", "Cloudflare review"]];
+const TEAM_TABS = [["people", "People"], ["boards", "Team boards"], ["view", "Team view"]];
 async function loadTeams() {
   if (myTeams.length) await loadReviewsMine();
   if (!features.team) return;
   try { teamsData = (await api("/api/team/list")).teams; } catch (error) { showToast(error.message); teamsData = teamsData || []; }
 }
-async function openTeam(id, tab) {
+async function openTeam(id, tab, person, ptab) {
   try {
     teamOpen = await api("/api/team/" + encodeURIComponent(id));
     reviewOpen = null; progressMember = ""; await loadTeamReviews(id);
+    tab = { feedback: "people", reviews: "people", cf: "people" }[tab] || tab;
     if (tab && TEAM_TABS.some(t => t[0] === tab)) teamTab = tab;
+    if (person) { try { person = decodeURIComponent(person); } catch {} teamPerson = person; teamPTab = TP_TABS.some(x => x[0] === ptab) ? ptab : "overview"; }
     if (!teamOpen.templates.some(t => t.id === teamTpl)) teamTpl = teamOpen.templates[0]?.id || "";
   } catch (error) { showToast(error.message); teamOpen = null; }
 }
@@ -1870,7 +1872,7 @@ function teamView() {
   }
   const t = teamOpen;
   const tabs = `<nav class="tabs" aria-label="Team sections">${TEAM_TABS.map(([k, l]) => `<button type="button" class="tab ${teamTab === k ? "active" : ""}" data-team-tab="${k}">${l}</button>`).join("")}</nav>`;
-  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamTab === "reviews" ? teamReviewsPanel(t) : teamTab === "feedback" ? teamFeedbackPanel(t) : teamTab === "cf" ? teamCfPanel(t) : teamPeoplePanel(t);
+  const body = teamTab === "boards" ? teamBoardsPanel(t) : teamTab === "view" ? teamCompare(t) : teamPerson ? teamPersonPage(t) : teamPeoplePanel(t);
   return `<section><button class="back" type="button" data-team-back>← All teams</button><div class="section-head"><div><div class="eyebrow">Team</div><h2>${esc(t.team.name)}</h2></div><div class="actions"><button type="button" class="btn danger" data-team-delete="${esc(t.team.id)}">Delete team</button></div></div>${tabs}${body}</section>`;
 }
 function tplOptions(t, selected, blankLabel) {
@@ -1883,7 +1885,7 @@ function inviteMail(added, tpl, teamName) {
   const body = `Hi,\n\nI've set up our team "${teamName}" on Hive, a tool for mapping what our roles involve and assessing ourselves against them.\n\n${tpl ? `I've already created a board for you: "${tpl}". When you sign in, you'll go straight to it.\n\n` : ""}1. Open ${link}\n2. Sign in with your work email\n3. Create your short profile (name, country, username and a picture)\n4. ${tpl ? "Review your board and rate yourself 1 to 5 on each focus area" : "Open the board I assign you and rate yourself 1 to 5 on each focus area"}\n\nYou can choose whether I see your scores. I can only ever see the 1 to 5 scores, never your notes.\n\nThanks!`;
   return { subject, body, to: added.join(","), href: `mailto:?bcc=${encodeURIComponent(added.join(","))}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` };
 }
-function teamPeoplePanel(t) {
+function teamAddPeople(t) {
   const rows = t.members.map(m => {
     const tpl = t.templates.find(x => x.id === m.templateId);
     const total = tpl ? tplTotal(tpl) : 0;
@@ -1897,7 +1899,7 @@ function teamPeoplePanel(t) {
     return `<div class="detail invite-result"><h3>Invitation ready for ${plural(lastInvite.added.length, "person").replace("persons", "people")}</h3><p class="hint">${features.email ? "Hive can email this for you, or you can send it yourself from your own mailbox." : "Email sending isn’t switched on yet, so send this from your own mailbox."} Colleagues also need to be allowed through your company’s Cloudflare Access policy to open the app.</p><label class="label">Subject</label><div class="invite-box">${esc(mail.subject)}</div><label class="label">Message</label><pre class="invite-box">${esc(mail.body)}</pre><div class="actions">${features.email ? `<button type="button" class="btn primary" data-send-invites>Send invitations now</button>` : ""}<a class="btn ${features.email ? "" : "primary"}" href="${esc(mail.href)}">Open in my email app</a><button type="button" class="btn" data-copy-invite>Copy message</button><button type="button" class="btn" data-invite-dismiss>Done</button></div>${skipped}</div>`;
   })() : "";
   const form = `<form class="detail" id="inviteForm"><h3>Add people</h3><p class="hint">One person per line: email address, then an optional name. Only colleagues with your company email domain can be added.</p><textarea class="text" name="people" rows="4" required placeholder="alex.kim@company.com, Alex Kim&#10;sam.lee@company.com, Sam Lee"></textarea><label class="label" for="inviteTpl">Assign this board to them</label><select class="text" id="inviteTpl" name="templateId">${tplOptions(t, t.templates[0]?.id, "— Assign later —")}</select><div class="actions"><button class="btn primary" type="submit">Add and prepare invitation</button></div>${t.templates.length ? "" : `<p class="hint">Tip: add a board on the “Team boards” tab first so people land straight on it.</p>`}</form>`;
-  return `${invite}${form}<div class="section-head"><h3 class="group-heading">Your team (${t.members.length})</h3>${features.email && t.members.some(m => !m.accepted) ? `<button type="button" class="btn" data-send-all>Email everyone who hasn’t started</button>` : ""}</div>${rows ? `<div class="tmatrix-wrap"><table class="team-table"><thead><tr><th>Person</th><th>Status</th><th>Board</th><th>Progress</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one yet. Add colleagues above.</div>`}`;
+  return { invite, form };
 }
 function teamBoardsPanel(t) {
   const mine = state.boards.filter(b => !b.assignedTeam);
@@ -1969,9 +1971,9 @@ document.addEventListener("click", async event => {
   const t = event.target;
   const open = t.closest?.("[data-team-open]");
   if (open) { await openTeam(open.dataset.teamOpen, "people"); render(); window.scrollTo({ top: 0 }); return; }
-  if (t.closest?.("[data-team-back]")) { teamOpen = null; await loadTeams(); render(); return; }
+  if (t.closest?.("[data-team-back]")) { teamOpen = null; teamPerson = ""; await loadTeams(); render(); return; }
   const tab = t.closest?.("[data-team-tab]");
-  if (tab) { teamTab = tab.dataset.teamTab; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); return; }
+  if (tab) { teamTab = tab.dataset.teamTab; teamPerson = ""; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); return; }
   const del = t.closest?.("[data-team-delete]");
   if (del) {
     if (!del.dataset.armed) { del.dataset.armed = "1"; del.textContent = "Click again to delete the team"; return; }
@@ -1981,7 +1983,7 @@ document.addEventListener("click", async event => {
   const rm = t.closest?.("[data-member-remove]");
   if (rm && teamOpen) {
     if (!rm.dataset.armed) { rm.dataset.armed = "1"; rm.textContent = "Sure?"; return; }
-    try { await api("/api/team/member/remove", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, email: rm.dataset.memberRemove }) }); await openTeam(teamOpen.team.id); render(); } catch (error) { showToast(error.message); }
+    try { await api("/api/team/member/remove", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, email: rm.dataset.memberRemove }) }); teamPerson = ""; await openTeam(teamOpen.team.id); render(); } catch (error) { showToast(error.message); }
     return;
   }
   const rb = t.closest?.("[data-tboard-remove]");
@@ -5728,6 +5730,101 @@ document.addEventListener("submit", async event => {
     showToast(`Mentor added${r.emailed ? " and emailed" : ""}${r.invited ? ". Hive invitation sent too" : ""}.`);
     await fbRefresh();
   } catch (error) { showToast(error.message); button.disabled = false; }
+});
+
+// ---- My Team: one People list, and a page for each person (Overview, Review, Feedback, Cloudflare review) ----
+var teamPerson = "", teamPTab = "overview";
+const TP_TABS = [["overview", "Overview"], ["review", "Review"], ["feedback", "Feedback"], ["cf", "Cloudflare review"]];
+function tpReviews(m) {
+  const recs = teamReviews.filter(r => r.memberEmail === m.email);
+  return { recs, pending: recs.find(r => r.status === "submitted"), last: [...recs].reverse().find(r => r.status === "returned") };
+}
+function tpReviewCell(m) {
+  if (!m.accepted) return "–";
+  const { pending, last, recs } = tpReviews(m);
+  if (pending) return `<span class="pill wait">Awaiting your review</span><br><small>${esc(pending.label)} · ${esc(rvDate(pending.submittedAt))}</small>`;
+  if (last) return `<span class="pill ok">Up to date</span><br><small>${esc(last.label)} · ${esc(rvDate(last.returnedAt))}</small>`;
+  return recs.length ? "–" : `<span class="pill">No review yet</span>`;
+}
+function tpFeedbackCell(m, o, loaded) {
+  if (!m.accepted) return "–";
+  if (!loaded) return `<small>Loading…</small>`;
+  if (!o || o.error) return "–";
+  if (!o.asked) return `<span class="pill fbo-none">None requested</span>`;
+  return `<b>${o.replied}</b> in${o.waiting ? ` <span class="pill fbo-wait">${o.waiting} waiting</span>` : ""}${o.splits ? `<br><small>${plural(o.splits, "area", "areas")} where views differ</small>` : ""}`;
+}
+function tpStatusPill(m) {
+  return m.status === "joined" ? (m.accepted ? `<span class="pill ok">Started</span>` : `<span class="pill">Signed in</span>`) : `<span class="pill wait">Invited</span>`;
+}
+function tpProgress(t, m) {
+  const tpl = t.templates.find(x => x.id === m.templateId);
+  if (!tpl) return "No role map yet";
+  return !m.accepted ? "Not started" : !m.share ? "Not sharing scores" : `${m.scored} of ${tplTotal(tpl)} scored`;
+}
+function teamPeoplePanel(t) {
+  const add = teamAddPeople(t);
+  const accepted = t.members.filter(m => m.accepted);
+  if (accepted.length && fbOvTid !== t.team.id && !fbOvLoading) fbOvLoad(t.team.id);
+  const loaded = fbOvTid === t.team.id && !!fbOv;
+  const byEmail = Object.fromEntries((loaded ? fbOv : []).map(x => [x.email, x]));
+  const awaiting = accepted.filter(m => tpReviews(m).pending).length;
+  const waiting = loaded ? fbOv.reduce((n, o) => n + (o.error ? 0 : o.waiting || 0), 0) : null;
+  const notStarted = t.members.filter(m => !m.accepted).length;
+  const stat = (n, l) => `<div class="fbo-stat"><b>${n === null ? "…" : n}</b><span>${l}</span></div>`;
+  const strip = t.members.length ? `<div class="fbo-strip">${stat(t.members.length, t.members.length === 1 ? "person" : "people")}${stat(awaiting, "awaiting your review")}${stat(waiting, "feedback replies still waiting")}${stat(notStarted, "yet to start")}</div>` : "";
+  const rows = t.members.map(m => {
+    const tpl = t.templates.find(x => x.id === m.templateId);
+    return `<tr><td class="fbo-name">${m.username ? personLine(m.username, m.avatarAt) : ""}<b>${esc(m.name || m.username || m.email)}</b>${m.name || m.username ? `<small>${esc(m.email)}</small>` : ""}<div>${tpStatusPill(m)}</div></td><td>${tpl ? esc(tpl.role) : `<span class="hint">No role map yet</span>`}<br><small>${esc(tpProgress(t, m))}</small></td><td>${tpReviewCell(m)}</td><td>${tpFeedbackCell(m, byEmail[m.email], loaded)}</td><td><button type="button" class="btn small primary" data-tp-open="${esc(m.email)}">Open</button></td></tr>`;
+  }).join("");
+  const table = rows ? `<div class="table-wrap"><table class="team-table fbo-table"><thead><tr><th>Person</th><th>Role map</th><th>Review</th><th>Feedback</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty">No one yet. Add colleagues below.</div>`;
+  const bulk = features.email && notStarted ? `<button type="button" class="btn" data-send-all>Email everyone who hasn’t started</button>` : "";
+  return `${strip}<div class="section-head"><h3 class="group-heading">Your team (${t.members.length})</h3>${bulk}</div>${table}${add.invite}<details class="detail tp-add" ${t.members.length && !add.invite ? "" : "open"}><summary>＋ Add people</summary>${add.form}</details>`;
+}
+function teamPersonPage(t) {
+  const m = t.members.find(x => x.email === teamPerson);
+  if (!m) { teamPerson = ""; return teamPeoplePanel(t); }
+  const tpl = t.templates.find(x => x.id === m.templateId);
+  const name = m.name || m.username || m.email;
+  const tabsList = m.accepted ? TP_TABS : TP_TABS.slice(0, 1);
+  const tabs = `<nav class="tabs" aria-label="${esc(name)}">${tabsList.map(([k, l]) => `<button type="button" class="tab ${teamPTab === k ? "active" : ""}" data-tp-tab="${k}">${l}</button>`).join("")}</nav>`;
+  let body;
+  if (teamPTab === "review" && m.accepted) body = tpReviewTab(t, m);
+  else if ((teamPTab === "feedback" || teamPTab === "cf") && m.accepted) {
+    fbMember = m.email;
+    fbEnsure(`m:${t.team.id}:${m.email}`, `/api/feedback/panel?teamId=${encodeURIComponent(t.team.id)}&member=${encodeURIComponent(m.email)}`);
+    const d = fbPanelData;
+    body = !d ? `<div class="empty">Loading…</div>` : d.error ? `<div class="empty">${esc(d.error)}</div>` : teamPTab === "cf" ? cfmSection(d) : fbPanelView();
+  } else body = tpOverview(t, m, tpl);
+  return `<section class="tp-page"><button class="back" type="button" data-tp-back>← Everyone</button><div class="section-head"><div><div class="eyebrow">${esc(tpl ? tpl.role : "Team member")}</div><h2>${esc(name)}</h2><p class="hint">${esc(m.email)}</p></div><div>${tpStatusPill(m)}</div></div>${tabs}${body}</section>`;
+}
+function tpOverview(t, m, tpl) {
+  const name = m.name || m.username || m.email, first = String(name).split(" ")[0];
+  const cards = m.accepted ? (() => {
+    const { pending, last, recs } = tpReviews(m);
+    const rvText = pending ? `${esc(pending.label)} was submitted ${esc(rvDate(pending.submittedAt))} and is waiting for you.` : last ? `${esc(last.label)} was returned ${esc(rvDate(last.returnedAt))}.` : `${esc(first)} hasn’t submitted a self-assessment for review yet.`;
+    return `<div class="tp-cards"><article class="group-card"><div class="eyebrow">Review</div><h3>${pending ? "Awaiting your review" : last ? "Up to date" : "No review yet"}</h3><p class="hint">${rvText}${recs.length > 1 ? ` ${plural(recs.length, "review")} so far.` : ""}</p><div class="actions"><button type="button" class="btn ${pending ? "primary" : ""}" data-tp-tab="review">${pending ? "Review now" : "Open reviews"}</button></div></article><article class="group-card"><div class="eyebrow">Feedback</div><h3>What colleagues say</h3><p class="hint">Ask colleagues for feedback about ${esc(first)}, read the combined report, compare it with their self-assessment and add watchers.</p><div class="actions"><button type="button" class="btn primary" data-tp-tab="feedback">Open feedback</button></div></article><article class="group-card"><div class="eyebrow">Cloudflare review</div><h3>Your written response</h3><p class="hint">Draft your answers to the four Cloudflare review questions from ${esc(first)}’s scores and the feedback.</p><div class="actions"><button type="button" class="btn" data-tp-tab="cf">Open Cloudflare review</button></div></article></div>`;
+  })() : `<div class="detail"><p class="hint">Once ${esc(first)} has accepted their role map you can review their self-assessment, ask colleagues for feedback and draft your Cloudflare review here.</p></div>`;
+  const manage = `<section class="detail tp-manage"><h3>Role map and invitation</h3><div class="inline-form"><label class="label" for="tpBoard">Role map</label><select class="text" id="tpBoard" data-assign-member="${esc(m.email)}">${tplOptions(t, m.templateId, "— No role map yet —")}</select></div><p class="hint">${esc(tpProgress(t, m))}${m.emailedAt ? ` · invited by email ${esc(new Date(m.emailedAt).toLocaleDateString())}` : ""}</p><div class="actions">${features.email && !m.accepted ? `<button type="button" class="btn" data-send-one="${esc(m.email)}">${m.emailedAt ? "Resend" : "Email"} invitation</button>` : ""}<button type="button" class="btn danger" data-member-remove="${esc(m.email)}">Remove from team</button></div></section>`;
+  return cards + manage;
+}
+function tpReviewTab(t, m) {
+  if (reviewOpen && reviewOpen.memberEmail === m.email) return reviewEditor(t);
+  const name = m.name || m.username || m.email, { recs, pending, last } = tpReviews(m);
+  if (progressMember === m.email) return `<button class="back" type="button" data-rv-back>← Reviews</button>${recs.length ? rvProgress(recs, name) : `<div class="empty">No reviews yet.</div>`}`;
+  if (!recs.length) return `<section class="detail"><p class="hint">When ${esc(String(name).split(" ")[0])} submits their self-assessment you’ll get an email. You can then add your own score and a comment on each competency, and return it to them.</p></section>`;
+  const list = [...recs].reverse().map(r => {
+    const btn = r.id === pending?.id ? `<button type="button" class="btn primary small" data-rv-open="${esc(r.id)}">Review now</button>` : r.id === last?.id ? `<button type="button" class="btn small" data-rv-open="${esc(r.id)}">Edit your review</button>` : "";
+    return `<tr><td><b>${esc(r.label)}</b></td><td>${esc(rvDate(r.submittedAt))}</td><td>${rvStatusPill(r).replace("Awaiting manager", "Awaiting your review")}</td><td class="actions">${btn}</td></tr>`;
+  }).join("");
+  return `<section><p class="hint">Each review is kept, so you can both see how things change. Your review is only shown to ${esc(String(name).split(" ")[0])} once you return it.</p><div class="table-wrap"><table class="team-table"><thead><tr><th>Review</th><th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>${list}</tbody></table></div><div class="actions">${recs.length > 1 || last ? `<button type="button" class="btn" data-rv-progress="${esc(m.email)}">Progress over time</button>` : ""}</div></section>`;
+}
+document.addEventListener("click", event => {
+  const t = event.target;
+  const o = t.closest?.("[data-tp-open]");
+  if (o) { teamPerson = o.dataset.tpOpen; teamPTab = o.dataset.tpTab || "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
+  const tb = t.closest?.("[data-tp-tab]");
+  if (tb) { teamPTab = tb.dataset.tpTab; reviewOpen = null; progressMember = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
+  if (t.closest?.("[data-tp-back]")) { teamPerson = ""; teamPTab = "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; fbOvTid = ""; render(); return; }
 });
 
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----

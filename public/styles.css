@@ -976,3 +976,13 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
   .prv-scale{display:grid;grid-template-columns:repeat(5,1fr);text-align:center;font-size:8.5px;color:#77665d}
   .prv-dcard ul{margin:4px 0 0;padding-left:14px;font-size:10px;color:#4a3a32}.prv-dcard li{margin:0 0 2px}
 }
+
+/* ---- My Team: people list and person page ---- */
+.tp-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:14px 0}
+.tp-manage{margin-top:16px}
+.tp-add{margin-top:18px}
+.tp-add>summary{cursor:pointer;font-weight:800;color:var(--orange);font-size:16px}
+.tp-add[open]>summary{margin-bottom:10px}
+.tp-add form.detail{border:0;box-shadow:none;padding:0;background:transparent}
+.tp-page .tabs{margin:10px 0 16px}
+.fbo-name small{display:block}
