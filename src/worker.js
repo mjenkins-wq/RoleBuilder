@@ -1989,14 +1989,15 @@ function fbStructure(b) {
 }
 const rvStable = (o) => JSON.stringify(o, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v));
 const rvDraftOf = (m) => ({ mgr: m?.mgr || {}, summary: m?.summary || "", sections: m?.sections || {} });
+const rvKey = (sec, i) => String(sec?.id || "s" + i).slice(0, 60);
 function rvSecClean(structure, input) {
   const out = {};
-  for (const g of structure || []) {
-    const v = input && typeof input === "object" ? input[g.id] : null;
+  (structure || []).forEach((g, i) => {
+    const k = rvKey(g, i), v = input && typeof input === "object" ? input[k] : null;
     const well = String(v?.well || "").trim().slice(0, 700), improve = String(v?.improve || "").trim().slice(0, 700);
     if ((well && inappropriate(well)) || (improve && inappropriate(improve))) throw new TypeError("One of your section comments contains wording that isn't appropriate.");
-    if (well || improve) out[g.id] = { well, improve };
-  }
+    if (well || improve) out[k] = { well, improve };
+  });
   return out;
 }
 const fbVisible = (role, share) => (role === "owner" ? share === "person" || share === "both" : share === "manager" || share === "both");
@@ -3861,7 +3862,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const lab = cleanLine(label, 60) || `Review ${now.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}`;
     const msg = String(note || "").trim().slice(0, 800);
     if (inappropriate(lab) || (msg && inappropriate(msg))) throw new TypeError("The label or note contains wording that isn't appropriate.");
-    const sections = [...b.groups.map(g => ({ title: g.title, areas: g.activities })), ...((b.loose || []).length ? [{ title: "Unsorted", areas: b.loose }] : []), ...((b.skills?.items || []).length ? [{ title: "Top skills", areas: b.skills.items }] : [])];
+    const sections = [...b.groups.map(g => ({ id: g.id, title: g.title, areas: g.activities })), ...((b.loose || []).length ? [{ id: "loose", title: "Unsorted", areas: b.loose }] : []), ...((b.skills?.items || []).length ? [{ id: "skills", title: "Top skills", areas: b.skills.items }] : [])];
     let items = {};
     for (const n of [500, 250, 100]) {
       items = {};
@@ -3872,7 +3873,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const scored = Object.values(items).filter(v => v.score).length;
     if (!scored) throw new TypeError("Score at least one focus area before submitting.");
     const id = `${Date.now()}-${uid().slice(0, 8)}`;
-    const rec = { id, teamId: tid, memberEmail: email, memberSubject: subject, templateId: m.templateId, role: b.role, label: lab, note: msg, status: "submitted", submittedAt: now.toISOString(), structure: sections.map(s => ({ title: s.title, areas: s.areas.map(a => ({ id: a.id, title: String(a.title).slice(0, 160) })) })), items };
+    const rec = { id, teamId: tid, memberEmail: email, memberSubject: subject, templateId: m.templateId, role: b.role, label: lab, note: msg, status: "submitted", submittedAt: now.toISOString(), structure: sections.map(s => ({ id: String(s.id).slice(0, 60), title: s.title, areas: s.areas.map(a => ({ id: a.id, title: String(a.title).slice(0, 160) })) })), items };
     await storage.put(`treview:${tid}:${email}:${id}`, rec);
     let mail = { sent: false, reason: "You've reached the hourly email limit." };
     if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
@@ -4213,6 +4214,7 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     }
     // The manager's review from the team review cycle, and any watchers' reports on it, count as more views alongside the replies.
     let mgrReview = null, selfSnap = null;
+    const secFix = [];
     try {
       const tid = sc.team?.id, memEmail = sc.role === "manager" ? emailLower(sc.member?.email) : emailLower(sc.ownerEmail);
       if (tid && memEmail) {
@@ -4228,7 +4230,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
           if (!Object.keys(scores).length) continue;
           const mgrSubj = sc.role === "manager" && !sc.watcher ? subject : sc.team.managerSubject;
           const mgrName = this.#fullName(await this.getProfile(mgrSubj), sc.team?.managerUsername || "Manager");
-          items.push({ who: mgrName, rel: "Manager review", scores, unsure: [], sections: m?.sections || {}, overall: String(m?.summary || "") });
+          const mgrItem = { who: mgrName, rel: "Manager review", scores, unsure: [], sections: {}, overall: String(m?.summary || "") };
+          items.push(mgrItem); secFix.push([mgrItem, rec, m?.sections]);
           mgrReview = { label: rec.label, status: rec.status };
           selfSnap = snap(rec); chosen = rec;
           break;
@@ -4242,7 +4245,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
             const scores = {};
             for (const [id, v] of Object.entries(wr.mgr || {})) if (/^[1-5]$/.test(String(v?.score || ""))) scores[id] = Number(v.score);
             if (!Object.keys(scores).length) continue;
-            items.push({ who: wr.name || wr.email, rel: "Watcher review", scores, unsure: [], sections: wr.sections || {}, overall: String(wr.summary || "") });
+            const wItem = { who: wr.name || wr.email, rel: "Watcher review", scores, unsure: [], sections: {}, overall: String(wr.summary || "") };
+            items.push(wItem); secFix.push([wItem, target, wr.sections]);
             if (!selfSnap) selfSnap = snap(target);
           }
         }
@@ -4252,6 +4256,14 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const asked = new Set(sc.reqs.flatMap((r) => (r.structure || []).map((g) => g.id)));
     const narrowed = fullStructure.filter((g) => asked.has(g.id));
     const structure = narrowed.length ? narrowed : fullStructure;
+    for (const [item, rrec, secs] of secFix) {
+      (rrec.structure || []).forEach((rs, i) => {
+        const v = secs?.[rvKey(rs, i)];
+        if (!v) return;
+        const g = fullStructure.find((x) => x.id === rs.id) || fullStructure.find((x) => x.title === rs.title);
+        if (g) item.sections[g.id] = v;
+      });
+    }
     let self = null;
     if (sc.role === "owner" || (sc.role === "manager" && sc.board && sc.member?.share !== false)) {
       self = {};

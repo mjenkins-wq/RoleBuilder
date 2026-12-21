@@ -3040,7 +3040,7 @@ async function loadTeamReviews(tid) {
 }
 const rvDate = iso => iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 function rvDefaultLabel() { return "Review " + new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" }); }
-function rvSections(rec) { return rec.structure || []; }
+function rvSections(rec) { return (rec.structure || []).map((s, i) => (s.id ? s : { ...s, id: "s" + i })); }
 const rvS = (rec, id) => rec?.items?.[id]?.score || "";
 const rvM = (rec, id) => rec?.mgr?.[id]?.score || "";
 function rvAvg(rec, section, fn) {
@@ -3187,7 +3187,7 @@ document.addEventListener("click", async event => {
   }
   if (t.closest?.("[data-rv-save]")) {
     clearTimeout(rvSaveTimer);
-    try { await rvPersist(false); rvMarkUnshared(); showToast(reviewOpen?.status === "returned" ? "Draft saved. It has not been shared with them yet." : "Draft saved."); } catch (error) { showToast(error.message); }
+    try { await rvPersist(false); fbPanelKey = ""; rvMarkUnshared(); showToast(reviewOpen?.status === "returned" ? "Draft saved. It has not been shared with them yet." : "Draft saved."); } catch (error) { showToast(error.message); }
     return;
   }
   const ret = t.closest?.("[data-rv-return]");
@@ -5876,7 +5876,7 @@ document.addEventListener("click", event => {
   const o = t.closest?.("[data-tp-open]");
   if (o) { tpSumKey = ""; teamPerson = o.dataset.tpOpen; teamPTab = o.dataset.tpTab || "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
   const tb = t.closest?.("[data-tp-tab]");
-  if (tb) { tpSumKey = ""; teamPTab = tb.dataset.tpTab; reviewOpen = null; progressMember = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
+  if (tb) { tpSumKey = ""; fbPanelKey = ""; teamPTab = tb.dataset.tpTab; reviewOpen = null; progressMember = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-tp-back]")) { teamPerson = ""; teamPTab = "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; fbOvTid = ""; render(); return; }
 });
 
