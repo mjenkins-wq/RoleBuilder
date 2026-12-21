@@ -3110,16 +3110,16 @@ function rvSecView(sec, store) {
   return '<div class="rv-secfb">' + (sb.well ? '<div class="rv-secfb-c good"><b>What they do well</b><p>' + esc(sb.well) + '</p></div>' : "") + (sb.improve ? '<div class="rv-secfb-c grow"><b>What could improve</b><p>' + esc(sb.improve) + '</p></div>' : "") + '</div>';
 }
 function reviewEditor(t) {
-  const rec = reviewOpen, name = memberDisplayName(t, rec.memberEmail);
+  const rec = reviewOpen, name = memberDisplayName(t, rec.memberEmail), coll = rvColl(t, rec);
   const earlier = teamReviews.filter(r => r.memberEmail === rec.memberEmail && r.status === "returned" && r.id !== rec.id && String(r.submittedAt) < String(rec.submittedAt)).pop();
   const sections = rvSections(rec).map(sec => `<h3 class="rv-sec">${esc(sec.title)}</h3>` + sec.areas.map(a => {
     const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
     const notes = [["Outcomes and successes", it.done], ["Where they are today", it.today], ["Gap left to fill", it.gap]].filter(n => n[1]).map(n => `<p class="rv-note"><b>${n[0]}</b> ${esc(n[1])}</p>`).join("");
     const hist = earlier ? `<small class="rv-last">Last time: self ${rvS(earlier, a.id) || "–"}${rvM(earlier, a.id) ? `, you ${rvM(earlier, a.id)}` : ""}</small>` : "";
-    return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span>${hist}</div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips" data-rv-chips="${esc(a.id)}">${rvChips(a.id, mg.score || "")}</div><textarea class="text" rows="2" maxlength="700" data-rv-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
+    return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span>${coll.map[a.id] ? `<span class="rv-self">Colleagues ${fbChip(coll.map[a.id].avg)} <small>(${coll.map[a.id].n})</small></span>` : ""}${hist}</div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips" data-rv-chips="${esc(a.id)}">${rvChips(a.id, mg.score || "")}</div><textarea class="text" rows="2" maxlength="700" data-rv-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
   }).join("") + rvSecBox(sec, rec.mgrSections, String(name).split(" ")[0], "rv")).join("");
   const scored = Object.values(rec.mgr).filter(v => v.score).length, total = Object.keys(rec.items).length;
-  return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}<p class="hint">${rec.status === "returned" ? `This review has been shared with ${esc(name)}. Any changes you make now save automatically as a private draft, so you can keep updating it as often as you like. ${esc(name)} keeps seeing the version you last shared until you choose “Share update”.` : `Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">${rec.status === "returned" ? "Share update with " + esc(name) : "Return to " + esc(name)}</button><button type="button" class="btn" data-rv-save>Save draft</button>${rec.status === "returned" ? `<label class="check"><input type="checkbox" id="rvNotify"> Email ${esc(name)} too</label><span class="pill ${rec.unshared ? "wait" : "ok"}" data-rv-shared>${rec.unshared ? "Unshared changes" : "Shared version is up to date"}</span>` : ""}<span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
+  return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}${rvCollBar(coll, name)}<p class="hint">${rec.status === "returned" ? `This review has been shared with ${esc(name)}. Any changes you make now save automatically as a private draft, so you can keep updating it as often as you like. ${esc(name)} keeps seeing the version you last shared until you choose “Share update”.` : `Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div>${rvFinalSection(rec, name)}<div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">${rec.status === "returned" ? "Share update with " + esc(name) : "Return to " + esc(name)}</button><button type="button" class="btn" data-rv-save>Save draft</button>${rec.status === "returned" ? `<label class="check"><input type="checkbox" id="rvNotify"> Email ${esc(name)} too</label><span class="pill ${rec.unshared ? "wait" : "ok"}" data-rv-shared>${rec.unshared ? "Unshared changes" : "Shared version is up to date"}</span>` : ""}<span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
 }
 function rvMarkUnshared() {
   if (!reviewOpen || reviewOpen.status !== "returned") return;
@@ -3129,7 +3129,7 @@ function rvMarkUnshared() {
 }
 async function rvPersist(returnIt) {
   if (!reviewOpen || !teamOpen) return null;
-  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "", sections: reviewOpen.mgrSections || {}, notify: !!document.getElementById("rvNotify")?.checked };
+  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "", sections: reviewOpen.mgrSections || {}, final: reviewOpen.final || null, notify: !!document.getElementById("rvNotify")?.checked };
   return api(returnIt ? "/api/team/review/return" : "/api/team/review/save", { method: "POST", body: JSON.stringify(body) });
 }
 function rvQueueSave() {
@@ -3147,7 +3147,7 @@ function reviewReadOnly(rec) {
     const it = rec.items[a.id] || {}, mg = rec.mgr[a.id] || {};
     return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">You ${rvPill(it.score)}</span><span class="rv-self">${esc(rec.manager)} ${rvPill(mg.score)}</span></div>${mg.comment ? `<p class="rv-comment">${esc(mg.comment)}</p>` : ""}</div>`;
   }).join("") + rvSecView(sec, rec.mgrSections)).join("");
-  return `<section class="detail"><button class="back" type="button" data-rv-back>← Back</button><div class="eyebrow">${esc(rec.label)} · returned ${esc(rvDate(rec.returnedAt))}</div><h3>Feedback from ${esc(rec.manager)}</h3>${rec.mgrSummary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(rec.mgrSummary)}</p></div>` : ""}${sections}${(rec.watchers || []).map(w => `<h3 class="rv-sec">Feedback from ${esc(w.name)} <small>(watcher)</small></h3>${w.summary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(w.summary)}</p></div>` : ""}` + rvSections(rec).map(sec => sec.areas.filter(a => w.mgr?.[a.id]?.score || w.mgr?.[a.id]?.comment).map(a => `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">${esc(w.name)} ${rvPill(w.mgr[a.id].score)}</span></div>${w.mgr[a.id].comment ? `<p class="rv-comment">${esc(w.mgr[a.id].comment)}</p>` : ""}</div>`).join("") + rvSecView(sec, w.sections)).join("")).join("")}</section>`;
+  return `<section class="detail"><button class="back" type="button" data-rv-back>← Back</button><div class="eyebrow">${esc(rec.label)} · returned ${esc(rvDate(rec.returnedAt))}</div><h3>Feedback from ${esc(rec.manager)}</h3>${rvFinalView(rec)}${rec.mgrSummary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(rec.mgrSummary)}</p></div>` : ""}${sections}${(rec.watchers || []).map(w => `<h3 class="rv-sec">Feedback from ${esc(w.name)} <small>(watcher)</small></h3>${w.summary ? `<div class="rv-summary"><b>Overall comment</b><p>${esc(w.summary)}</p></div>` : ""}` + rvSections(rec).map(sec => sec.areas.filter(a => w.mgr?.[a.id]?.score || w.mgr?.[a.id]?.comment).map(a => `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">${esc(w.name)} ${rvPill(w.mgr[a.id].score)}</span></div>${w.mgr[a.id].comment ? `<p class="rv-comment">${esc(w.mgr[a.id].comment)}</p>` : ""}</div>`).join("") + rvSecView(sec, w.sections)).join("")).join("")}</section>`;
 }
 function memberReviewsPanel(mt) {
   const mine = (reviewsMine || []).filter(r => r.teamId === mt.teamId);
@@ -3212,6 +3212,7 @@ document.addEventListener("input", event => {
   if (!reviewOpen) return;
   if (el.dataset?.rvComment) { const cur = reviewOpen.mgr[el.dataset.rvComment] || (reviewOpen.mgr[el.dataset.rvComment] = { score: "", comment: "" }); cur.comment = el.value; rvQueueSave(); }
   else if (el.dataset?.rvSec) { if (!reviewOpen.mgrSections) reviewOpen.mgrSections = {}; const cur = reviewOpen.mgrSections[el.dataset.rvSec] || (reviewOpen.mgrSections[el.dataset.rvSec] = { well: "", improve: "" }); cur[el.dataset.rvField === "improve" ? "improve" : "well"] = el.value; rvQueueSave(); }
+  else if (el.dataset && el.dataset.rvFin) { if (!reviewOpen.final) reviewOpen.final = {}; const k = el.dataset.rvFin; reviewOpen.final[k] = (k === "headline" || k === "overview") ? el.value : el.value.split("\n"); rvMarkUnshared(); rvQueueSave(); }
   else if (el.dataset && "rvSummary" in el.dataset) { reviewOpen.mgrSummary = el.value; rvQueueSave(); }
 });
 document.addEventListener("submit", async event => {
@@ -4599,7 +4600,7 @@ function fbReport(d) {
     return `<section class="fb-sec"><div class="fb-sec-head"><h3>${esc(g.title)}</h3>${g.avg !== null ? `<span>Average ${fbChip(g.avg)}</span>` : ""}</div>${fbCompare ? fbMatrix(g, d) : simple}${quotes("What they do well", g.well)}${quotes("What could improve", g.improve)}</section>`;
   }).join("");
   const overall = r.overall.length ? `<section class="fb-sec"><h3>Overall summaries</h3><ul class="fb-quotes">${r.overall.map(x => `<li>${esc(x.text)}<small> ${esc(x.who)} · ${esc(x.rel)}</small></li>`).join("")}</ul></section>` : "";
-  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button><button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copysum>Copy summary</button><button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbWho(d, "fbw-")}${fbSummaryBlock(d)}${fbHighlights(d)}${groups}${fbDiffPanel(d)}${overall}</section>`;
+  return `<section class="detail fb-report"><div class="section-head"><div><h2>Combined report</h2><p>${plural(r.responders, "reply", "replies")}. Scores run from 1 (developing) to 5 (expert).${r.groups.some(g => g.areas.some(x => (x.unsure || []).length)) ? " A ? means that person was not sure how to review that area." : ""}${hasSelf ? (owner ? " “You” is your own self-assessment." : " “Self” is their own self-assessment.") : ""}${d.managerReview ? ` Includes the manager review “${esc(d.managerReview.label)}”${d.managerReview.status === "submitted" ? " (not yet returned)" : ""}.` : ""}</p></div><div class="actions"><button type="button" class="btn" data-fb-compare>${fbCompare ? "Simple table" : "Side by side"}</button>${fbIsMgr(d) ? "" : `<button type="button" class="btn primary" data-fb-share>Summary to share (PDF)</button><button type="button" class="btn" data-fb-copysum>Copy summary</button>`}<button type="button" class="btn" data-fb-print>Full report (PDF)</button></div></div>${fbWho(d, "fbw-")}${fbMgrNote(d)}${fbIsMgr(d) ? "" : fbSummaryBlock(d)}${fbHighlights(d)}${groups}${fbDiffPanel(d)}${overall}</section>`;
 }
 var fbCompare = true;
 document.addEventListener("click", event => { if (event.target.closest?.("[data-fb-compare]")) { fbCompare = !fbCompare; render(); } });
@@ -5876,10 +5877,81 @@ document.addEventListener("click", event => {
   const o = t.closest?.("[data-tp-open]");
   if (o) { tpSumKey = ""; teamPerson = o.dataset.tpOpen; teamPTab = o.dataset.tpTab || "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
   const tb = t.closest?.("[data-tp-tab]");
-  if (tb) { tpSumKey = ""; fbPanelKey = ""; teamPTab = tb.dataset.tpTab; reviewOpen = null; progressMember = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
+  if (tb) { if (reviewOpen) { clearTimeout(rvSaveTimer); rvPersist(false).catch(() => {}); } tpSumKey = ""; fbPanelKey = ""; teamPTab = tb.dataset.tpTab; reviewOpen = null; progressMember = ""; fbReqOpen = false; render(); window.scrollTo({ top: 0 }); return; }
   if (t.closest?.("[data-tp-back]")) { teamPerson = ""; teamPTab = "overview"; reviewOpen = null; progressMember = ""; fbMember = ""; fbPanelKey = ""; fbReqOpen = false; fbOvTid = ""; render(); return; }
 });
 
+// ---- Manager review: colleague feedback alongside, and the final report ----
+function rvColl(t, rec, noLoad) {
+  const key = "m:" + t.team.id + ":" + rec.memberEmail;
+  if (!noLoad) fbEnsure(key, "/api/feedback/panel?teamId=" + encodeURIComponent(t.team.id) + "&member=" + encodeURIComponent(rec.memberEmail));
+  const d = fbPanelKey === key && fbPanelData && !fbPanelData.error ? fbPanelData : null;
+  const map = {};
+  let replies = 0;
+  if (d) {
+    replies = (d.report.reviewers || []).filter(x => !/ review$/.test(x.rel)).length;
+    for (const g of d.report.groups) for (const a of g.areas) {
+      const v = a.scores.filter(x => !/ review$/.test(x.rel)).map(x => x.score);
+      if (v.length) map[a.id] = { avg: Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10, n: v.length };
+    }
+  }
+  return { d, map, replies };
+}
+function rvCollBar(coll, name) {
+  const first = String(name).split(" ")[0];
+  const text = !coll.d ? "Loading the feedback…" : coll.replies ? coll.replies + (coll.replies === 1 ? " colleague has" : " colleagues have") + " given feedback on " + esc(first) + ". Their average for each competency is shown beside the scores below." : "No colleague feedback has come in for " + esc(first) + " yet.";
+  return '<div class="detail rv-coll"><div><b>Colleague feedback</b><p class="hint">' + text + '</p></div><button type="button" class="btn small" data-tp-tab="feedback">Open the feedback</button></div>';
+}
+function rvFinalSection(rec, name) {
+  const first = String(name).split(" ")[0], f = rec.final;
+  const head = '<div class="detail rv-final"><div class="eyebrow">Final report</div><h3>Final report for ' + esc(name) + '</h3>';
+  if (!f) return head + '<p class="hint">Once you have scored the review, Hive drafts a final report from your scores and comments, ' + esc(first) + '’s self-assessment and the colleague feedback. You can edit every part of it. ' + esc(first) + ' only sees it when you share the review.</p><div class="actions"><button type="button" class="btn primary" data-rv-final="new">✨ Draft the final report with Hive</button></div></div>';
+  const lines = a => esc((a || []).join("\n"));
+  const area = (field, label, rows) => '<label class="label">' + label + '</label><textarea class="text" rows="' + rows + '" data-rv-fin="' + field + '">' + lines(f[field]) + '</textarea>';
+  return head + '<p class="hint">Drafted by Hive from your review. Edit anything: your changes save with your draft and are shared with ' + esc(first) + ' when you share the review. One point per line.</p><label class="label">Headline</label><textarea class="text" rows="2" data-rv-fin="headline">' + esc(f.headline) + '</textarea><label class="label">Overview</label><textarea class="text" rows="5" data-rv-fin="overview">' + esc(f.overview) + '</textarea>' + area("strengths", "Strengths", 5) + area("development", "Areas to develop", 5) + area("feedback", "What colleagues said", 4) + area("actions", "Next steps", 4) + '<div class="rv-fin-update"><label class="label">Ask Hive to change it</label><textarea class="text" rows="2" id="rvFinFb" maxlength="600" placeholder="e.g. Make it shorter, be more direct about delegation, add more on their stakeholder work"></textarea><div class="actions"><button type="button" class="btn" data-rv-final="update">✨ Update with Hive</button><button type="button" class="btn" data-rv-finpdf>Preview as PDF</button></div></div></div>';
+}
+function rvFinalView(rec) {
+  const f = rec.final;
+  if (!f) return "";
+  const ul = (title, arr, cls) => arr && arr.length ? '<div class="rv-secfb-c ' + cls + '"><b>' + title + '</b><ul>' + arr.map(x => '<li>' + esc(x) + '</li>').join("") + '</ul></div>' : "";
+  return '<div class="detail rv-final-ro"><div class="eyebrow">Final report</div><p class="fb-headline">' + esc(f.headline) + '</p>' + (f.overview ? '<p>' + esc(f.overview) + '</p>' : "") + '<div class="rv-secfb">' + ul("Strengths", f.strengths, "good") + ul("Areas to develop", f.development, "grow") + '</div><div class="rv-secfb">' + ul("What colleagues said", f.feedback, "ask") + ul("Next steps", f.actions, "gap") + '</div><div class="actions"><button type="button" class="btn" data-rv-finpdf>Download as PDF</button></div></div>';
+}
+function rvFinalPrint(rec, ro) {
+  const f = rec.final;
+  if (!f) { showToast("There is no final report yet."); return; }
+  const secs = rvSections(rec);
+  const coll = !ro && teamOpen ? rvColl(teamOpen, rec, true) : null;
+  const headers = secs.map(sec => {
+    const v = coll ? sec.areas.map(a => coll.map[a.id]?.avg).filter(x => x) : [];
+    return { title: sec.title, self: rvAvg(rec, sec, rvS), others: v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null, manager: rvAvg(rec, sec, rvM) };
+  });
+  const model = { headers, hasSelf: headers.some(h => h.self !== null), hasMgr: headers.some(h => h.manager !== null) };
+  const who = ro ? rec.role : memberDisplayName(teamOpen, rec.memberEmail) + " · " + rec.role;
+  const html = '<section class="pr-sec pr-first prv">' + fbpBanner("Hive · Final review report", who, rec.label + " · " + fbpDate() + (ro ? " · from " + rec.manager : "")) + '<div class="prv-headline">' + esc(f.headline) + '</div>' + (f.overview ? '<p class="prv-overview">' + esc(f.overview) + '</p>' : "") + fbpCompare(model) + '<div class="prv-boxes">' + fbpBox("Strengths", f.strengths, "good") + fbpBox("Areas to develop", f.development, "grow") + fbpBox("What colleagues said", f.feedback, "ask") + fbpBox("Next steps", f.actions, "gap") + '</div></section>';
+  fbPrintHtml(html, "Final review report - " + rec.role);
+}
+document.addEventListener("click", async event => {
+  const t = event.target;
+  const g = t.closest?.("[data-rv-final]");
+  if (g && reviewOpen && teamOpen) {
+    const update = g.dataset.rvFinal === "update", fbText = update ? (document.getElementById("rvFinFb")?.value || "") : "";
+    const label = g.textContent;
+    g.disabled = true; g.textContent = "Drafting…";
+    clearTimeout(rvSaveTimer);
+    try {
+      await rvPersist(false);
+      const res = await api("/api/team/review/final", { method: "POST", body: JSON.stringify({ teamId: teamOpen.team.id, id: reviewOpen.id, feedback: fbText }) });
+      reviewOpen.final = res.final; rvMarkUnshared(); showToast("Final report drafted."); render();
+    } catch (error) { showToast(error.message); g.disabled = false; g.textContent = label; }
+    return;
+  }
+  if (t.closest?.("[data-rv-finpdf]")) {
+    const rec = reviewOpen || (reviewsMine || []).find(r => r.id === rvViewId);
+    if (rec) rvFinalPrint(rec, !reviewOpen);
+  }
+});
+var fbIsMgr = d => d.role === "manager" && !!d.team && !d.watcher;
+function fbMgrNote(d) { return fbIsMgr(d) ? '<div class="detail rv-coll"><div><b>Next step</b><p class="hint">When you have read the feedback, go to the Review tab to score the review, adjust it, and draft the final report for them.</p></div><button type="button" class="btn small primary" data-tp-tab="review">Go to Review</button></div>' : ""; }
 // ---- Start-up: runs last, so every declaration above is initialised before the first render ----
 if (new URLSearchParams(location.search).has("renewed")) {
   root.innerHTML = `<section class="loading-error"><div class="eyebrow">Hive</div><h1>You are signed in again</h1><p>You can close this tab and go back to the Hive tab you were using. It carries on by itself.</p><p><a class="btn primary" href="/hive">Open Hive here instead</a></p></section>`;

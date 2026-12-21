@@ -1019,3 +1019,5 @@ button,.navlink,.tab,.btn,select,summary,[data-section],[data-view]{touch-action
 .rv-secfb-c .label{margin:0 0 6px;display:block;font-weight:700}
 .rv-secfb-c textarea{width:100%;box-sizing:border-box;resize:vertical;background:#fff}
 .rv-secfb-c p{margin:4px 0 0;white-space:pre-wrap}
+
+.rv-coll{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.rv-coll p{margin:2px 0 0}.rv-final{border-color:var(--orange)}.rv-final .label{display:block;margin:10px 0 4px;font-weight:600}.rv-final textarea{width:100%}.rv-fin-update{margin-top:14px;padding-top:10px;border-top:1px dashed var(--line)}.prv-headline{font-size:18px;font-weight:700;margin:14px 0 8px}.prv-overview{margin:0 0 14px;line-height:1.5}
