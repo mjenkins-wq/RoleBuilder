@@ -3119,11 +3119,17 @@ function reviewEditor(t) {
     return `<div class="rv-row"><div class="rv-title"><b>${esc(a.title)}</b><span class="rv-self">Self-score ${rvPill(it.score)}</span>${hist}</div>${notes}<div class="rv-mgr"><span class="label">Your score</span><div class="rv-chips" data-rv-chips="${esc(a.id)}">${rvChips(a.id, mg.score || "")}</div><textarea class="text" rows="2" maxlength="700" data-rv-comment="${esc(a.id)}" placeholder="Your perspective on this competency (optional)">${esc(mg.comment || "")}</textarea></div></div>`;
   }).join("") + rvSecBox(sec, rec.mgrSections, String(name).split(" ")[0], "rv")).join("");
   const scored = Object.values(rec.mgr).filter(v => v.score).length, total = Object.keys(rec.items).length;
-  return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}<p class="hint">${rec.status === "returned" ? `This review has already been returned. Change any score or comment: your changes save automatically and ${esc(name)} sees them straight away. Use “Save and notify” if you also want to email them that it has been updated.` : `Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">${rec.status === "returned" ? "Save and notify " + esc(name) : "Return to " + esc(name)}</button><button type="button" class="btn" data-rv-save>${rec.status === "returned" ? "Save changes" : "Save draft"}</button><span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
+  return `<section class="rv-editor"><button class="back" type="button" data-rv-back>← All reviews</button><div class="section-head"><div><div class="eyebrow">${esc(rec.label)} · submitted ${esc(rvDate(rec.submittedAt))}</div><h2>${esc(name)}</h2><p>${esc(rec.role)}</p></div></div>${rec.note ? `<div class="detail"><b>Their note to you</b><p>${esc(rec.note)}</p></div>` : ""}<p class="hint">${rec.status === "returned" ? `This review has been shared with ${esc(name)}. Any changes you make now save automatically as a private draft, so you can keep updating it as often as you like. ${esc(name)} keeps seeing the version you last shared until you choose “Share update”.` : `Their scores and reflections are shown first. Add your own 1–5 score and an optional comment on each competency. Your changes save automatically and ${esc(name)} sees nothing until you return the review.`}</p>${sections}<div class="detail"><h3>Overall comment</h3><textarea class="text" rows="4" maxlength="1500" data-rv-summary placeholder="Your overall perspective, themes and suggested next steps (optional)">${esc(rec.mgrSummary || "")}</textarea></div><div class="actions"><button type="button" class="btn primary" data-rv-return="${esc(rec.id)}">${rec.status === "returned" ? "Share update with " + esc(name) : "Return to " + esc(name)}</button><button type="button" class="btn" data-rv-save>Save draft</button>${rec.status === "returned" ? `<label class="check"><input type="checkbox" id="rvNotify"> Email ${esc(name)} too</label><span class="pill ${rec.unshared ? "wait" : "ok"}" data-rv-shared>${rec.unshared ? "Unshared changes" : "Shared version is up to date"}</span>` : ""}<span class="hint" data-rv-status>${scored} of ${total} scored by you</span></div></section>`;
+}
+function rvMarkUnshared() {
+  if (!reviewOpen || reviewOpen.status !== "returned") return;
+  reviewOpen.unshared = true;
+  const p = document.querySelector("[data-rv-shared]");
+  if (p) { p.className = "pill wait"; p.textContent = "Unshared changes"; }
 }
 async function rvPersist(returnIt) {
   if (!reviewOpen || !teamOpen) return null;
-  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "", sections: reviewOpen.mgrSections || {} };
+  const body = { teamId: teamOpen.team.id, id: reviewOpen.id, mgr: reviewOpen.mgr, summary: reviewOpen.mgrSummary || "", sections: reviewOpen.mgrSections || {}, notify: !!document.getElementById("rvNotify")?.checked };
   return api(returnIt ? "/api/team/review/return" : "/api/team/review/save", { method: "POST", body: JSON.stringify(body) });
 }
 function rvQueueSave() {
@@ -3131,7 +3137,7 @@ function rvQueueSave() {
   const label = document.querySelector("[data-rv-status]");
   if (label) label.textContent = "Saving…";
   rvSaveTimer = setTimeout(async () => {
-    try { await rvPersist(false); const s = Object.values(reviewOpen.mgr).filter(v => v.score).length; const l = document.querySelector("[data-rv-status]"); if (l) l.textContent = `Saved · ${s} of ${Object.keys(reviewOpen.items).length} scored by you`; }
+    try { await rvPersist(false); const s = Object.values(reviewOpen.mgr).filter(v => v.score).length; const l = document.querySelector("[data-rv-status]"); if (l) l.textContent = `Saved as a draft · ${s} of ${Object.keys(reviewOpen.items).length} scored by you`; rvMarkUnshared(); }
     catch (error) { showToast(error.message); const l = document.querySelector("[data-rv-status]"); if (l) l.textContent = "Not saved"; }
   }, 900);
 }
@@ -3181,16 +3187,16 @@ document.addEventListener("click", async event => {
   }
   if (t.closest?.("[data-rv-save]")) {
     clearTimeout(rvSaveTimer);
-    try { await rvPersist(false); showToast("Draft saved."); } catch (error) { showToast(error.message); }
+    try { await rvPersist(false); rvMarkUnshared(); showToast(reviewOpen?.status === "returned" ? "Draft saved. It has not been shared with them yet." : "Draft saved."); } catch (error) { showToast(error.message); }
     return;
   }
   const ret = t.closest?.("[data-rv-return]");
   if (ret && reviewOpen) {
-    if (!ret.dataset.armed) { ret.dataset.armed = "1"; ret.dataset.label = ret.textContent; ret.textContent = reviewOpen.status === "returned" ? "Click again to notify them" : "Click again to return it"; return; }
+    if (!ret.dataset.armed) { ret.dataset.armed = "1"; ret.dataset.label = ret.textContent; ret.textContent = reviewOpen.status === "returned" ? "Click again to share the update" : "Click again to return it"; return; }
     clearTimeout(rvSaveTimer);
     try {
       const r = await rvPersist(true);
-      showToast(r.emailed ? "Done. They've been emailed." : `Saved. ${r.emailNote || "They were not emailed."}`);
+      showToast(r.emailed ? "Shared. They've been emailed." : r.emailNote ? `Shared. ${r.emailNote}` : "Shared with them. They were not emailed.");
       const tid = teamOpen.team.id; reviewOpen = null; await loadTeamReviews(tid); render(); window.scrollTo({ top: 0 });
     } catch (error) { showToast(error.message); ret.dataset.armed = ""; ret.textContent = ret.dataset.label || "Return"; }
     return;

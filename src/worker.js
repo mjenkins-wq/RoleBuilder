@@ -1987,6 +1987,8 @@ function fbStructure(b) {
   if ((b.loose || []).length) groups.push({ id: "loose", title: "Other focus areas", areas: b.loose.slice(0, 20).map(area) });
   return groups;
 }
+const rvStable = (o) => JSON.stringify(o, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v));
+const rvDraftOf = (m) => ({ mgr: m?.mgr || {}, summary: m?.summary || "", sections: m?.sections || {} });
 function rvSecClean(structure, input) {
   const out = {};
   for (const g of structure || []) {
@@ -3812,7 +3814,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
       const tid = key.split(":")[2], team = await storage.get(`team:${tid}`);
       if (!team) continue;
       for (const rec of (await storage.list({ prefix: `treview:${tid}:${email}:` })).values()) {
-        const m = rec.status === "returned" ? await storage.get(`treviewm:${tid}:${rec.id}`) : null;
+        const mRaw = rec.status === "returned" ? await storage.get(`treviewm:${tid}:${rec.id}`) : null;
+        const m = mRaw ? (mRaw.shared !== undefined ? mRaw.shared : mRaw) : null;
         const { memberSubject, ...rest } = rec;
         const ws = rec.status === "returned" ? [...(await storage.list({ prefix: `treviewwatch:${tid}:${rec.id}:` })).values()].filter((w) => w.status === "returned" && w.member === email) : [];
         out.push({ ...rest, teamName: team.name, manager: await this.#managerName(team), mgr: m?.mgr || {}, mgrSummary: m?.summary || "", mgrSections: m?.sections || {}, watchers: ws.map((w) => ({ name: w.name, mgr: w.mgr || {}, summary: w.summary || "", sections: w.sections || {} })) });
@@ -3840,7 +3843,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     if (!found) throw new TypeError("That review isn't available.");
     const m = await this.ctx.storage.get(`treviewm:${tid}:${found.rec.id}`);
     const { memberSubject, ...rest } = found.rec;
-    return { ...rest, mgr: m?.mgr || {}, mgrSummary: m?.summary || "", mgrSections: m?.sections || {} };
+    const unshared = found.rec.status === "returned" && !!m && m.shared !== undefined && rvStable(rvDraftOf(m)) !== rvStable(rvDraftOf(m.shared));
+    return { ...rest, mgr: m?.mgr || {}, mgrSummary: m?.summary || "", mgrSections: m?.sections || {}, unshared, sharedAt: m?.shared?.sharedAt || found.rec.returnedAt || "" };
   }
 
   async reviewSubmit(subject, email, tid, label, note, origin) {
@@ -3904,20 +3908,25 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
     const summary = String(input?.summary || "").trim().slice(0, 1500);
     if (summary && inappropriate(summary)) throw new TypeError("Your overall comment contains wording that isn't appropriate.");
     const sections = rvSecClean(found.rec.structure, input?.sections);
-    await this.ctx.storage.put(`treviewm:${tid}:${found.rec.id}`, { mgr, summary, sections, updatedAt: new Date().toISOString() });
+    if (returnIt && !Object.values(mgr).some(v => v.score)) throw new TypeError("Add at least one score before sharing the review.");
+    // Edits are saved as a private draft. The employee only sees the "shared" copy, which changes when the manager shares.
+    const mkey = `treviewm:${tid}:${found.rec.id}`, prevM = await this.ctx.storage.get(mkey), nowIso = new Date().toISOString();
+    let shared = prevM ? (prevM.shared !== undefined ? prevM.shared : (wasReturned ? { mgr: prevM.mgr || {}, summary: prevM.summary || "", sections: prevM.sections || {}, sharedAt: found.rec.updatedAt || found.rec.returnedAt || nowIso } : undefined)) : undefined;
+    if (returnIt) shared = { mgr, summary, sections, sharedAt: nowIso };
+    await this.ctx.storage.put(mkey, { mgr, summary, sections, ...(shared !== undefined ? { shared } : {}), updatedAt: nowIso });
     let mail = { sent: true };
     if (returnIt) {
       if (!Object.values(mgr).some(v => v.score)) throw new TypeError("Add at least one score before returning the review.");
       found.rec.status = "returned"; if (wasReturned) found.rec.updatedAt = new Date().toISOString(); else found.rec.returnedAt = new Date().toISOString();
       await this.ctx.storage.put(found.key, found.rec);
-      mail = { sent: false, reason: "You've reached the hourly email limit." };
-      if (await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
+      mail = wasReturned && !input?.notify ? { sent: false, reason: "", quiet: true } : { sent: false, reason: "You've reached the hourly email limit." };
+      if (!mail.quiet && await this.consumeAllowance(`reviewmail:${subject}`, 20)) {
         const profile = await this.getProfile(subject), name = this.#fullName(profile, managerEmail);
         const content = reviewMail({ greeting: this.#greet(await this.getProfile(found.rec.memberSubject)), paragraphs: [`<b>${escHtml(name)}</b> has ${wasReturned ? "updated their feedback on" : "reviewed"} your self-assessment${wasReturned ? "" : " and returned it to you"}.`, `${escHtml(found.rec.label)} · ${escHtml(found.rec.role)}`, "They have added their own scores and a comment on each competency. Open Hive and go to My Team to see their perspective and how your assessment has changed over time."], plain: [`${name} has ${wasReturned ? "updated their feedback on" : "reviewed"} your self-assessment${wasReturned ? "" : " and returned it to you"}.`, `${found.rec.label} - ${found.rec.role}`, "Open Hive and go to My Team to see their scores and comments, and how your assessment has changed over time."], cta: "See your feedback", url: `${origin}/team` });
         mail = await this.#sendReviewMail(found.rec.memberEmail, { email: managerEmail, name }, `${name} has ${wasReturned ? "updated" : "returned"} your review`, content);
       }
     }
-    return { ok: true, status: found.rec.status, emailed: mail.sent, emailNote: mail.sent ? "" : mail.reason };
+    return { ok: true, status: found.rec.status, shared: !!returnIt, emailed: mail.sent, emailNote: mail.sent ? "" : mail.reason };
   }
 
   // ---- Skills periodic table ----
@@ -4212,7 +4221,8 @@ ${tpl ? `<div style="background:#fff0e6;border-radius:10px;padding:12px 16px;mar
         const snap = (rec) => { const o = {}; for (const [id, v] of Object.entries(rec.items || {})) if (/^[1-5]$/.test(String(v?.score || ""))) o[id] = Number(v.score); return o; };
         let chosen = null;
         for (const rec of revs) {
-          const m = await this.ctx.storage.get(`treviewm:${tid}:${rec.id}`);
+          const mRaw = await this.ctx.storage.get(`treviewm:${tid}:${rec.id}`);
+          const m = sc.role === "owner" && mRaw ? (mRaw.shared !== undefined ? mRaw.shared : mRaw) : mRaw;
           const scores = {};
           for (const [id, v] of Object.entries(m?.mgr || {})) if (/^[1-5]$/.test(String(v?.score || ""))) scores[id] = Number(v.score);
           if (!Object.keys(scores).length) continue;
