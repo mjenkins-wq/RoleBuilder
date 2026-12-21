@@ -4408,7 +4408,7 @@ function fbPanelView(opt) {
   if (d.error) return `<div class="empty">${esc(d.error)}</div>`;
   if (d.mentor) return mentorIntro(d) + fbReport(d);
   if (d.watcher) return `<section class="detail fb-intro"><h2>Feedback on ${esc(d.ownerName)}${d.boardRole ? " · " + esc(d.boardRole) : ""}</h2><p class="hint">You are watching this review. You can see the replies and the manager's review, build your own summary and add your own report (see “Your report”). You can't request, remove or change anything else.</p>${watchersNote(d)}</section>` + fbReport(d);
-  if (opt?.split) return fbIntro(d) + watchersNote(d) + watchersSection(d) + mentorsSection(d) + fbRequestForm(d) + fbRequestList(d) + fbHighlightsSection(d);
+  if (opt?.split) return fbIntro(d) + watchersNote(d) + mentorsSection(d) + fbRequestForm(d) + fbRequestList(d) + fbHighlightsSection(d);
   return fbIntro(d) + watchersNote(d) + watchersSection(d) + mentorsSection(d) + fbRequestForm(d) + fbRequestList(d) + fbReport(d);
 }
 function fbHighlightsSection(d) {
@@ -5854,7 +5854,14 @@ function teamPersonPage(t) {
     fbEnsure(`m:${t.team.id}:${m.email}`, `/api/feedback/panel?teamId=${encodeURIComponent(t.team.id)}&member=${encodeURIComponent(m.email)}`);
     const d = fbPanelData;
     body = !d ? `<div class="empty">Loading…</div>` : d.error ? `<div class="empty">${esc(d.error)}</div>` : teamPTab === "cf" ? cfmSection(d) : teamPTab === "report" ? fbReport(d) : fbPanelView({ split: true });
-  } else body = tpOverview(t, m, tpl);
+  } else {
+    body = tpOverview(t, m, tpl);
+    if (m.accepted) {
+      fbMember = m.email;
+      fbEnsure(`m:${t.team.id}:${m.email}`, `/api/feedback/panel?teamId=${encodeURIComponent(t.team.id)}&member=${encodeURIComponent(m.email)}`);
+      if (fbPanelData && !fbPanelData.error) body += watchersSection(fbPanelData);
+    }
+  }
   return `<section class="tp-page"><button class="back" type="button" data-tp-back>← Everyone</button><div class="section-head"><div><div class="eyebrow">${esc(tpl ? tpl.role : "Team member")}</div><h2>${esc(name)}</h2><p class="hint">${esc(m.email)}</p></div><div>${tpStatusPill(m)}</div></div>${tpSummary(t, m, tpl)}${tabs}${body}</section>`;
 }
 function tpOverview(t, m, tpl) {
